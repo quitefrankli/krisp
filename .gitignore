@@ -31,6 +31,10 @@ __pycache__/
 *.py[cod]
 applications/rendering_fidelity/reference_web/node_modules/
 
+# Approved fidelity metadata is tracked; rendered pixels are a regenerable cache.
+test/rendering_fidelity/baselines/.cache/
+test/rendering_fidelity/baselines/**/sets/**/*.png
+
 # Engine runtime defaults must travel with the library source package.
 !resources/default/
 resources/default/*

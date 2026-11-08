@@ -19,6 +19,11 @@ def write_png(path, pixel=(10, 20, 30, 255), size=(2, 2), compress_level=6):
 	image.save(path, format="PNG", compress_level=compress_level)
 
 
+def baseline_hashes(path):
+	return {"file_sha256": runner.sha256_file(path),
+		"pixel_sha256": images.pixel_sha256(*images.decode_rgba(path))}
+
+
 def worker_manifest(image_path, case_id="fixture", capture_id="view", environment=None, settings=None):
 	return {
 		"schema_version": 1, "status": "complete", "case_id": case_id, "capture_id": capture_id,
@@ -63,6 +68,26 @@ def make_run_evidence(root, capture_ids=("view",), status="approval-required", r
 		"cases": [{"case_id": "fixture", "captures": captures}]}
 	runner.atomic_json(root / "run_manifest.json", manifest)
 	return manifest
+
+
+def make_run_with_failed_case(root):
+	valid_root, failed_root = root / "valid", root / "failed"
+	valid_root.mkdir()
+	failed_root.mkdir()
+	valid = make_run_evidence(valid_root, status="approval-required")
+	failed = make_run_evidence(failed_root, status="error", reason="worker-failed")
+	failed_case = failed["cases"][0]
+	failed_case["case_id"] = "failed-reference"
+	for capture in failed_case["captures"]:
+		capture["case_id"] = "failed-reference"
+		for repetition in capture["repetitions"]:
+			worker = repetition["worker_manifest"]
+			worker["case_id"] = "failed-reference"
+			worker_path = Path(repetition["image_path"]).parent / f"{capture['capture_id']}.worker.json"
+			worker_path.write_text(json.dumps({key: value for key, value in worker.items() if not key.startswith("_")}))
+	run = {**valid, "source_root": str(valid_root.resolve()), "cases": [valid["cases"][0], failed_case]}
+	runner.atomic_json(root / "run_manifest.json", run)
+	return run
 
 
 def write_case_definitions(root, cases):
@@ -119,6 +144,107 @@ class RenderingFidelityImageTests(unittest.TestCase):
 
 
 class RenderingFidelityCoordinatorTests(unittest.TestCase):
+	def test_checkout_paths_are_canonicalized_without_weakening_fixture_hashes(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			evidence = []
+			for checkout_name in ("checkout-a", "checkout-b"):
+				checkout = root / checkout_name
+				fixture = checkout / "fixtures" / "input.json"
+				fixture.parent.mkdir(parents=True)
+				fixture.write_text("same fixture bytes")
+				external = root / f"external-{checkout_name}" / "shared.bin"
+				external.parent.mkdir()
+				external.write_bytes(b"same external asset bytes")
+				output = checkout / "workers"
+				output.mkdir()
+				image_path = output / "view.png"
+				write_png(image_path)
+				settings = {"fixture_path": str(fixture), "nested": {"asset_path": str(external)}}
+				worker = worker_manifest(image_path, settings=settings)
+				worker["fixture_files"] = ["./fixtures/../fixtures/input.json", str(external)]
+				worker_path = output / "view.worker.json"
+				worker_path.write_text(json.dumps(worker))
+				manifest, _, error = runner._worker_evidence(
+					{"status": "exited", "return_code": 0}, output, "fixture", "view", checkout)
+				self.assertIsNone(error)
+				self.assertEqual(manifest["effective_settings"]["fixture_path"], "fixtures/input.json")
+				self.assertEqual(manifest["effective_settings"]["nested"]["asset_path"],
+					f"fixture:shared.bin:{runner.sha256_file(external)}")
+				self.assertEqual(manifest["fixture_hashes"]["fixtures/input.json"], runner.sha256_file(fixture))
+				self.assertEqual(manifest["fixture_hashes"][f"fixture:shared.bin:{runner.sha256_file(external)}"],
+					runner.sha256_file(external))
+				raw = json.loads(worker_path.read_text())
+				self.assertEqual(raw["effective_settings"], settings)
+				self.assertEqual(raw["fixture_files"], worker["fixture_files"])
+				evidence.append((manifest, image_path))
+			self.assertEqual(runner._compatibility(evidence[0][0]), runner._compatibility(evidence[1][0]))
+
+			changed_checkout = root / "checkout-b"
+			(changed_checkout / "fixtures" / "input.json").write_text("changed fixture bytes")
+			changed_output = changed_checkout / "workers-changed"
+			changed_output.mkdir()
+			changed_image = changed_output / "view.png"
+			write_png(changed_image)
+			changed_worker = worker_manifest(changed_image, settings={
+				"fixture_path": str(changed_checkout / "fixtures" / "input.json"),
+				"nested": {"asset_path": str(root / "external-checkout-b" / "shared.bin")}})
+			changed_worker["fixture_files"] = ["fixtures/input.json", str(root / "external-checkout-b" / "shared.bin")]
+			(changed_output / "view.worker.json").write_text(json.dumps(changed_worker))
+			changed_manifest, _, error = runner._worker_evidence(
+				{"status": "exited", "return_code": 0}, changed_output, "fixture", "view", changed_checkout)
+			self.assertIsNone(error)
+			baseline_manifest = evidence[0][0]
+			baseline_path = root / "baseline.png"
+			write_png(baseline_path)
+			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "baseline.png",
+				"compatibility": runner._compatibility(baseline_manifest), **baseline_hashes(baseline_path)}]}
+			result = runner._compare_capture("fixture", "view", [
+				{"worker_manifest": changed_manifest, "image_path": str(changed_image)},
+				{"worker_manifest": changed_manifest, "image_path": str(changed_image)}], baseline, root, None, "profile")
+			self.assertEqual(result["status"], "incompatible")
+
+	def test_unverified_external_and_prefix_sibling_paths_are_not_rewritten(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary) / "checkout"
+			sibling = Path(f"{root}-cache") / "assets" / "input.bin"
+			outside = Path(temporary) / "outside" / "unverified.bin"
+			settings = {"sibling": str(sibling), "outside": str(outside), "inside": str(root / "assets" / "input.bin")}
+			self.assertEqual(runner._canonicalize_setting_paths(settings, root, {}), {
+				"sibling": str(sibling), "outside": str(outside), "inside": "assets/input.bin"})
+
+	def test_verified_source_local_and_external_copies_share_content_identity(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			checkout = root / "checkout"
+			local_input = checkout / "input.bin"
+			external_input = root / "external" / "input.bin"
+			local_input.parent.mkdir(parents=True)
+			external_input.parent.mkdir()
+			local_input.write_bytes(b"identical verified input")
+			external_input.write_bytes(local_input.read_bytes())
+			manifests = []
+			for index, input_path in enumerate((local_input, external_input)):
+				output = root / f"worker-{index}"
+				output.mkdir()
+				image_path = output / "view.png"
+				write_png(image_path)
+				worker = worker_manifest(image_path, settings={"input_path": str(input_path)})
+				worker["fixture_files"] = [str(input_path)]
+				(output / "view.worker.json").write_text(json.dumps(worker))
+				manifest, _, error = runner._worker_evidence(
+					{"status": "exited", "return_code": 0}, output, "fixture", "view", checkout)
+				self.assertIsNone(error)
+				manifests.append(manifest)
+			self.assertEqual(runner._compatibility(manifests[0]), runner._compatibility(manifests[1]))
+
+	def test_reference_commit_requires_clean_full_revision(self):
+		revision = "a" * 40
+		self.assertEqual(runner._reference_commit({"revision": revision, "dirty": False}), revision)
+		self.assertIsNone(runner._reference_commit({"revision": revision, "dirty": True}))
+		self.assertIsNone(runner._reference_commit({"revision": "short", "dirty": False}))
+		self.assertIsNone(runner._reference_commit({"revision": revision, "dirty": None}))
+
 	def test_virtual_display_command_uses_private_screen_and_hidden_reentry(self):
 		ambient_display = runner.os.environ.get("DISPLAY")
 		command = runner._virtual_display_command("/usr/bin/xvfb-run", [
@@ -316,9 +442,9 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			runs = [{"worker_manifest": manifest_a, "image_path": str(paths[0])},
 				{"worker_manifest": manifest_b, "image_path": str(paths[1])}]
 			compatibility = runner._compatibility(manifest_a)
-			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "base.png",
-				"compatibility": compatibility, "file_sha256": runner.sha256_file(paths[0])}]}
 			(root / "base.png").write_bytes(paths[0].read_bytes())
+			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "base.png",
+				"compatibility": compatibility, **baseline_hashes(root / "base.png")}]}
 			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
 			self.assertEqual(result["status"], "pass")
 			with Image.open(paths[1]) as image:
@@ -340,7 +466,7 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			baseline_compatibility = runner._compatibility(manifest)
 			baseline_compatibility["environment"] = {"gpu": "GPU B", "driver": "1", "build_class": "debug"}
 			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "base.png",
-				"compatibility": baseline_compatibility, "file_sha256": runner.sha256_file(paths[2])}]}
+				"compatibility": baseline_compatibility, **baseline_hashes(paths[2])}]}
 			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
 			self.assertEqual(result["status"], "incompatible")
 			paths[2].write_bytes(b"corrupt")
@@ -400,7 +526,7 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 				compatibility = json.loads(json.dumps(base_compatibility))
 				compatibility[section][field] = value
 				baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "baseline.png",
-					"compatibility": compatibility, "file_sha256": runner.sha256_file(baseline_path)}]}
+					"compatibility": compatibility, **baseline_hashes(baseline_path)}]}
 				with self.subTest(field=field):
 					result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
 					self.assertEqual(result["status"], "incompatible")
@@ -415,10 +541,31 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			manifest = worker_manifest(first)
 			runs = [{"worker_manifest": manifest, "image_path": str(first)}, {"worker_manifest": manifest, "image_path": str(second)}]
 			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "baseline.png",
-				"compatibility": runner._compatibility(manifest), "file_sha256": runner.sha256_file(baseline_path)}]}
+				"compatibility": runner._compatibility(manifest), **baseline_hashes(baseline_path)}]}
 			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
 			self.assertEqual(result["status"], "mismatch")
 			self.assertEqual(result["comparison"]["changed_pixels"], 4)
+
+	def test_baseline_cache_uses_pixel_hash_and_reports_missing_or_changed_pixels(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			first, second, baseline_path = (root / name for name in ("first.png", "second.png", "baseline.png"))
+			for path in (first, second, baseline_path):
+				write_png(path)
+			manifest = worker_manifest(first)
+			runs = [{"worker_manifest": manifest, "image_path": str(first)}, {"worker_manifest": manifest, "image_path": str(second)}]
+			baseline = {"captures": [{"case_id": "fixture", "capture_id": "view", "image": "baseline.png",
+				"compatibility": runner._compatibility(manifest), **baseline_hashes(baseline_path)}]}
+			baseline_path.unlink()
+			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
+			self.assertEqual(result["status"], "incompatible")
+			self.assertIn("approved-baseline-image-cache-missing-or-corrupt", result["reasons"])
+			write_png(baseline_path, compress_level=0)
+			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
+			self.assertEqual(result["status"], "pass", "different PNG encoding with identical pixels remains valid")
+			write_png(baseline_path, pixel=(10, 20, 31, 255))
+			result = runner._compare_capture("fixture", "view", runs, baseline, root, None, "profile")
+			self.assertEqual(result["status"], "incompatible")
 
 	def test_baseline_candidates_recheck_both_process_images_and_reject_nondeterminism(self):
 		with tempfile.TemporaryDirectory() as temporary:
@@ -470,6 +617,47 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, "not eligible"):
 				runner._capture_candidates(root)
 
+	def test_case_selection_allows_valid_subset_and_revalidates_exact_selection(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			make_run_with_failed_case(root)
+			run, candidates = runner._capture_candidates(root, ["fixture"])
+			self.assertEqual([(item["case_id"], item["capture_id"]) for item in candidates], [("fixture", "view")])
+			with self.assertRaisesRegex(ValueError, "not eligible"):
+				runner._capture_candidates(root, ["failed-reference"])
+			with self.assertRaisesRegex(ValueError, "unknown case ID"):
+				runner._capture_candidates(root, ["missing"])
+			empty_run = {**run, "cases": [*run["cases"], {"case_id": "empty-case", "captures": []}]}
+			runner.atomic_json(root / "run_manifest.json", empty_run)
+			with self.assertRaisesRegex(ValueError, "no complete captures"):
+				runner._capture_candidates(root, ["fixture", "empty-case"])
+			runner.atomic_json(root / "run_manifest.json", run)
+
+			baseline_root = root / "baselines"
+			args = SimpleNamespace(run_dir=root, baselines=baseline_root, source_root=root,
+				proposal=root / "proposal.json", case=["fixture"])
+			with redirect_stdout(io.StringIO()):
+				self.assertEqual(runner._make_proposal(args), 0)
+			proposal = runner._read_json(args.proposal)
+			self.assertEqual(proposal["selected_cases"], ["fixture"])
+			self.assertEqual(len(proposal["candidates"]), 1)
+			self.assertEqual(proposal["candidates"][0]["case_id"], "fixture")
+			invalid_digest = dict(proposal)
+			invalid_digest["selected_cases"] = ["failed-reference"]
+			with self.assertRaisesRegex(ValueError, "manifest digest is invalid"):
+				runner._publish_proposal(invalid_digest)
+			stale = dict(proposal)
+			stale["candidates"] = []
+			stale["manifest_digest"] = runner.digest_json({key: value for key, value in stale.items() if key != "manifest_digest"})
+			with self.assertRaisesRegex(ValueError, "candidate list changed"):
+				runner._publish_proposal(stale)
+			with redirect_stdout(io.StringIO()):
+				self.assertEqual(runner._publish_proposal(proposal), 0)
+			approved = runner._read_json(baseline_root / run["profile_id"] / "approved.json")
+			baseline = runner._read_json(baseline_root / run["profile_id"] / "sets" / approved["set_digest"] / "manifest.json")
+			self.assertEqual([(item["case_id"], item["capture_id"]) for item in baseline["captures"]], [("fixture", "view")])
+			self.assertEqual(baseline["environment"], candidates[0]["compatibility"]["environment"])
+
 	def test_promotion_is_content_addressed_preserves_set_and_rejects_stale_evidence(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
@@ -492,6 +680,10 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			baseline_dir = baseline_root / run["profile_id"] / "sets" / approved["set_digest"]
 			baseline = runner._read_json(baseline_dir / "manifest.json")
 			self.assertEqual({entry["capture_id"] for entry in baseline["captures"]}, {"view", "detail"})
+			self.assertFalse(any((baseline_dir / entry["image"]).exists() for entry in baseline["captures"]))
+			cache_dir = baseline_root / ".cache" / run["profile_id"] / approved["set_digest"]
+			self.assertTrue(all((cache_dir / entry["image"]).is_file() for entry in baseline["captures"]))
+			self.assertIsNone(baseline["reference_commit"], "missing source provenance must stay pending")
 
 			# A stale proposal is rejected before publication and leaves the active set untouched.
 			stale = dict(proposal)
@@ -500,6 +692,51 @@ class RenderingFidelityCoordinatorTests(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, "approved baseline changed"):
 				runner._publish_proposal(stale)
 			self.assertEqual(runner._read_json(approved_path)["set_digest"], approved["set_digest"])
+
+	def test_partial_promotion_does_not_claim_reference_commit_for_preserved_entry(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			baseline_root = root / "baselines"
+			revision = "b" * 40
+			full_run = root / "full-run"
+			full_run.mkdir()
+			make_run_evidence(full_run, ("view", "detail"))
+			full_manifest = runner._read_json(full_run / "run_manifest.json")
+			full_manifest["source_provenance"] = {"revision": revision, "dirty": False}
+			runner.atomic_json(full_run / "run_manifest.json", full_manifest)
+			full_run_data, full_candidates = runner._capture_candidates(full_run)
+			first = {"schema_version": 1, "kind": "rendering-fidelity-baseline-proposal",
+				"run_manifest_sha256": runner.sha256_file(full_run / "run_manifest.json"),
+				"run_directory": str(full_run.resolve()), "profile_id": full_run_data["profile_id"],
+				"baseline_root": str(baseline_root.resolve()), "expected_current_set_digest": None,
+				"candidates": full_candidates}
+			first["manifest_digest"] = runner.digest_json(first)
+			with redirect_stdout(io.StringIO()):
+				self.assertEqual(runner._publish_proposal(first), 0)
+			approved = runner._read_json(baseline_root / full_run_data["profile_id"] / "approved.json")
+			approved_manifest = runner._read_json(baseline_root / full_run_data["profile_id"] / "sets" / approved["set_digest"] / "manifest.json")
+			self.assertEqual(approved_manifest["reference_commit"], revision)
+
+			partial_run = root / "partial-run"
+			partial_run.mkdir()
+			make_run_evidence(partial_run, ("view",))
+			partial_manifest = runner._read_json(partial_run / "run_manifest.json")
+			partial_manifest["approved_baseline_set_digest"] = approved["set_digest"]
+			partial_manifest["source_provenance"] = {"revision": revision, "dirty": False}
+			runner.atomic_json(partial_run / "run_manifest.json", partial_manifest)
+			partial_data, partial_candidates = runner._capture_candidates(partial_run)
+			second = {"schema_version": 1, "kind": "rendering-fidelity-baseline-proposal",
+				"run_manifest_sha256": runner.sha256_file(partial_run / "run_manifest.json"),
+				"run_directory": str(partial_run.resolve()), "profile_id": partial_data["profile_id"],
+				"baseline_root": str(baseline_root.resolve()), "expected_current_set_digest": approved["set_digest"],
+				"candidates": partial_candidates}
+			second["manifest_digest"] = runner.digest_json(second)
+			with redirect_stdout(io.StringIO()):
+				self.assertEqual(runner._publish_proposal(second), 0)
+			latest = runner._read_json(baseline_root / partial_data["profile_id"] / "approved.json")
+			latest_manifest = runner._read_json(baseline_root / partial_data["profile_id"] / "sets" / latest["set_digest"] / "manifest.json")
+			self.assertEqual({entry["capture_id"] for entry in latest_manifest["captures"]}, {"view", "detail"})
+			self.assertIsNone(latest_manifest["reference_commit"])
 
 	def test_failed_publication_never_activates_a_partial_set(self):
 		with tempfile.TemporaryDirectory() as temporary:

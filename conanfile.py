@@ -44,6 +44,7 @@ class KrispConan(ConanFile):
         "runtime/**/*",
         "test/*",
         "test/**/*",
+        "!test/rendering_fidelity/baselines/.cache/*",
         "tools/*",
         "tools/**/*",
     )

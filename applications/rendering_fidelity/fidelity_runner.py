@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import signal
 import shutil
 import subprocess
@@ -111,6 +112,32 @@ def _terminate_process_group(process: subprocess.Popen[Any], grace_seconds: floa
 		except ProcessLookupError:
 			pass
 		process.wait()
+
+
+def _source_relative_path(path: Path, source_root: Path) -> str | None:
+	"""Return a checkout-independent path only when the resolved path is inside the checkout."""
+	try:
+		return path.resolve().relative_to(source_root.resolve()).as_posix()
+	except (OSError, ValueError):
+		return None
+
+
+def _canonicalize_setting_paths(value: Any, source_root: Path, verified_paths: dict[str, str]) -> Any:
+	if isinstance(value, dict):
+		return {key: _canonicalize_setting_paths(item, source_root, verified_paths) for key, item in value.items()}
+	if isinstance(value, list):
+		return [_canonicalize_setting_paths(item, source_root, verified_paths) for item in value]
+	if isinstance(value, str):
+		path = Path(value)
+		if path.is_absolute():
+			try:
+				verified_token = verified_paths.get(str(path.resolve()))
+			except OSError:
+				verified_token = None
+			if verified_token is not None:
+				return verified_token
+			return _source_relative_path(path, source_root) or value
+	return value
 
 
 def _suite_timeout_seconds(args: argparse.Namespace) -> int:
@@ -353,14 +380,33 @@ def _worker_evidence(
 		if len(fixture_files) != len(set(fixture_files)):
 			raise ValueError("fixture_files contains duplicate inputs")
 		fixture_hashes: dict[str, str] = {}
+		fixture_paths: dict[str, Path] = {}
+		verified_paths: dict[str, str] = {}
 		for name in fixture_files:
 			fixture_path = Path(name)
+			was_absolute = fixture_path.is_absolute()
 			if not fixture_path.is_absolute():
 				fixture_path = source_root / fixture_path
 			if not fixture_path.is_file():
 				raise ValueError(f"declared fixture input is missing: {fixture_path}")
-			fixture_hashes[name] = sha256_file(fixture_path)
+			resolved_path = fixture_path.resolve()
+			file_digest = sha256_file(fixture_path)
+			if was_absolute:
+				canonical_name = f"fixture:{resolved_path.name}:{file_digest}"
+				verified_paths[str(resolved_path)] = canonical_name
+			else:
+				canonical_name = _source_relative_path(resolved_path, source_root)
+				if canonical_name is None:
+					canonical_name = Path(os.path.normpath(name)).as_posix()
+			previous_path = fixture_paths.get(canonical_name)
+			if previous_path is not None:
+				conflicting_path = not canonical_name.startswith("fixture:") and previous_path != resolved_path
+				if conflicting_path or fixture_hashes[canonical_name] != file_digest:
+					raise ValueError(f"fixture input names collide after path normalization: {canonical_name}")
+			fixture_paths[canonical_name] = resolved_path
+			fixture_hashes[canonical_name] = file_digest
 		manifest["fixture_hashes"] = fixture_hashes
+		manifest["effective_settings"] = _canonicalize_setting_paths(manifest["effective_settings"], source_root, verified_paths)
 		manifest["_decoded_pixel_sha256"] = pixel_sha256(size, pixels)
 		return manifest, image_path, None
 	except (OSError, ValueError, KeyError, json.JSONDecodeError, UnidentifiedImageError) as error:
@@ -396,7 +442,8 @@ def _load_baseline(baseline_root: Path, profile_id: str) -> tuple[dict[str, Any]
 			raise ValueError("approved baseline manifest digest is corrupt")
 		if manifest.get("profile_id") != profile_id:
 			raise ValueError("baseline profile identity mismatch")
-		return manifest, manifest_path.parent, None
+		cache_dir = baseline_root / ".cache" / profile_id / set_digest
+		return manifest, cache_dir, None
 	except (OSError, ValueError, json.JSONDecodeError) as error:
 		return None, None, f"corrupt-baseline: {error}"
 
@@ -406,6 +453,22 @@ def _baseline_entry(manifest: dict[str, Any], case_id: str, capture_id: str) -> 
 		if entry.get("case_id") == case_id and entry.get("capture_id") == capture_id:
 			return entry
 	return None
+
+
+def _baseline_image_matches(entry: dict[str, Any], path: Path) -> bool:
+	"""Validate cached baseline pixels independently of PNG encoding."""
+	try:
+		size, pixels = decode_rgba(path)
+		return pixel_sha256(size, pixels) == entry.get("pixel_sha256")
+	except (OSError, ValueError, UnidentifiedImageError):
+		return False
+
+
+def _reference_commit(provenance: Any) -> str | None:
+	if not isinstance(provenance, dict) or provenance.get("dirty") is not False:
+		return None
+	revision = provenance.get("revision")
+	return revision if isinstance(revision, str) and re.fullmatch(r"[0-9a-fA-F]{40}", revision) else None
 
 
 def _compare_capture(
@@ -449,10 +512,10 @@ def _compare_capture(
 			baseline_compatibility = entry.get("compatibility")
 			if not base_image or not base_image.is_file():
 				status = "incompatible"
-				reasons.append("approved-baseline-image-missing")
-			elif entry.get("file_sha256") != _sha256_or_none(base_image):
+				reasons.append("approved-baseline-image-cache-missing-or-corrupt")
+			elif not _baseline_image_matches(entry, base_image):
 				status = "incompatible"
-				reasons.append("approved-baseline-image-digest-is-corrupt")
+				reasons.append("approved-baseline-image-cache-missing-or-corrupt")
 			elif baseline_compatibility != _compatibility(first_manifest):
 				status = "incompatible"
 				reasons.append("environment-or-case-configuration-changed")
@@ -478,9 +541,9 @@ def _compare_capture(
 		else:
 			base_image = baseline_dir / entry["image"] if baseline_dir and isinstance(entry.get("image"), str) else None
 			if not base_image or not base_image.is_file():
-				baseline_reason = "approved-baseline-image-missing"
-			elif entry.get("file_sha256") != _sha256_or_none(base_image):
-				baseline_reason = "approved-baseline-image-digest-is-corrupt"
+				baseline_reason = "approved-baseline-image-cache-missing-or-corrupt"
+			elif not _baseline_image_matches(entry, base_image):
+				baseline_reason = "approved-baseline-image-cache-missing-or-corrupt"
 			elif entry.get("compatibility") != _compatibility(first_manifest):
 				baseline_reason = "environment-or-case-configuration-changed"
 			else:
@@ -712,7 +775,7 @@ def _run(args: argparse.Namespace) -> int:
 	return 0 if manifest["status"] == "pass" and "report_error" not in manifest and not reference_errors else 1
 
 
-def _capture_candidates(run_path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _capture_candidates(run_path: Path, selected_cases: Sequence[str] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
 	run = _read_json(run_path / "run_manifest.json")
 	if run.get("reference_errors"):
 		raise ValueError("independent reference evidence is invalid; regenerate the report before baseline review")
@@ -724,10 +787,26 @@ def _capture_candidates(run_path: Path) -> tuple[dict[str, Any], list[dict[str, 
 	profile_id = run.get("profile_id")
 	if run.get("schema_version") != SCHEMA_VERSION or not isinstance(profile_id, str):
 		raise ValueError("unsupported or incomplete run evidence")
+	run_cases = run.get("cases", [])
+	known_cases = {case.get("case_id") for case in run_cases if isinstance(case, dict)}
+	if selected_cases is not None:
+		if (not isinstance(selected_cases, (list, tuple)) or not selected_cases
+				or any(not isinstance(case_id, str) or not case_id for case_id in selected_cases)):
+			raise ValueError("case selection must contain one or more nonempty case IDs")
+		if len(set(selected_cases)) != len(selected_cases):
+			raise ValueError("case selection contains duplicate case IDs")
+		unknown = set(selected_cases) - known_cases
+		if unknown:
+			raise ValueError(f"unknown case ID(s): {', '.join(sorted(unknown))}")
+		selected = set(selected_cases)
+	else:
+		selected = None
 	candidates: list[dict[str, Any]] = []
 	profile_environments: set[str] = set()
 	seen: set[tuple[str, str]] = set()
-	for case in run.get("cases", []):
+	for case in run_cases:
+		if selected is not None and case.get("case_id") not in selected:
+			continue
 		for capture in case.get("captures", []):
 			key = (case.get("case_id"), capture.get("capture_id"))
 			if key in seen:
@@ -784,6 +863,11 @@ def _capture_candidates(run_path: Path) -> tuple[dict[str, Any], list[dict[str, 
 			})
 	if not candidates:
 		raise ValueError("run contains no baseline candidates")
+	if selected is not None:
+		covered_cases = {candidate["case_id"] for candidate in candidates}
+		missing = selected - covered_cases
+		if missing:
+			raise ValueError(f"selected case(s) contain no complete captures: {', '.join(sorted(missing))}")
 	if len(profile_environments) != 1 or next(iter(profile_environments)) != profile_id:
 		raise ValueError("candidate captures do not share the declared compatibility profile")
 	return run, candidates
@@ -809,7 +893,8 @@ def _current_set_digest(baseline_root: Path, profile_id: str) -> str | None:
 
 def _make_proposal(args: argparse.Namespace) -> int:
 	try:
-		run, candidates = _capture_candidates(args.run_dir)
+		selected_cases = getattr(args, "case", None)
+		run, candidates = _capture_candidates(args.run_dir, selected_cases)
 		baseline_root = args.baselines or args.source_root / "test" / "rendering_fidelity" / "baselines"
 		if _current_set_digest(baseline_root, run["profile_id"]) != run.get("approved_baseline_set_digest"):
 			raise ValueError("approved baseline changed since this run; rerun comparisons before proposing")
@@ -835,6 +920,8 @@ def _make_proposal(args: argparse.Namespace) -> int:
 			"expected_current_set_digest": run.get("approved_baseline_set_digest"),
 			"existing_baseline_digests": existing_baselines, "candidates": candidates,
 		}
+		if selected_cases is not None:
+			proposal["selected_cases"] = list(selected_cases)
 		proposal["manifest_digest"] = digest_json(proposal)
 		path = args.proposal or args.run_dir / "baseline-proposal.json"
 		atomic_json(path, proposal)
@@ -879,11 +966,14 @@ def _publish_proposal(proposal: dict[str, Any]) -> int:
 	profile_id = proposal["profile_id"]
 	if _current_set_digest(baseline_root, profile_id) != proposal.get("expected_current_set_digest"):
 		raise ValueError("approved baseline changed after proposal; prepare a fresh proposal")
-	run, current_candidates = _capture_candidates(run_path)
+	selected_cases = proposal.get("selected_cases")
+	run, current_candidates = _capture_candidates(run_path, selected_cases)
+	if current_candidates != proposal["candidates"]:
+		raise ValueError("candidate list changed since proposal")
 	by_key = {(item["case_id"], item["capture_id"]): item for item in current_candidates}
 	if run["profile_id"] != profile_id:
 		raise ValueError("candidate environment no longer matches the proposed profile")
-	profile = _profile_fields(run["cases"][0]["captures"][0]["environment"])
+	profile = current_candidates[0]["compatibility"]["environment"]
 	if digest_json(profile) != profile_id:
 		raise ValueError("candidate profile digest does not match its environment")
 	parent = baseline_root / profile_id
@@ -894,16 +984,21 @@ def _publish_proposal(proposal: dict[str, Any]) -> int:
 		raise ValueError(existing_error)
 	stage = sets / f".stage-{uuid.uuid4().hex}"
 	stage.mkdir()
+	cache_parent = baseline_root / ".cache" / profile_id
+	cache_parent.mkdir(parents=True, exist_ok=True)
+	cache_stage = cache_parent / f".stage-{uuid.uuid4().hex}"
+	cache_stage.mkdir()
 	try:
 		entries_by_key: dict[tuple[str, str], dict[str, Any]] = {}
 		if existing and existing_dir:
 			for previous in existing.get("captures", []):
 				previous_image = existing_dir / previous["image"]
-				if not previous_image.is_file() or previous.get("file_sha256") != sha256_file(previous_image):
+				if not _baseline_image_matches(previous, previous_image):
 					raise ValueError("existing approved baseline is corrupt")
 				name = previous_image.name
-				shutil.copyfile(previous_image, stage / name)
-				entries_by_key[(previous["case_id"], previous["capture_id"])] = {**previous, "image": name}
+				shutil.copyfile(previous_image, cache_stage / name)
+				entries_by_key[(previous["case_id"], previous["capture_id"])] = {**previous, "image": name,
+					"file_sha256": sha256_file(cache_stage / name)}
 		for candidate in proposal["candidates"]:
 			key = (candidate["case_id"], candidate["capture_id"])
 			current = by_key.get(key)
@@ -913,12 +1008,18 @@ def _publish_proposal(proposal: dict[str, Any]) -> int:
 			if not image.is_file() or sha256_file(image) != candidate["file_sha256"]:
 				raise ValueError(f"candidate file digest changed: {image}")
 			name = f"{key[0]}--{key[1]}.png"
-			shutil.copyfile(image, stage / name)
+			shutil.copyfile(image, cache_stage / name)
 			entries_by_key[key] = {key_name: candidate[key_name] for key_name in ("case_id", "capture_id", "compatibility", "effective_settings", "case_version", "fixture_hashes")} | {
-				"image": name, "file_sha256": candidate["file_sha256"], "pixel_sha256": candidate["pixel_sha256"],
+				"image": name, "file_sha256": sha256_file(cache_stage / name), "pixel_sha256": candidate["pixel_sha256"],
 			}
+		provenance = run.get("source_provenance")
+		candidate_keys = set(by_key)
+		resulting_keys = set(entries_by_key)
+		clean_revision = _reference_commit(provenance) if candidate_keys == resulting_keys else None
 		baseline_manifest = {"schema_version": 1, "profile_id": profile_id, "environment": profile,
 			"captures": list(entries_by_key.values()),
+			"source_provenance": provenance,
+			"reference_commit": clean_revision,
 			"approval": {"proposal_digest": proposal["manifest_digest"], "approved_utc": datetime.now(timezone.utc).isoformat()}}
 		set_digest = digest_json(baseline_manifest)
 		atomic_json(stage / "manifest.json", baseline_manifest)
@@ -927,6 +1028,14 @@ def _publish_proposal(proposal: dict[str, Any]) -> int:
 			shutil.rmtree(stage)
 		else:
 			stage.replace(published)
+		cache_published = cache_parent / set_digest
+		if cache_published.exists():
+			for entry in entries_by_key.values():
+				if not _baseline_image_matches(entry, cache_published / entry["image"]):
+					raise ValueError("existing baseline image cache is corrupt")
+			shutil.rmtree(cache_stage)
+		else:
+			cache_stage.replace(cache_published)
 		if _current_set_digest(baseline_root, profile_id) != proposal.get("expected_current_set_digest"):
 			raise ValueError("approved baseline changed during promotion; new set is retained but was not activated")
 		atomic_json(parent / "approved.json", {"set_digest": set_digest, "manifest_sha256": set_digest})
@@ -935,6 +1044,8 @@ def _publish_proposal(proposal: dict[str, Any]) -> int:
 	finally:
 		if stage.exists():
 			shutil.rmtree(stage)
+		if cache_stage.exists():
+			shutil.rmtree(cache_stage)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -955,6 +1066,7 @@ def _parser() -> argparse.ArgumentParser:
 	proposal_parser = subparsers.add_parser("propose", help="prepare an exact-digest baseline proposal from run evidence")
 	proposal_parser.add_argument("run_dir", type=Path)
 	proposal_parser.add_argument("--proposal", type=Path)
+	proposal_parser.add_argument("--case", action="append", help="select a case ID; may be repeated")
 	promote_parser = subparsers.add_parser("promote", help="interactively approve and publish one exact proposal")
 	promote_parser.add_argument("proposal", type=Path)
 	prepare_parser = subparsers.add_parser("prepare-assets", help="download and verify pinned external reference models")

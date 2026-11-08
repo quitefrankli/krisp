@@ -168,6 +168,12 @@ compatibility. Source revisions and shader changes can differ: those are the
 changes the suite is intended to detect. Provenance records the revision and
 dirty source identity rather than using them to force a fresh baseline.
 
+Checkout locations are not rendering inputs. Source-tree paths in capture
+settings are stored relative to that checkout; absolute declared fixture files
+are identified by their filename and verified content hash. Other external
+paths remain unchanged. Moving a verified fixture into a detached worktree
+therefore preserves its identity without ignoring file-content changes.
+
 `--report` creates a local HTML comparison of reference, current, and difference
 images, with changed-pixel counts and bounds. Amplified differences are labelled
 diagnostics. Reports include missing-image explanations and repeatability
@@ -178,7 +184,11 @@ image comparison result.
 ## Reviewing and approving baselines
 
 Normal runs never write approved baselines under
-`test/rendering_fidelity/baselines`. To prepare reviewable evidence:
+`test/rendering_fidelity/baselines`. This directory tracks approval pointers and
+content-addressed JSON manifests, including approved decoded-pixel hashes,
+rendering environment, fixture settings, and source provenance. PNGs live only
+in the ignored `.cache/PROFILE/SET/` subdirectory. Reports and fresh-process
+captures remain outside Git as run evidence. To prepare reviewable evidence:
 
 ```sh
 ./run benchmarks -- fidelity propose /absolute/path/to/run-directory
@@ -187,6 +197,12 @@ Normal runs never write approved baselines under
 This writes a baseline proposal identifying exact cases, captures, image
 digests, environment/profile, and expected existing baseline set. Preparing a
 proposal does not approve it. Review the report and manifest before promotion:
+
+To approve only specific cases from a run, repeat `--case CASE_ID` on `propose`.
+Every selected case must have complete, repeatable captures; a selected failure
+still blocks the proposal. The selection is included in the proposal digest
+and checked again during promotion. Unselected failures remain in the original
+run evidence and receive no approved baseline.
 
 ```sh
 ./run benchmarks -- fidelity promote /absolute/path/to/baseline-proposal.json
@@ -205,6 +221,44 @@ Promotion rechecks evidence and the expected destination state. If candidates,
 settings, or existing baselines changed after review, generate a new proposal
 and obtain fresh approval. A failed promotion must not activate a partial set.
 Keep old sets for recovery and review baseline changes in version control.
+
+## Regenerating baseline images
+
+A missing image cache is a missing prerequisite, not permission to update the
+approved pixels. Regenerate from the baseline's recorded source commit:
+
+```sh
+python3 -m applications.rendering_fidelity.baseline_cache --profile PROFILE_ID
+```
+
+The tool creates a temporary detached worktree, installs the committed Conan
+dependencies, builds the committed fidelity worker, and captures each approved
+view twice on private Xvfb displays. Every capture must match the approved
+environment, fixture/settings identity, and decoded-pixel hash before any cache
+or approval pointer is published. PNG compression may differ; pixels may not.
+The active source checkout is not reset or switched. GPU access and the matching
+driver, platform, toolchain, and prepared fixture assets are still required;
+source control alone cannot reproduce an arbitrary rendering environment.
+Use `--asset-cache PATH` and `--reference-assets PATH` to supply prepared assets
+when needed. Regeneration does not download reference assets automatically.
+
+Older approvals do not record a verified source commit. Captures approved from
+a dirty working tree also cannot claim one. After committing the intended
+reference source, explicitly verify and bind it:
+
+```sh
+python3 -m applications.rendering_fidelity.baseline_cache \
+  --profile PROFILE_ID --commit COMMIT_SHA
+```
+
+Binding a commit still requires all approved hashes and environment checks to
+pass. A mismatch leaves the active baseline unchanged; it never approves newly
+rendered pixels. The current migrated approvals retain their hashes and cached
+images, but require this binding step before their caches can be regenerated.
+
+Removing PNGs from tracking reduces future repository growth. It does not
+remove their blobs from existing Git history; that requires a separately
+approved history rewrite.
 
 ## Test integration
 
