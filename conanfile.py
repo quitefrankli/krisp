@@ -6,7 +6,7 @@ from conan.tools.gnu import PkgConfigDeps
 from conan.tools.meson import MesonToolchain
 
 
-VULKAN_VERSION = "1.3.243.0"
+VULKAN_VERSION = "1.4.357.0"
 
 
 class KrispConan(ConanFile):

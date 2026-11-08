@@ -51,7 +51,7 @@ See the [VMA memory mapping documentation](https://gpuopen-librariesandsdks.gith
 
 ## Vulkan synchronization
 
-The device requires and enables Vulkan 1.3 `synchronization2` alongside
+The engine targets Vulkan 1.4 and enables `synchronization2` alongside
 `dynamicRendering`. Image dependencies use `VkImageMemoryBarrier2` through the
 shared `command_image_barrier` helper, which records `vkCmdPipelineBarrier2`.
 Each barrier carries its own 64-bit stage and access masks, layer range, and
@@ -70,9 +70,9 @@ endpoints rather than synchronization barriers.
 
 See the [Khronos Synchronization2 guide](https://docs.vulkan.org/guide/latest/extensions/VK_KHR_synchronization2.html).
 
-With synchronization validation enabled, the installed 1.3.275 layer also
-reports `PRESENT_AFTER_WRITE` for the final present-layout transition followed
-by an `ALL_COMMANDS` semaphore signal. This sequence matches the documented
+During the Synchronization2 migration, the system's 1.3.275 layer reported
+`PRESENT_AFTER_WRITE` with synchronization validation for the final present-layout
+transition followed by an `ALL_COMMANDS` semaphore signal. This sequence matches the documented
 [upstream validation false positive](https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/7479),
 fixed by [Vulkan-ValidationLayers #7480](https://github.com/KhronosGroup/Vulkan-ValidationLayers/pull/7480).
 Standard Vulkan validation and all 11 procedural pixel comparisons pass with
@@ -80,8 +80,11 @@ the Synchronization2 paths.
 
 ## Dynamic rendering
 
-The renderer requires Vulkan 1.3 with the `dynamicRendering` and
+The renderer requires Vulkan 1.4 with the `dynamicRendering` and
 `synchronization2` features enabled.
+Headers, loader, and validation layers are pinned together at 1.4.357.0.
+See [upgrade verification](research/VULKAN_1_4_UPGRADE.md) for the tested GPU,
+validation fixes, and fidelity-baseline limitations.
 Graphics pipelines declare color, depth, and stencil attachment formats through
 `VkPipelineRenderingCreateInfo`. Renderers bind image views directly with
 `vkCmdBeginRendering`; supported paths do not allocate `VkRenderPass` or
@@ -96,8 +99,8 @@ the capture points between passes.
 
 Migration verification compared all 11 procedural fidelity captures exactly
 against the prior renderer. Standard Vulkan validation was clean. With
-synchronization validation enabled, the installed 1.3.275 validation layer
-reports a shadow-image read-after-layout-transition warning when initialized
+synchronization validation enabled, the system's then-installed 1.3.275 layer
+reported a shadow-image read-after-layout-transition warning when initialized
 zero-shadow frames skip rendering. The same warning was reproduced with the
 prior render-pass implementation; its cause remains unresolved.
 

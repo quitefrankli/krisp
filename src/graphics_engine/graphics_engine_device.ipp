@@ -27,7 +27,7 @@ GraphicsEngineDevice::GraphicsEngineDevice(GraphicsEngine& engine) :
 	allocator_info.instance = get_instance();
 	allocator_info.physicalDevice = get_physical_device();
 	allocator_info.device = get_logical_device();
-	allocator_info.vulkanApiVersion = VK_API_VERSION_1_3;
+	allocator_info.vulkanApiVersion = VK_API_VERSION_1_4;
 	if (vmaCreateAllocator(&allocator_info, &allocator) != VK_SUCCESS)
 	{
 		vkDestroyDevice(get_logical_device(), nullptr);
@@ -62,11 +62,11 @@ void GraphicsEngineDevice::pick_physical_device()
 		VkPhysicalDeviceFeatures2 supported_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
 		supported_features.pNext = &vulkan13;
 		vkGetPhysicalDeviceFeatures2(device, &supported_features);
-		if (deviceProperties.apiVersion < VK_API_VERSION_1_3
+		if (deviceProperties.apiVersion < VK_API_VERSION_1_4
 			|| !vulkan13.dynamicRendering || !vulkan13.synchronization2)
 		{
 			LOG_WARNING(Utility::get_logger(),
-				"GraphicsEngineDevice: {} lacks Vulkan 1.3 dynamic rendering or synchronization2",
+				"GraphicsEngineDevice: {} lacks Vulkan 1.4 support, dynamic rendering, or synchronization2",
 				deviceProperties.deviceName);
 			return false;
 		}
@@ -209,7 +209,7 @@ void GraphicsEngineDevice::pick_physical_device()
 
 	if (physicalDevice == VK_NULL_HANDLE) {
 		throw std::runtime_error(
-		"failed to find a suitable GPU (requires Vulkan 1.3 dynamic rendering, synchronization2, sampled RGBA16F color attachments, and enabled KHR/EXT swapchain maintenance1 support)");
+		"failed to find a suitable GPU (requires Vulkan 1.4, dynamic rendering, synchronization2, sampled RGBA16F color attachments, and enabled KHR/EXT swapchain maintenance1 support)");
 	}
 }
 
@@ -273,13 +273,11 @@ const char* GraphicsEngineDevice::get_swapchain_maintenance_extension(VkPhysical
 		});
 	};
 
-	constexpr char khr_swapchain_maintenance[] = "VK_KHR_swapchain_maintenance1";
-	constexpr char ext_surface_maintenance[] = "VK_EXT_surface_maintenance1";
-	constexpr char khr_surface_maintenance[] = "VK_KHR_surface_maintenance1";
-	if (has_device_extension(khr_swapchain_maintenance) && has_instance_extension(khr_surface_maintenance))
-		return khr_swapchain_maintenance;
+	if (has_device_extension(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
+		&& has_instance_extension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME))
+		return VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
 	if (has_device_extension(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
-		&& has_instance_extension(ext_surface_maintenance))
+		&& has_instance_extension(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME))
 		return VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
 	return nullptr;
 }

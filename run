@@ -98,4 +98,9 @@ if [[ $needs_setup == true ]]; then
         -Doptimization="$optimization" -Ddebug="$debug_symbols"
 fi
 meson compile -C "$build_dir" -j 6 "$application"
+# Use the loader and validation-layer manifests from this Conan dependency set.
+# Conan's generated activation scripts permit unset environment variables.
+set +u
+source "$build_dir/conan/conanrun.sh"
+set -u
 exec "$build_dir/applications/$application/$application" "${forwarded[@]}"

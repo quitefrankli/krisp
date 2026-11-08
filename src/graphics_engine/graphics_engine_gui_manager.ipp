@@ -340,7 +340,7 @@ void GraphicsEngineGuiManager::setup_imgui()
 void GraphicsEngineGuiManager::initialize_imgui_vulkan()
 {
 	ImGui_ImplVulkan_InitInfo init_info{};
-	init_info.ApiVersion = VK_API_VERSION_1_3;
+	init_info.ApiVersion = VK_API_VERSION_1_4;
 	init_info.Instance = get_graphics_engine().get_instance();
 	init_info.PhysicalDevice = get_graphics_engine().get_physical_device();
 	init_info.Device = get_graphics_engine().get_logical_device();

@@ -14,10 +14,8 @@ GraphicsEngineInstance::GraphicsEngineInstance(GraphicsEngine& engine) :
 {
 	VkApplicationInfo app_info{VK_STRUCTURE_TYPE_APPLICATION_INFO};
 	app_info.pApplicationName = APPLICATION_NAME.c_str();
-	// app_info.applicationVersion = VK_MAKE_VERSION(1, 3, 211); // i think this is application specific, so might not be necessary
 	app_info.pEngineName = ENGINE_NAME.c_str();
-	// app_info.engineVersion = VK_MAKE_VERSION(1, 3, 211); // needs to be associated with vulkan version
-	app_info.apiVersion = VK_API_VERSION_1_3;
+	app_info.apiVersion = VK_API_VERSION_1_4;
 
 	VkInstanceCreateInfo create_info{};
 	create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -59,7 +57,7 @@ GraphicsEngineInstance::GraphicsEngineInstance(GraphicsEngine& engine) :
 	// vulkan is platform agnostic and therefore an extension is necessary 
 	std::vector<std::string> required_extensions = get_required_extensions();
 	for (const char* surface_maintenance_extension : {
-			"VK_KHR_surface_maintenance1", VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME})
+			VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME})
 	{
 		if (std::find(available_instance_extensions.begin(), available_instance_extensions.end(),
 				surface_maintenance_extension) != available_instance_extensions.end())
