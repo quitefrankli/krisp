@@ -158,6 +158,19 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 - Recording keeps at most two queued frames for the encoder (~16 MiB at 1080p)
   and applies backpressure beyond that.
 
+### Experimental neural rendering
+
+- Opt-in only; without backend options the renderer is unchanged. When loaded,
+  preprocessing, the full network and composition run between rasterization
+  and presentation at the same resolution. Frame cost is unmeasured.
+- The backend shares one set of scratch buffers and one output image across
+  frames in flight, guarded by a full memory barrier per frame, so consecutive
+  frames do not overlap on the GPU.
+- Disabling it in the UI skips the network but keeps the copy/composition pass
+  and all allocations resident for immediate re-enabling.
+- Model weights, staging and activations add substantial memory that grows with
+  image size. First use and every resize recreate the pass and can stall.
+
 ### Animation
 
 - World transforms are cached and dirtied per subtree.

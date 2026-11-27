@@ -133,6 +133,7 @@ struct RenderViewState
 	ERenderMode render_mode = ERenderMode::RASTERIZED;
 	bool shadows_enabled = true;
 	float exposure_ev = 0.0f;
+	bool neural_rendering_enabled = true;
 	std::unordered_set<ObjectID> stenciled_objects;
 };
 

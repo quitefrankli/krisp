@@ -15,6 +15,7 @@
 #include "pipeline/pipeline_manager.hpp"
 #include "renderers/renderer_manager.hpp"
 #include "submission_retirement_queue.hpp"
+#include "neural_rendering.hpp"
 // #include "raytracing.hpp" // Ray tracing is unsupported.
 #include "vulkan_wrappers.hpp"
 #include "window.hpp"
@@ -115,6 +116,7 @@ public: // getters and setters
 	GraphicsResourceManager& get_rsrc_mgr() { return rsrc_mgr; }
 	const GraphicsResourceManager& get_rsrc_mgr() const { return rsrc_mgr; }
 	GraphicsEngineDevice& get_device_module() { return device; }
+	NeuralRendering& get_neural_rendering() { return neural_rendering; }
 	void set_fps(const float fps) { this->fps.store(fps, std::memory_order_relaxed); }
 	float get_fps() const final { return fps.load(std::memory_order_relaxed); }
 	static constexpr VkSampleCountFlagBits get_msaa_samples() { return VK_SAMPLE_COUNT_4_BIT; }
@@ -209,6 +211,7 @@ private: // core components
 	std::optional<RenderableID> environment_lighting_source;
 	GraphicsEngineInstance instance;
 	GraphicsEngineValidationLayer validation_layer;
+	NeuralRendering neural_rendering;
 	GraphicsEngineDevice device;
 	VkExtent2D active_extent{};
 	GraphicsEngineTextureManager texture_mgr;

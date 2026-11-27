@@ -16,12 +16,16 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -124,6 +128,11 @@ private:
 class SandboxApplication final : public DummyApplication
 {
 public:
+	explicit SandboxApplication(std::optional<std::string> model_path = std::nullopt) :
+		model_path(std::move(model_path))
+	{
+	}
+
 	void create_ui(GameEngine& engine, ApplicationUiManager&) override
 	{
 		panel = &engine.get_gui_manager().spawn_gui<LightPanel>(
@@ -133,6 +142,19 @@ public:
 	void on_begin(GameEngine& engine) override
 	{
 		engine.set_exposure_ev(0.0f);
+		if (model_path)
+		{
+			engine.get_camera().look_at(
+				glm::vec3(0.0f, 0.8f, 0.0f),
+				glm::vec3(0.0f, 0.8f, 11.0f));
+			spawn_model(engine, *model_path);
+			spawn_light(engine, "White key", glm::vec3(4.0f, 5.0f, 9.0f),
+				glm::vec3(1.0f, 0.97f, 0.93f), 100.0f, false);
+			spawn_light(engine, "Cool fill", glm::vec3(-4.0f, 1.0f, 8.0f),
+				glm::vec3(0.9f, 0.94f, 1.0f), 30.0f, false);
+			refresh_lights(engine, true);
+			return;
+		}
 		engine.get_camera().look_at(
 			glm::vec3(0.0f, 2.4f, 0.8f),
 			glm::vec3(0.0f, 5.5f, -15.0f));
@@ -157,6 +179,19 @@ public:
 	}
 
 private:
+	void spawn_model(GameEngine& engine, const std::string& path)
+	{
+		auto& ecs = engine.get_ecs();
+		const auto registered = engine.assets().load_asset(path);
+		const auto assembly = AssetRegistry::default_assembly(registered);
+		const auto model = engine.assets().instantiate_model(ecs, assembly);
+		auto& object = engine.spawn_object<Object>();
+		object.set_name(std::filesystem::path(path).stem().string());
+		ecs.get_transformation(object.get_id()).set_transform(model.onload_transform.get_mat4());
+		for (const auto& mesh : model.meshes)
+			engine.attach_renderables(object.get_id(), mesh.renderables, mesh.skeleton_id);
+	}
+
 	void process_lighting(GameEngine& engine)
 	{
 		for (const auto& request : panel->take_requests())
@@ -350,17 +385,140 @@ private:
 	}
 
 	LightPanel* panel = nullptr;
+	std::optional<std::string> model_path;
 	MeshHandle marker_mesh;
 	std::unordered_map<ObjectID, RenderableID> marker_renderables;
 };
 }
 
-int main()
+namespace
 {
+constexpr std::string_view sandbox_usage =
+	"Usage: sandbox [--assets PATH --model RELATIVE_PATH] [--nr-backend PATH --nr-model PATH --nr-kernels PATH [--nr-strength FLOAT]]";
+
+struct SandboxOptions
+{
+	RuntimeOptions runtime;
+	std::optional<std::filesystem::path> assets_path;
+	std::optional<std::string> model_path;
+};
+
+bool path_has_prefix(const std::filesystem::path& path, const std::filesystem::path& prefix)
+{
+	auto path_part = path.begin();
+	for (auto prefix_part = prefix.begin(); prefix_part != prefix.end(); ++prefix_part, ++path_part)
+		if (path_part == path.end() || *path_part != *prefix_part)
+			return false;
+	return true;
+}
+
+SandboxOptions parse_options(const int argc, char **argv)
+{
+	SandboxOptions options;
+	std::optional<NeuralRenderingOptions> neural_rendering;
+	bool any_nr_option = false;
+	for (int index = 1; index < argc;)
+	{
+		const std::string_view key(argv[index]);
+		if (index + 1 >= argc)
+			throw std::invalid_argument("Missing value for " + std::string(key));
+		const std::string value(argv[index + 1]);
+		if (key == "--assets")
+			options.assets_path = value;
+		else if (key == "--model")
+			options.model_path = value;
+		else if (key == "--nr-backend")
+		{
+			any_nr_option = true;
+			if (!neural_rendering)
+				neural_rendering.emplace();
+			neural_rendering->backend_library = value;
+		}
+		else if (key == "--nr-model")
+		{
+			any_nr_option = true;
+			if (!neural_rendering)
+				neural_rendering.emplace();
+			neural_rendering->model_directory = value;
+		}
+		else if (key == "--nr-kernels")
+		{
+			any_nr_option = true;
+			if (!neural_rendering)
+				neural_rendering.emplace();
+			neural_rendering->kernel_directory = value;
+		}
+		else if (key == "--nr-strength")
+		{
+			any_nr_option = true;
+			if (!neural_rendering)
+				neural_rendering.emplace();
+			std::size_t parsed = 0;
+			try
+			{
+				neural_rendering->strength = std::stof(value, &parsed);
+			}
+			catch (const std::exception&)
+			{
+				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
+			}
+			if (parsed != value.size())
+				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
+		}
+		else
+			throw std::invalid_argument("Unknown option " + std::string(key));
+		index += 2;
+	}
+	if (any_nr_option)
+	{
+		options.runtime.neural_rendering = std::move(neural_rendering);
+		validate_runtime_options(options.runtime);
+	}
+	if (options.assets_path.has_value() != options.model_path.has_value())
+		throw std::invalid_argument("--assets and --model must be provided together");
+	if (options.assets_path)
+	{
+		options.runtime.width = 960;
+		options.runtime.height = 720;
+		const auto assets = std::filesystem::weakly_canonical(*options.assets_path);
+		if (!std::filesystem::is_directory(assets))
+			throw std::invalid_argument("Assets path is not a directory: " + options.assets_path->string());
+		const std::filesystem::path supplied_model(*options.model_path);
+		const auto relative_model = supplied_model.lexically_normal();
+		if (supplied_model.empty() || relative_model.is_absolute())
+			throw std::invalid_argument("Model path must be relative to assets/meshes");
+		for (const auto& component : relative_model)
+			if (component == "..")
+				throw std::invalid_argument("Model path cannot escape assets/meshes");
+		const auto meshes = std::filesystem::weakly_canonical(assets / "meshes");
+		const auto model = std::filesystem::weakly_canonical(meshes / relative_model);
+		if (!path_has_prefix(model, meshes) || !std::filesystem::is_regular_file(model))
+			throw std::invalid_argument("Model must be a regular file under assets/meshes: " + options.model_path.value());
+		options.assets_path = assets;
+		options.model_path = relative_model.generic_string();
+	}
+	return options;
+}
+}
+
+int main(const int argc, char **argv)
+{
+	SandboxOptions options;
+	try
+	{
+		options = parse_options(argc, argv);
+	}
+	catch (const std::exception& error)
+	{
+		std::cerr << error.what() << '\n' << sandbox_usage << '\n';
+		return 2;
+	}
 	auto runtime_paths = ResourcePaths::paths_for_executable(PROJECT_NAME);
-	runtime_paths.app_resources = std::filesystem::path(KRISP_SOURCE_DIR) / "resources/sandbox";
+	runtime_paths.app_resources = options.assets_path.value_or(
+		std::filesystem::path(KRISP_SOURCE_DIR) / "resources/sandbox");
 	Config::init(PROJECT_NAME, std::move(runtime_paths));
-	auto engine = GameEngine::create<SandboxApplication>();
+	auto engine = GameEngine::create_with_options<SandboxApplication>(
+		std::move(options.runtime), std::move(options.model_path));
 	engine.spawn_cubemap();
 	engine.run();
 }

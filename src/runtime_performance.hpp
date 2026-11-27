@@ -1,5 +1,7 @@
 #pragma once
 
+#include "neural_rendering_options.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -37,6 +39,7 @@ struct RuntimeOptions
 	PresentationPreference presentation = PresentationPreference::Default;
 	std::shared_ptr<RuntimeObservation> observation;
 	std::shared_ptr<FrameCaptureSession> frame_capture;
+	std::optional<NeuralRenderingOptions> neural_rendering;
 };
 
 struct RuntimeGraphicsInfo

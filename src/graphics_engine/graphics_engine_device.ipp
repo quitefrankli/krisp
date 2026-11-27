@@ -341,7 +341,10 @@ void GraphicsEngineDevice::create_logical_device()
 	create_info.ppEnabledExtensionNames = required_device_extensions.data();
 	create_info.pNext = get_required_features();
 
-	if (vkCreateDevice(physicalDevice, &create_info, nullptr, &logical_device) != VK_SUCCESS)
+	if (get_graphics_engine().get_neural_rendering().enabled())
+		logical_device = get_graphics_engine().get_neural_rendering().create_device(
+			get_instance(), physicalDevice, create_info);
+	else if (vkCreateDevice(physicalDevice, &create_info, nullptr, &logical_device) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create logical device!");
 	}

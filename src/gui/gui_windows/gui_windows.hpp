@@ -118,11 +118,13 @@ public:
 	GuiVar<ERenderMode> render_mode = ERenderMode::RASTERIZED;
 	GuiVar<bool> shadows_enabled = true;
 	GuiVar<float> exposure_ev = 0.0f;
+	GuiVar<bool> neural_rendering_enabled = false;
 
 	ERenderMode get_render_mode() const { return render_mode.value; }
 	bool select_render_mode(ERenderMode mode);
 
 private:
+	bool neural_rendering_available = false;
 	const std::vector<const char*> camera_projections = { "perspective", "orthographic" };
 };
 

@@ -62,6 +62,7 @@ struct WorkerOptions
 	Path output;
 	Path asset_cache;
 	Path reference_assets;
+	std::optional<NeuralRenderingOptions> neural_rendering;
 };
 
 void write_json(const Path &path, const Json &value)
@@ -94,6 +95,40 @@ WorkerOptions parse_options(int argc, char **argv)
 			options.asset_cache = value;
 		else if (key == "--reference-assets")
 			options.reference_assets = value;
+		else if (key == "--nr-backend")
+		{
+			if (!options.neural_rendering)
+				options.neural_rendering.emplace();
+			options.neural_rendering->backend_library = value;
+		}
+		else if (key == "--nr-model")
+		{
+			if (!options.neural_rendering)
+				options.neural_rendering.emplace();
+			options.neural_rendering->model_directory = value;
+		}
+		else if (key == "--nr-kernels")
+		{
+			if (!options.neural_rendering)
+				options.neural_rendering.emplace();
+			options.neural_rendering->kernel_directory = value;
+		}
+		else if (key == "--nr-strength")
+		{
+			if (!options.neural_rendering)
+				options.neural_rendering.emplace();
+			std::size_t parsed = 0;
+			try
+			{
+				options.neural_rendering->strength = std::stof(value, &parsed);
+			}
+			catch (const std::exception&)
+			{
+				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
+			}
+			if (parsed != value.size())
+				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
+		}
 		else
 			throw std::invalid_argument("Unknown worker option " + key);
 		index += 2;
@@ -381,6 +416,16 @@ public:
 			});
 		}
 		effective["captured_renderables"] = std::move(captured_renderables);
+		if (options.neural_rendering)
+		{
+			const auto& nr = *options.neural_rendering;
+			const auto model_manifest = Path(nr.model_directory) / "manifest.json";
+			effective["neural_rendering"] = {
+				{"backend", nr.backend_library}, {"model_manifest", model_manifest.string()},
+				{"strength", nr.strength}, {"temporal_history", false}};
+			fixture_files.push_back(nr.backend_library);
+			fixture_files.push_back(model_manifest.string());
+		}
 		write_json(options.output / (options.capture_id + ".worker.json"), {{"schema_version", 1},
 		                                                                    {"status", "complete"},
 		                                                                    {"case_id", options.case_id},
@@ -960,6 +1005,7 @@ int run_rendering_fidelity_worker(int argc, char **argv)
 		runtime.interactive = false;
 		runtime.ui = false;
 		runtime.performance_overlay = false;
+		runtime.neural_rendering = options.neural_rendering;
 		runtime.frame_capture = std::make_shared<FrameCaptureSession>();
 		auto session = runtime.frame_capture;
 		auto engine = GameEngine::create_with_options<FidelityScene>(runtime, options, session);

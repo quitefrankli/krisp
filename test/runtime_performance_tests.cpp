@@ -72,6 +72,31 @@ TEST(RuntimeOptions, requires_explicit_buffer_capacities_to_be_positive_and_alig
 	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
 }
 
+TEST(RuntimeOptions, validates_opt_in_neural_rendering_configuration)
+{
+	RuntimeOptions options;
+	options.neural_rendering.emplace();
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+
+	auto& neural_rendering = *options.neural_rendering;
+	neural_rendering.backend_library = "backend";
+	neural_rendering.model_directory = "model";
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+	neural_rendering.kernel_directory = "kernels";
+	EXPECT_NO_THROW(validate_runtime_options(options));
+
+	neural_rendering.strength = std::numeric_limits<float>::quiet_NaN();
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+	neural_rendering.strength = std::numeric_limits<float>::infinity();
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+	neural_rendering.strength = -0.01f;
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+	neural_rendering.strength = 1.01f;
+	EXPECT_THROW(validate_runtime_options(options), std::invalid_argument);
+	neural_rendering.strength = 0.5f;
+	EXPECT_NO_THROW(validate_runtime_options(options));
+}
+
 TEST(RuntimeObservation, records_into_bounded_thread_buffers_and_reports_overflow)
 {
 	RuntimeObservation observation(2);

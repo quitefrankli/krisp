@@ -15,6 +15,14 @@ std::uint64_t runtime_now_ns() noexcept
 
 void validate_runtime_options(const RuntimeOptions &options)
 {
+	if (options.neural_rendering)
+	{
+		const auto& nr = *options.neural_rendering;
+		if (nr.backend_library.empty() || nr.model_directory.empty() || nr.kernel_directory.empty())
+			throw std::invalid_argument("Neural rendering requires backend, model, and kernel paths");
+		if (!std::isfinite(nr.strength) || nr.strength < 0.0f || nr.strength > 1.0f)
+			throw std::invalid_argument("Neural rendering strength must be finite and between zero and one");
+	}
 	if (options.simulation_hz.has_value() &&
 		(!std::isfinite(*options.simulation_hz) || *options.simulation_hz < 0.0))
 		throw std::invalid_argument("Simulation rate must be finite and non-negative");

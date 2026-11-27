@@ -97,6 +97,11 @@ public: // getters and setters
 	void set_render_mode(ERenderMode mode);
 	void set_shadows_enabled(bool enabled) { render_view_state.shadows_enabled = enabled; }
 	bool are_shadows_enabled() const { return render_view_state.shadows_enabled; }
+	void set_neural_rendering_enabled(bool enabled);
+	bool get_neural_rendering_enabled() const
+	{
+		return runtime_options.neural_rendering.has_value() && render_view_state.neural_rendering_enabled;
+	}
 	void set_exposure_ev(float exposure_ev);
 	float get_exposure_ev() const { return render_view_state.exposure_ev; }
 	void set_camera_orbit_with_right_mouse(bool enabled) { camera_orbit_with_right_mouse = enabled; }

@@ -29,6 +29,7 @@ GraphicsEngine::GraphicsEngine(App::Window& window_, RuntimeOptions options) :
 	window(window_),
 	instance(*this),
 	validation_layer(*this),
+	neural_rendering(runtime_options.neural_rendering),
 	device(*this),
 	texture_mgr(*this),
 	rsrc_mgr(*this),
@@ -52,6 +53,7 @@ GraphicsEngine::~GraphicsEngine()
 	vkDeviceWaitIdle(get_logical_device());
 	try { swap_chain.drain(); }
 	catch (const std::exception& error) { fmt::print("Presentation cleanup failed: {}\n", error.what()); }
+	neural_rendering.release();
 	renderables.clear();
 	loading_renderables.clear();
 	loading_frame.reset();
