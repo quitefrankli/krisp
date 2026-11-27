@@ -6,6 +6,22 @@ as expectations until they have been measured.
 Unless a section cites measurements, its costs and benefits below remain
 unmeasured expectations.
 
+## Experimental neural rendering
+
+Neural rendering is explicitly enabled through runtime options and a separately
+built backend. It adds preprocessing, the full neural network, and composition
+between rasterization and presentation. This is additional same-resolution GPU
+work, not an upscaler. Its frame cost in Krisp has not yet been measured.
+
+The experiment reuses the graphics device and queue. Shared network scratch and
+output resources require ordered submissions with explicit memory dependencies.
+Network commands and their descriptors are retained rather than rebuilt each
+frame. Model weights, staging memory, and activations add substantial memory
+requirements that grow with image dimensions. Initial loading and resizing
+recreate the experimental pass and can stall while resources are prepared.
+Use optimized Release builds with assertions disabled for timing comparisons;
+Debug captures are correctness checks.
+
 ## Interactive Debug runs and Vulkan validation
 
 Debug builds enable `VK_LAYER_KHRONOS_validation` through `_DEBUG`. Vulkan
@@ -1111,3 +1127,8 @@ no Vulkan validation warnings/errors. Earlier failed fixture diagnostics remain
 in logs, rather than being erased. Fixes included empty descriptor batches,
 ImGui platform-handle lifetime, capture draining before recorder destruction,
 and stopping recording against the actual surface extent when it races events.
+
+The experimental neural-rendering UI toggle uses frame snapshot state. Disabling
+it skips network execution through the zero-strength bypass; model and scratch
+allocations remain resident for immediate re-enabling. The lightweight output
+copy/composition pass still runs while disabled.

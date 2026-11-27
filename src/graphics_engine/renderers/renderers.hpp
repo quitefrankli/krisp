@@ -60,7 +60,11 @@ private:
 	// One immutable scene input descriptor per in-flight swap-chain image avoids
 	// descriptor updates while a previous frame may still be using it.
 	std::vector<VkDescriptorSet> scene_inputs;
+	std::vector<VkImageView> scene_views;
 	VkSampler scene_sampler = VK_NULL_HANDLE;
+	bool neural_rendering_initialized = false;
+	bool neural_rendering_active = false;
+	void initialize_neural_rendering();
 };
 
 class GuiRenderer : public Renderer

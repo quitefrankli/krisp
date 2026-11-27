@@ -1,0 +1,46 @@
+diff --git a/src/kernels.h b/src/kernels.h
+index 472bd36..586140e 100644
+--- a/src/kernels.h
++++ b/src/kernels.h
+@@ -182,10 +182,13 @@ class Kernels {
+   ChainTimeouts chainTimeouts() const;
+   void resetChainTimeouts();
+   struct Chain {
+-    VkDeviceAddress waitRows = 0; uint32_t waitExpected = 0, waitShiftY = 0;   // window-row counters (attention output)
+-    VkDeviceAddress waitBands = 0; uint32_t waitMul = 1, waitGroupRows = 64;   // row-band counters (FFN / projection output), signals per row group, the producer's rows per workgroup
+-    VkDeviceAddress signal = 0;                                                // counters to increment
+-    bool chained = false;                                                      // no barrier after this launch
++    VkDeviceAddress waitRows; uint32_t waitExpected, waitShiftY;   // window-row counters (attention output)
++    VkDeviceAddress waitBands; uint32_t waitMul, waitGroupRows;   // row-band counters (FFN / projection output), signals per row group, the producer's rows per workgroup
++    VkDeviceAddress signal;                                        // counters to increment
++    bool chained;                                                  // no barrier after this launch
++    Chain()
++        : waitRows(0), waitExpected(0), waitShiftY(0), waitBands(0), waitMul(1), waitGroupRows(64), signal(0),
++          chained(false) {}
+   };
+   struct ExpertFfnArgs {
+     const Activation* input = nullptr;     // block state, E4 [rows][channels]; also the skip
+diff --git a/src/nr_model.h b/src/nr_model.h
+index 867c97e..56bea12 100644
+--- a/src/nr_model.h
++++ b/src/nr_model.h
+@@ -3,6 +3,7 @@
+ #pragma once
+ #include <map>
+ #include <memory>
++#include <cstring>
+ #include <string>
+ #include <vector>
+ 
+diff --git a/src/vk_context.h b/src/vk_context.h
+index 13a19e9..9a195b0 100644
+--- a/src/vk_context.h
++++ b/src/vk_context.h
+@@ -7,6 +7,7 @@
+ #include <array>
+ #include <cstdint>
+ #include <cstdio>
++#include <cstring>
+ #include <stdexcept>
+ #include <string>
+ #include <vector>

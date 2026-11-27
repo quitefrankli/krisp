@@ -1,11 +1,16 @@
-resources/*
-!resources/textures/
-resources/textures/*
-!resources/textures/skybox/
-!resources/sandbox/
-resources/sandbox/*
-!resources/sandbox/textures/
-!resources/sandbox/textures/*.png
+# Resources are ignored unless a file is named explicitly below.
+resources/**
+!resources/**/
+!resources/default/textures/checkerboard.png
+!resources/default/textures/skybox/back.jpg
+!resources/default/textures/skybox/bottom.jpg
+!resources/default/textures/skybox/front.jpg
+!resources/default/textures/skybox/left.jpg
+!resources/default/textures/skybox/right.jpg
+!resources/default/textures/skybox/top.jpg
+!resources/sandbox/textures/pbr_proof_base.png
+!resources/sandbox/textures/pbr_proof_metallic_roughness.png
+!resources/sandbox/textures/pbr_proof_normal.png
 
 .vscode/*
 # !.vscode/launch.json
@@ -34,11 +39,3 @@ applications/rendering_fidelity/reference_web/node_modules/
 # Approved fidelity metadata is tracked; rendered pixels are a regenerable cache.
 test/rendering_fidelity/baselines/.cache/
 test/rendering_fidelity/baselines/**/sets/**/*.png
-
-# Engine runtime defaults must travel with the library source package.
-!resources/default/
-resources/default/*
-!resources/default/textures/
-resources/default/textures/*
-!resources/default/textures/skybox/
-!resources/default/textures/checkerboard.png

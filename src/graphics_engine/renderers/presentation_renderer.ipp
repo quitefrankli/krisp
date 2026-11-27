@@ -32,8 +32,12 @@ void PresentationRenderer::release_per_frame_resources(bool)
 {
 	get_rsrc_mgr().free_dsets(scene_inputs);
 	scene_inputs.clear();
+	scene_views.clear();
 	presentation_images.clear();
 	presentation_image_views.clear();
+	neural_rendering_initialized = false;
+	neural_rendering_active = false;
+	get_graphics_engine().get_neural_rendering().release();
 }
 
 void PresentationRenderer::allocate_per_frame_resources(VkImage presentation_image, VkImageView presentation_image_view)
@@ -55,22 +59,82 @@ void PresentationRenderer::allocate_per_frame_resources(VkImage presentation_ima
 	// raster resolve for this index already available when presentation is wired.
 	const VkImageView scene_view = get_graphics_engine().get_renderer_mgr()
 		.get_renderer(ERendererType::RASTERIZATION).get_output_image_view(frame_index);
-	VkDescriptorImageInfo image_info{};
-	image_info.sampler = scene_sampler;
-	image_info.imageView = scene_view;
-	image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-	write.dstSet = input;
-	write.dstBinding = 0;
-	write.descriptorCount = 1;
-	write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	write.pImageInfo = &image_info;
-	vkUpdateDescriptorSets(get_logical_device(), 1, &write, 0, nullptr);
+	scene_views.push_back(scene_view);
+	if (!get_graphics_engine().get_neural_rendering().enabled())
+	{
+		VkDescriptorImageInfo image_info{};
+		image_info.sampler = scene_sampler;
+		image_info.imageView = scene_view;
+		image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+		write.dstSet = input;
+		write.dstBinding = 0;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.pImageInfo = &image_info;
+		vkUpdateDescriptorSets(get_logical_device(), 1, &write, 0, nullptr);
+	}
+}
+
+void PresentationRenderer::initialize_neural_rendering()
+{
+	auto& neural_rendering = get_graphics_engine().get_neural_rendering();
+	if (!neural_rendering.enabled() || neural_rendering_initialized)
+		return;
+	if (scene_views.size() != presentation_images.size())
+		throw std::logic_error("neural rendering scene views are incomplete");
+	auto& engine = get_graphics_engine();
+	neural_rendering_initialized = true;
+	const auto extent = get_extent();
+	const bool extent_supported = extent.width >= 33 && extent.height >= 33;
+	if (!extent_supported)
+	{
+		for (size_t index = 0; index < scene_inputs.size(); ++index)
+		{
+			VkDescriptorImageInfo image_info{};
+			image_info.sampler = scene_sampler;
+			image_info.imageView = scene_views.at(index);
+			image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			write.dstSet = scene_inputs[index];
+			write.dstBinding = 0;
+			write.descriptorCount = 1;
+			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			write.pImageInfo = &image_info;
+			vkUpdateDescriptorSets(get_logical_device(), 1, &write, 0, nullptr);
+		}
+		return;
+	}
+	const auto queue_family = engine.findQueueFamilies(engine.get_physical_device()).graphicsFamily.value();
+	neural_rendering.allocate(engine.get_instance(), engine.get_physical_device(),
+		engine.get_logical_device(), queue_family, extent, scene_views);
+	const VkImageView output_view = neural_rendering.output_view();
+	for (const auto input : scene_inputs)
+	{
+		VkDescriptorImageInfo image_info{};
+		image_info.sampler = scene_sampler;
+		image_info.imageView = output_view;
+		image_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+		VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+		write.dstSet = input;
+		write.dstBinding = 0;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.pImageInfo = &image_info;
+		vkUpdateDescriptorSets(get_logical_device(), 1, &write, 0, nullptr);
+	}
+	neural_rendering_active = true;
 }
 
 void PresentationRenderer::submit_draw_commands(
 	VkCommandBuffer command_buffer, VkImageView, const uint32_t frame_index)
 {
+	initialize_neural_rendering();
+	auto& neural_rendering = get_graphics_engine().get_neural_rendering();
+	if (neural_rendering_active)
+		neural_rendering.record(command_buffer, frame_index,
+			get_graphics_engine().get_render_frame().view.exposure_ev,
+			get_graphics_engine().get_render_frame().view.neural_rendering_enabled);
 	const VkImage image = presentation_images.at(frame_index);
 	const VkImageView image_view = presentation_image_views.at(frame_index);
 	command_image_barrier(command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT,

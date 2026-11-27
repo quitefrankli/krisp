@@ -4,6 +4,11 @@ set -euo pipefail
 usage() {
     echo "Usage: ./run [application] [--debug|--release] [-- application arguments...]"
     echo "Defaults: sandbox uses --debug; benchmarks performance uses --release and fidelity uses --debug"
+    echo "Applications:"
+    local manifest
+    for manifest in "$(dirname -- "${BASH_SOURCE[0]}")"/applications/*/meson.build; do
+        echo "  $(basename -- "$(dirname -- "$manifest")")"
+    done
 }
 
 application=sandbox

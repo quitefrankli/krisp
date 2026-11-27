@@ -1,4 +1,5 @@
 graphics_sources = files('graphics_engine/gpu_allocator.cpp',
+						 'graphics_engine/neural_rendering.cpp',
 						 'graphics_engine/video_recorder.cpp',
 						 'graphics_engine/point_lighting.cpp',
 						 'graphics_engine/environment_map_asset.cpp',
@@ -107,6 +108,7 @@ krisp_core = declare_dependency(
 	link_with: krisp_libs)
 
 engine_header_files = files(
+	'neural_rendering_options.hpp',
 	'frame_capture_session.hpp',
 	'frame_capture_pixels.hpp',
 	'frame_capture_png.hpp',
@@ -149,6 +151,8 @@ engine_header_files = files(
 	'graphics_engine/environment_map_asset.hpp',
 	'graphics_engine/environment_map_processor.hpp',
 	'graphics_engine/graphics_engine.hpp',
+	'graphics_engine/neural_rendering.hpp',
+	'graphics_engine/neural_rendering_backend.h',
 	'graphics_engine/graphics_engine_base_module.hpp',
 	'graphics_engine/graphics_engine_base_module.ipp',
 	'graphics_engine/graphics_engine_device.hpp',

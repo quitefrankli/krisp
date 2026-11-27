@@ -513,6 +513,11 @@ void GameEngine::set_render_mode(const ERenderMode mode)
 		: mode;
 }
 
+void GameEngine::set_neural_rendering_enabled(const bool enabled)
+{
+	render_view_state.neural_rendering_enabled = enabled && runtime_options.neural_rendering.has_value();
+}
+
 void GameEngine::set_exposure_ev(const float exposure_ev)
 {
 	render_view_state.exposure_ev = std::clamp(exposure_ev, -10.0f, 10.0f);
