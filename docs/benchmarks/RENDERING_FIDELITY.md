@@ -1,9 +1,8 @@
 # Rendering fidelity
 
 The fidelity mode of the `benchmarks` application checks the final pixels
-produced by the production Vulkan renderer on the current GPU and driver. The
-performance mode measures performance. The fidelity suite compares every
-decoded RGBA8 channel and the image dimensions exactly. A single changed channel
+produced by the production Vulkan renderer on the current GPU and driver. It
+compares every decoded RGBA8 channel and the image dimensions exactly. A single changed channel
 fails comparison; there are no tolerances, masks, or perceptual pass criteria.
 PNG compression and ancillary metadata do not affect the verdict.
 
@@ -17,16 +16,11 @@ device, Xvfb (`xvfb-run` and `xauth`), and Python 3 with Pillow installed:
 ./run benchmarks -- fidelity run --case pbr-factors --report
 ```
 
-The launcher builds the Debug application by default. Performance mode always
-uses an optimized Release build with assertions disabled. `--release` selects
-a separate fidelity build/profile; its baselines do not apply to Debug. No
-software renderer is installed or pinned by this suite. Each run starts one
-private Xvfb display shared by its workers, so their windows do not appear on your desktop
-or steal focus. Vulkan still uses the hardware GPU; Xvfb supplies the display.
-The virtual server is cleaned up when the run ends. Help, proposal preparation,
-and promotion do not start a display. Missing virtual-display dependencies fail
-with an actionable diagnostic instead of falling back to visible windows.
-A restricted sandbox may still need permission to access the GPU outside it.
+The launcher builds Debug by default; `--release` selects a separate profile
+whose baselines do not apply to Debug. Each run starts one private Xvfb display
+for its workers, so no windows appear on the desktop; Vulkan still uses the
+hardware GPU. Missing Xvfb dependencies fail with a diagnostic rather than
+falling back to visible windows. A restricted sandbox may need GPU access.
 
 Each selected capture runs in two fresh processes. The worker freezes a defined
 scene state, captures an identified immutable snapshot after presentation
@@ -35,30 +29,17 @@ waits for resources and capture completion rather than sleeping for an assumed
 warm-up interval. All required variants must complete. The two captures must
 match each other before baseline comparison can pass.
 
-The large textured scene uses the existing prepared asset cache. Prepare it
-explicitly before a full fidelity run:
+Prepare both pinned caches before a full run. Workers never download assets;
+missing or corrupt assets fail the affected case rather than being skipped:
 
 ```sh
-./run benchmarks -- performance prepare-assets
-```
-
-Preparation verifies pinned sources and preserves licences. Fidelity verifies
-the prepared cache before launching its textured-environment workers. Workers
-do not download assets, and missing or corrupt assets fail the affected case
-without substituting geometry or silently skipping it.
-
-The imported glTF cases use a separate pinned cache. Prepare it before a full
-suite run:
-
-```sh
-./run benchmarks -- fidelity prepare-assets
+./run benchmarks -- performance prepare-assets   # Sponza
+./run benchmarks -- fidelity prepare-assets      # imported Khronos glTF cases
 ```
 
 ## Independent renderer references
 
-The suite includes eight imported glTF cases with nine captures. These cases
-exercise official Khronos assets through the production renderer, including
-material, normal/tangent, transparency, and negative-scale behavior. Avocado
+The `reference-*` cases import official Khronos assets. Avocado
 and the textureless metallic/roughness asset use explicit uniform scene
 normalizations to keep their very small source geometry beyond the runtime
 camera near plane; their source geometry is unchanged. The people case contains
@@ -76,37 +57,21 @@ npm install --prefix applications/rendering_fidelity/reference_web --no-audit --
 ./run benchmarks -- fidelity run --references /absolute/path/to/references --report
 ```
 
-Reference generation defaults to both renderers. It requires Blender for
-Cycles, and Node/npm plus the Python Playwright browser dependencies for
-Khronos. Khronos does not cast shadows, so its people capture is marked with
-that limitation; Cycles renders on CPU. Both adapters consume each case's
-declared camera, instances, poses, point lights, floor, and LDR environment.
-Chrome runs headlessly using the current GPU's OpenGL driver and disables its
-software rasterizer fallback; it does not create desktop windows. Reference
-jobs have a five-minute deadline. Offline verification of existing references
-does not launch either renderer or require their optional dependencies.
-Differences in renderer features and display pipelines make these images
-useful for inspection rather than pixel-level expected output.
+Cycles requires Blender (CPU rendering); Khronos requires Node/npm and the
+Python Playwright dependencies, runs headless Chrome on the GPU's OpenGL driver,
+and casts no shadows. Both consume each case's declared camera, instances, poses,
+lights, floor, and LDR environment; jobs have a five-minute deadline. Verifying
+existing references launches neither renderer.
 
-The reference manifest records renderer versions, source asset commit and
-file hashes, case and scene hashes, effective camera/render settings,
-environment conversion details, image hashes, and renderer limitations. The
-HTML report displays Current Krisp and independent renders side by side in a
-separate review-only section, with provenance and limitations. Reference errors
-are reported separately and never change the exact capture verdict; invalid
-reference evidence can still make the command return nonzero.
-
-Runs with references do not write or refresh approved baselines. New captures
-without approved baseline images remain `approval-required`. Review the
-captures, report, provenance, and limitations before preparing a proposal.
-Promotion continues to require explicit user approval of the concrete
-proposal; independent renders remain review evidence and are not promoted as
-expected output.
+The reference manifest records renderer versions, asset and image hashes,
+effective settings, and renderer limitations. The report shows independent
+renders in a separate review-only section. They are inspection aids, never
+expected output: reference errors do not change capture verdicts, and
+references are never promoted as baselines.
 
 ## Cases
 
-The default suite contains 16 cases and 21 captures. The initial viewport is
-640 by 480. Each capture records effective camera,
+The initial viewport is 640 by 480. Each capture records effective camera,
 exposure, material, environment, light, shadow, and scene settings along with
 the fixture and prepared-asset identity.
 
@@ -138,12 +103,10 @@ recipe and attribution.
 
 ## Evidence and outcomes
 
-The alpha and normal/tangent reference assets currently expose unsupported
-`occlusionTexture` material inputs. Their Krisp workers report an explicit
-`error`; they are not simplified or counted as passing. Independent renderer
-images can still be generated for these cases. This keeps the missing material
-capability visible while Avocado, the sphere charts, negative-scale checks, and
-the people scene exercise the supported import path.
+`reference-alpha-blend`, `reference-normal-tangent`, and
+`reference-normal-tangent-mirror` use `occlusionTexture`, which Krisp does not
+support, so they report `error` until occlusion is implemented. Their source
+materials are deliberately not stripped.
 
 Runs create unique evidence directories under
 `$XDG_DATA_HOME/krisp-engine/rendering-fidelity` (falling back to
@@ -242,9 +205,8 @@ source control alone cannot reproduce an arbitrary rendering environment.
 Use `--asset-cache PATH` and `--reference-assets PATH` to supply prepared assets
 when needed. Regeneration does not download reference assets automatically.
 
-Older approvals do not record a verified source commit. Captures approved from
-a dirty working tree also cannot claim one. After committing the intended
-reference source, explicitly verify and bind it:
+Approvals made from a dirty tree, or before commits were recorded, have no
+verified source commit. After committing the intended source, bind it:
 
 ```sh
 python3 -m applications.rendering_fidelity.baseline_cache \
@@ -253,12 +215,7 @@ python3 -m applications.rendering_fidelity.baseline_cache \
 
 Binding a commit still requires all approved hashes and environment checks to
 pass. A mismatch leaves the active baseline unchanged; it never approves newly
-rendered pixels. The current migrated approvals retain their hashes and cached
-images, but require this binding step before their caches can be regenerated.
-
-Removing PNGs from tracking reduces future repository growth. It does not
-remove their blobs from existing Git history; that requires a separately
-approved history rewrite.
+rendered pixels.
 
 ## Test integration
 

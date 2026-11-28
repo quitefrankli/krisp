@@ -1,0 +1,179 @@
+# Assets and resources
+
+## Paths
+
+`ResourcePaths` resolves engine and application resources and configuration;
+application resources, configuration, and shaders take precedence over engine
+defaults. `RuntimePaths` combines `app_resources`, `app_config`,
+`EnginePaths engine`, and `writable_data`. Call `Config::init(app_name)` before
+creating the engine for default paths, or pass custom `RuntimePaths`.
+
+- **Engine paths** (`EnginePaths`) are compiled into the library: resources,
+  shaders, default config, and precomputed environment lighting. In local and
+  editable builds they point into the checkout (`resources/default`,
+  `build/<mode>/shaders`, `configs/default.yaml`,
+  `build/<mode>/tools/default_environment.krisp-ibl`). Packaged builds use
+  `share/krisp`, or `krisp-runtime` beside the executable when development paths
+  are disabled. Nothing is staged or copied. See [CONAN.md](CONAN.md).
+- **Application resources** default beside the executable; bundled apps use
+  `resources/<app_name>`.
+- **Writable data** (saves, logs, recordings, screenshots) lives under
+  `$XDG_DATA_HOME/krisp/<app_name>/`; configuration under
+  `$XDG_CONFIG_HOME/<app_name>/`. `ResourcePaths::paths_for_executable`
+  computes these independently of the working directory.
+
+Resource names are resource-relative and must not contain `..`. A bare filename
+uses the split layout: models under `meshes/`, images under `textures/`,
+packages under `kassets/`. A category prefix (`animations/motion.glb`) selects
+the directory explicitly.
+
+## Asset registry
+
+Each engine session owns an `AssetRegistry` holding registered names and lazy
+CPU decode caches. Filesystem paths are used only to register (or restore) a
+source; afterwards callers use returned typed descriptors or explicit aliases.
+
+```cpp
+auto assets = engine.assets().load_asset("meshes/scene.glb");
+const auto assembly = AssetRegistry::default_assembly(assets);
+auto model = engine.assets().instantiate_model(ecs, assembly);
+```
+
+- **Loose sources** (glTF/GLB documents and images) need no names.
+  `AssetLoadOptions::exports` optionally aliases selected document parts;
+  `AssetLoadOptions::name` aliases a loose image. `describe_source` enumerates
+  selectors. `contains(name)` reports explicit aliases only.
+- **`.kasset` packages** require an authored name for every importable part,
+  including dependency images.
+- **Repeated registration** of a source with the same options returns its
+  existing exports without rereading; different aliases or options are rejected
+  until the source is unloaded. Names are unique within a registry.
+- **Lazy by default.** `AssetLoadOptions::eager` decodes at registration
+  instead. Neither mode creates GPU resources: acquired or instantiated
+  resources are adopted into engine stores, and graphics uploads them when used.
+- **Selectors are source indices**, not runtime IDs. A mesh selects
+  scene/node/primitive; an assembly selects a scene; a skeleton selects a skin;
+  an animation selects a clip and the skins its channels target.
+- **Lifetime.** The registry survives ECS resets; entities and skeletal state do
+  not, so instantiate again after a reset. `unload_asset(source)` drops names
+  and cache ownership; acquired handles keep shared payloads alive.
+
+Decoding a document caches the whole TinyGLTF model, including buffers and
+decoded images, so selecting one primitive retains the full document's CPU
+data. Decoded meshes and materials are immutable and adopted by shared
+ownership without copying. Texture handles are per source image *and* semantic
+(sRGB vs linear) while sharing the decoded source.
+
+The registry records alias choices and importer settings in one immutable
+registration descriptor, shared by provenance records and saved in scenes (see
+[SERIALIZATION.md](SERIALIZATION.md)). GUI texture previews acquire handles on
+the game side; graphics never accesses the registry.
+
+## Kasset packages
+
+`.kasset` is a read-only container for existing formats (glTF/GLB, images, and
+their dependencies). It defines no new mesh, material, scene, or ECS format.
+
+Layout: a 24-byte little-endian header (`KASSET\0\0`, `uint32` version `1`,
+`uint32` flags `0`, `uint64` index length), a UTF-8 JSON index, then
+uncompressed payloads at absolute offsets. Unknown flags are rejected.
+
+```json
+{
+  "files": [
+    {"path": "model/scene.glb", "offset": 512, "size": 4096}
+  ],
+  "exports": [
+    {"name": "scene.assembly", "kind": "assembly", "file": "model/scene.glb",
+     "selector": {"scene": 0}},
+    {"name": "scene.material.0", "kind": "material", "file": "model/scene.glb",
+     "selector": {"material": 0}}
+  ]
+}
+```
+
+Member paths are canonical, slash-separated, and relative. Dependencies resolve
+only inside the package: absolute paths, network URIs, and escaping paths are
+rejected, with no loose-file fallback. Members may be shared between documents.
+Nested packages and compression are unsupported.
+
+Pack with `tools/pack_kasset.py`:
+
+```sh
+python3 tools/pack_kasset.py SOURCE.gltf OUTPUT.kasset   # single source, generated names
+python3 tools/pack_kasset.py RECIPE.json OUTPUT.kasset   # custom names / multiple sources
+```
+
+Direct inputs may be glTF, GLB, PNG, JPEG, or DDS. Generated names are
+`<stem>.<kind>.<indices>[.<authored name>]`, e.g. `asset.assembly.0`,
+`asset.material.0.Steel`, `asset.texture`. A recipe uses the index shape above
+with `{"path", "source"}` file entries (sources relative to the recipe) and must
+export every importable part. The packer gathers external buffer and image
+dependencies, writes deterministic output, and replaces the target only on
+success. Its checks run as the `pack_kasset` Meson test.
+
+## glTF models
+
+Models must be `.gltf` or `.glb` (`.glb` preferred). An assembly selects one
+scene (default: the document's default scene, else scene 0) and returns one mesh
+group per mesh node. Embedded animations are ignored by assembly decoding. Import
+converts glTF's right-handed basis to Krisp's left-handed one, including
+winding, transforms, skins, and animation; UVs and pixels keep glTF orientation.
+
+Unsupported features reachable from the selected scene fail import with a
+specific error; unused unsupported parts warn (error in strict mode, which
+promotes all loader warnings).
+
+**Geometry.** `POSITION` is required, with matching attribute counts. Missing
+normals are generated unless generation is disabled. Strips and fans are
+triangulated; other modes are rejected. Textured primitives need `TEXCOORD_0`.
+Normal mapping needs tangents: valid float `TANGENT` data is kept, otherwise
+MikkTSpace generates them; invalid authored tangents are rejected.
+
+**Materials.** Core metallic-roughness with glTF defaults for all factors,
+`alphaMode`, `alphaCutoff` (0.5), and `doubleSided`; maps: `baseColorTexture`,
+`metallicRoughnessTexture`, `normalTexture`, `emissiveTexture`. See
+[RENDERING.md](RENDERING.md) for shading behaviour. Rejected: occlusion textures,
+non-zero `texCoord`, and all material/texture extensions except
+`MSFT_texture_dds` (including `KHR_materials_emissive_strength`).
+
+**Images.** PNG or JPEG via URI, data URI, or GLB buffer view, decoded to RGBA8.
+`MSFT_texture_dds` may select a DXT5/BC3 DDS image; it must be in
+`extensionsUsed`, and a PNG/JPEG fallback is required unless it is also in
+`extensionsRequired`. Other DDS formats, cubemaps, and volumes are rejected.
+Standalone textures resolve from `textures/` under the same rules.
+
+**Mipmaps.** DDS files keep their supplied (possibly partial) chain. PNG/JPEG
+images loaded with the `NORMAL` semantic get a full CPU-generated chain
+(area-filtered vectors, renormalised, positive-Z fallback when vectors cancel).
+All other decoded images are single-level.
+
+**Samplers.** Linear texel filtering only; repeat or clamp-to-edge, identical on
+both axes. `LINEAR`, `LINEAR_MIPMAP_NEAREST`, and `LINEAR_MIPMAP_LINEAR`
+minification (default when omitted). Nearest filtering and mirrored or
+mixed-axis addressing are rejected.
+
+## Skinning
+
+A mesh node is skinned when it references a non-empty skin. Inverse-bind
+matrices must be float `MAT4`, one per joint. Skinned primitives need `JOINTS_0`
+and `WEIGHTS_0` (four influences; extra sets are rejected).
+
+Instantiation creates skeletal state and returns its `SkeletonID`; the caller
+binds it to each renderable attachment, and several attachments may share one.
+Passing a target `SkeletonID` reuses an existing rig for additional skinned
+meshes: the source skin must have the same named hierarchy and inverse-bind
+poses, and `JOINTS_0` is remapped if joint order differs. Attach such meshes to
+the same object and skeleton.
+
+## Animations
+
+An animation export selects a clip and a skin compatible with the target
+skeleton: same joint count, unique non-empty names, and the same named parent
+hierarchy (order may differ; non-joint helper nodes are ignored). Translation,
+rotation, and scale channels support linear, step, and cubic-spline
+interpolation. Channels outside the skin are ignored; clips without usable
+channels are skipped, and loading fails if none remain.
+
+Tracks map by joint name only. Bind poses, bone lengths, and proportions are not
+compared, and there is no retargeting.

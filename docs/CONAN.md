@@ -2,8 +2,10 @@
 
 Krisp can be built as the static library package `krisp/0.1.0`. Apps consume it
 with Conan 2 and Meson. The package contains headers, static libraries, and
-runtime data under `share/krisp`; FFmpeg and Vulkan drivers remain system
-requirements.
+runtime data under `share/krisp` (default skybox, a neutral `checkerboard.png`,
+configuration, compiled raster shaders, and precomputed environment lighting).
+FFmpeg and Vulkan drivers remain system requirements. Engine path resolution is
+described in [ASSETS.md](ASSETS.md#paths).
 
 ## Develop the engine with an editable package
 
@@ -78,7 +80,7 @@ conan create . -pr:h conan_clang_profile -pr:b conan_clang_profile \
 Consumers use the same `krisp/0.1.0` reference; Conan resolves it from the
 editable checkout during co-development and from the cache when no editable is
 registered. Create a new package only for a deliberate checkpoint. The package
-version stays at `0.1.0` during this initial migration; record the source Git
+version stays at `0.1.0` during early development; record the source Git
 revision alongside each checkpoint rather than assigning a version per edit.
 For reproducible distribution, pin the checkpoint's Conan recipe/package
 revisions in a consumer lockfile. Editable development intentionally follows the
@@ -86,12 +88,9 @@ working checkout instead.
 
 ## Dependencies and platform notes
 
-Debug commands use the root `conan_clang_profile`. It selects Debug for
-the root project and `krisp/*`, and Release for other dependencies. In
-particular, Conan dependencies remain Release while Meson compiles the Krisp
-checkout as Debug using the explicit setup command above. Meson's
-`--buildtype=debug -Db_ndebug=false` options own the compiler configuration for
-that checkout.
+`conan_clang_profile` selects Debug for the root project and `krisp/*` and
+Release for every other dependency; Meson's `--buildtype` and `-Db_ndebug`
+options own the engine's compiler configuration.
 
 FFmpeg libraries (`avcodec`, `avformat`, `avutil`, and `swscale`) must be
 installed by the system. Linux `dl` and `pthread` are linked by the package.
@@ -109,11 +108,6 @@ The examples use `--no-remote` to reuse cached dependencies. Omit it when settin
 up a machine that needs to download dependencies. Engine package builds
 support Debug and Release on Linux with their respective profiles; the AVX2/SSE feature flags
 match the existing Jolt build and are exported to consumers.
-
-When migrating an existing Meson tree, pass `--reconfigure --clearcache` and
-set `pkg_config_path` explicitly as above. Meson retains native-file settings
-from its initial setup; the explicit path switches dependency discovery to the
-mode-specific metadata without wiping compiled outputs.
 
 ## Verify editable metadata
 

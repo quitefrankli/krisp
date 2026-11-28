@@ -34,7 +34,9 @@
 
 * Ray tracing is currently unsupported. Keep its C++ and shader build paths disabled unless the user explicitly asks to restore and repair it.
 
-* When making materially performance-relevant changes, add or update the relevant notes in `docs/PERFORMANCE.md`. Ignore negligible constant-time bookkeeping and similarly insignificant performance effects.
+* When making materially performance-relevant changes, update the cost model or measured hotspots in `docs/PERFORMANCE.md` so it describes current behaviour. Replace outdated notes rather than appending history; put measurement evidence (run IDs, commands, raw numbers) in the commit message, not the docs. Ignore negligible constant-time bookkeeping and similarly insignificant performance effects.
+
+* Docs describe the current design only. Delete or condense investigation write-ups once their findings ship; record unresolved work in `docs/TODO.md`. Do not reference ephemeral `build/` artifacts from docs.
 
 # Building
 

@@ -26,12 +26,15 @@ implemented. Remaining core and production material work includes:
   for irradiance, prefiltered specular, and BRDF lookup textures;
 - additional texture-coordinate sets and per-texture `texCoord` selection;
 - nearest texel filtering, mirrored or mixed-axis addressing, and generated mip
-  chains;
+  chains for non-normal textures (normal maps already get CPU-generated chains);
 - glTF punctual-light import and mapping to engine point-light components;
 - alpha-to-coverage for masked edges;
 - advanced glTF material and texture extensions; and
 - improved transparent sorting for intersecting meshes and other ordering
-  cycles.
+  cycles; and
+- investigate the NegativeScaleTest fidelity capture, whose reflected
+  front/back checks fail where the Khronos renderer passes (likely
+  reflected-transform culling).
 
 ## Replace the coarse GUI mutex with asynchronous state exchange
 
@@ -72,3 +75,26 @@ timings before and after removing the mutex.
 - Add engine-owned APIs for constraints, vehicles, ragdolls, and soft bodies
   when an application needs them.
 - Static triangle-mesh shapes and virtual capsule controllers are available through the physics API. Expand controller capabilities only when concrete requirements establish the need.
+
+## Reduce shadow and frame-preparation cost
+
+Measurements are in [PERFORMANCE.md](PERFORMANCE.md#measured-hotspots).
+
+- Point-light shadow generation scales linearly with lights (~3.4 ms per light
+  on the Sponza workload) because every caster is amplified to six faces by a
+  geometry shader. Evaluate the options in
+  [research/SHADOW_PERFORMANCE.md](research/SHADOW_PERFORMANCE.md).
+- Find the cause of the ~5× uniform-upload CPU increase that appeared with the
+  Vulkan 1.4 modernisation.
+- Fix frame-pacing stutter from independently paced game and graphics loops
+  (repeated and skipped snapshots as their phases drift).
+
+## Smaller correctness issues
+
+- The GPU texture upload path trusts `TextureMaterial::mip_sizes` without the
+  dimension/count/payload validation the DDS loader performs, so
+  programmatically constructed textures can describe invalid copy regions.
+- Release runs with an externally enabled validation layer report
+  `VUID-VkInstanceCreateInfo-pNext-04926`: the debug-messenger structure is
+  chained without `VK_EXT_debug_utils`, which is only requested when the engine
+  itself enables validation.
