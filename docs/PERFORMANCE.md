@@ -171,7 +171,10 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 - In large textured scenes, reading dependency files (first touch of the
   retained file buffers) and image decode dominate instantiation; mesh
   conversion is next. Material construction itself is negligible.
-- Resource-loading translation units always compile at `-O3`, including Debug.
+- Resource-loading translation units, including stb image decoding and
+  MikkTSpace, always compile at `-O3`, including Debug.
+- Generating missing tangents runs MikkTSpace over every triangle (about 1 s
+  per million triangles); assets that ship TANGENT avoid it.
 
 ### Observation
 
