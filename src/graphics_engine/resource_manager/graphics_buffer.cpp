@@ -123,11 +123,11 @@ void GraphicsBuffer::free_slot(const SlotID slot_id)
 	slot.size = slot.capacity;
 	filled_slots.erase(it);
 	filled_capacity -= slot.capacity;
+	add_free_slot(slot);
+}
 
-	//
-	// Now do some housekeeping
-	//
-	
+void GraphicsBuffer::add_free_slot(Slot slot)
+{
 	// Regarding interusage of size and capacity, in free_slots size==capacity so we use size only
 	// in filled_slots size!=capacity and capacity is more important
 
@@ -166,6 +166,39 @@ void GraphicsBuffer::free_slot(const SlotID slot_id)
 	free_slots[slot.offset] = slot;
 }
 
+void GraphicsBuffer::grow(GraphicsBuffer&& larger)
+{
+	if (larger.capacity <= capacity || larger.filled_capacity != 0 || larger.alignment != alignment)
+		throw std::invalid_argument("GraphicsBuffer::grow: replacement must be a larger, empty buffer with the same alignment");
+	if (mapped_data)
+		throw std::logic_error("GraphicsBuffer::grow: buffer is mapped");
+
+	const size_t old_capacity = capacity;
+	destroy();
+	buffer = std::exchange(larger.buffer, VK_NULL_HANDLE);
+	allocation = std::exchange(larger.allocation, VK_NULL_HANDLE);
+	allocator = std::exchange(larger.allocator, VK_NULL_HANDLE);
+	capacity = std::exchange(larger.capacity, 0);
+	larger.free_slots.clear();
+
+	const auto added = static_cast<uint32_t>(capacity - old_capacity);
+	add_free_slot(Slot{ .offset = static_cast<uint32_t>(old_capacity), .size = added, .capacity = added });
+}
+
+uint32_t GraphicsBuffer::aligned_size(const uint32_t size) const
+{
+	// for alignment, we need to round up the size
+	// nice trick that only works with powers of 2: https://stackoverflow.com/questions/3407012/rounding-up-to-the-nearest-multiple-of-a-number
+	assert(alignment > 0 && (alignment & (alignment - 1)) == 0); // alignment must be a power of 2
+	return (size + alignment - 1) & ~(alignment - 1);
+}
+
+bool GraphicsBuffer::fits(const uint32_t size) const
+{
+	const uint32_t slot_capacity = aligned_size(size);
+	return std::ranges::any_of(free_slots, [slot_capacity](const auto& slot) { return slot.second.size >= slot_capacity; });
+}
+
 GraphicsBuffer::offset_t GraphicsBuffer::reserve_slot(const SlotID id, uint32_t size)
 {
 	if (filled_slots.find(id) != filled_slots.end())
@@ -173,13 +206,7 @@ GraphicsBuffer::offset_t GraphicsBuffer::reserve_slot(const SlotID id, uint32_t 
 		throw std::runtime_error("Slot already exists!");
 	}
 
-	// for alignment, we need to round up the size
-	// nice trick that only works with powers of 2: https://stackoverflow.com/questions/3407012/rounding-up-to-the-nearest-multiple-of-a-number
-	assert(alignment > 0 && (alignment & (alignment - 1)) == 0); // alignment must be a power of 2
-	const uint32_t slot_capacity = (size + alignment - 1) & ~(alignment - 1);
-
-	// alternatively a more generic one that works for non powers of two
-	// const uint32_t slot_capacity = ((size + alignment - 1) / alignment) * alignment;
+	const uint32_t slot_capacity = aligned_size(size);
 
 	// find the first slot that fits
 	auto it = std::find_if(free_slots.begin(), free_slots.end(), 

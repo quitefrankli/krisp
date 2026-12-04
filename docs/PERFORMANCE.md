@@ -118,8 +118,12 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   layer descriptors limits the combined layers of live compositions.
 - VMA suballocates device memory and may retain partly used blocks, so reserved
   memory can exceed live resources.
-- Benchmark workers reserve 128 MiB vertex and 64 MiB index buffer capacity;
-  consumers can set capacities through `RuntimeOptions`.
+- The shared vertex and index buffers start at 72 MB and 40 MB (consumers can
+  set initial capacities through `RuntimeOptions`; benchmark workers use 128 MiB
+  and 64 MiB) and grow on demand to at least double, up to 4 GiB each. Growth
+  allocates the new buffer, copies the old contents on the GPU and waits for the
+  queue to idle, so it costs a one-off stall during upload and briefly holds
+  both buffers in device memory.
 
 ### Frame preparation and submission
 

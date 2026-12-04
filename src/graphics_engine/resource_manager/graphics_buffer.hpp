@@ -39,6 +39,13 @@ public:
 
 	void free_slot(SlotID slot_id);
 	offset_t reserve_slot(SlotID id, uint32_t size);
+	// Whether reserve_slot(id, size) would find a free slot.
+	bool fits(uint32_t size) const;
+	// Takes over the Vulkan buffer of `larger`, an empty buffer with the same
+	// alignment and a larger capacity, and frees this buffer's old one. Existing
+	// slots keep their offsets; the caller must have copied their contents into
+	// `larger` and ensured no pending GPU work uses the old buffer.
+	void grow(GraphicsBuffer&& larger);
 	void* map();
 	void unmap();
 	void flush(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
@@ -47,6 +54,7 @@ public:
 	void unmap_slot();
 
 	size_t get_capacity() const { return capacity; }
+	uint32_t get_alignment() const { return alignment; }
 	size_t get_filled_capacity() const { return filled_capacity; }
 	offset_t get_offset(SlotID id) const;
 	VkBuffer get_buffer() const { return buffer; }
@@ -56,6 +64,9 @@ public:
 	bool has_slot(SlotID id) const { return filled_slots.contains(id); }
 
 private:
+	void add_free_slot(Slot slot);
+	uint32_t aligned_size(uint32_t size) const;
+
 	std::unordered_map<SlotID, Slot> filled_slots;
 	std::map<uint32_t, Slot> free_slots;
 

@@ -19,9 +19,10 @@ options.presentation = PresentationPreference::Uncapped;
 Immediate presentation is requested where supported; otherwise the available
 presentation mode can still limit throughput.
 
-Optional vertex and index buffer capacities are byte counts. Supplied values
+Optional vertex and index buffer capacities are initial byte counts; both
+buffers grow on demand. Supplied values
 must be positive, four-byte aligned, and representable by the host allocation
-size. Effective capacities belong in `RuntimeGraphicsInfo` so a capture records
+size. Initial capacities belong in `RuntimeGraphicsInfo` so a capture records
 the resources actually configured by its consumer.
 
 `RuntimeOptions.performance_overlay` opts in to the engine FPS/TPS display and

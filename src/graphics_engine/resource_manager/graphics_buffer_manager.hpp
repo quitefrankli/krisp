@@ -85,7 +85,8 @@ public:
 	static constexpr size_t NUM_EXPECTED_FRAMES = 3;
 	static constexpr size_t NUM_EXPECTED_RENDERABLES = NUM_EXPECTED_OBJECTS * 2;
 
-	// in bytes, takes average size different vertex types
+	// Initial capacities in bytes; the vertex and index buffers grow on demand.
+	// The vertex capacity takes the average size of the different vertex types.
 	static constexpr size_t VERTEX_BUFFER_CAPACITY = (sizeof(SDS::ColorVertex) + sizeof(SDS::TexVertex)) * 1e6;
 	static constexpr size_t INDEX_BUFFER_CAPACITY = sizeof(uint32_t) * 1e7;
 	static constexpr size_t UNIFORM_BUFFER_CAPACITY =
@@ -103,6 +104,13 @@ public:
 
 private:
 	void reserve_buffer(GraphicsBuffer& buffer, GraphicsBuffer::SlotID id, size_t size);
+	// Reserves a slot, first growing the buffer if no free slot fits.
+	void reserve_growable_buffer(
+		GraphicsBuffer& buffer,
+		GraphicsBuffer::SlotID id,
+		size_t size,
+		VkBufferUsageFlags usage_flags,
+		VkMemoryPropertyFlags memory_flags);
 	void free_buffer(GraphicsBuffer& buffer, GraphicsBuffer::SlotID id);
 	void update_buffer_stats();
 
@@ -117,10 +125,11 @@ private:
 	// 	VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
 	// 	VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
 	// 	VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	// Growable buffers are also copy sources so that growth can preserve their contents.
 	static constexpr VkBufferUsageFlags VERTEX_BUFFER_USAGE_FLAGS =
-		VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 	static constexpr VkBufferUsageFlags INDEX_BUFFER_USAGE_FLAGS =
-		VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 	static constexpr VkBufferUsageFlags UNIFORM_BUFFER_USAGE_FLAGS = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
 	static constexpr VkBufferUsageFlags MATERIALS_BUFFER_USAGE_FLAGS = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
 		VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;

@@ -1,7 +1,10 @@
 #include "graphics_buffer_manager.hpp"
 #include "renderable/mesh.hpp"
 
+#include <fmt/core.h>
+
 #include <algorithm>
+#include <limits>
 #include <numeric>
 
 
@@ -106,8 +109,7 @@ void GraphicsBufferManager::write_to_buffer(SkeletonFrameID id, const std::vecto
 
 void GraphicsBufferManager::write_to_buffer(MaterialID id, const SDS::MaterialData& material)
 {
-	static std::unordered_set<MaterialID> cache;
-	if (cache.emplace(id).second == false)
+	if (materials_buffer.has_slot(id.get_underlying()))
 	{
 		return;
 	}
@@ -124,14 +126,24 @@ void GraphicsBufferManager::write_to_buffer(MaterialID id, const SDS::MaterialDa
 
 void GraphicsBufferManager::write_to_buffer(MeshID id, const Mesh& mesh) 
 {
-	static std::unordered_set<MeshID> cache;
-	if (cache.emplace(id).second == false)
+	if (vertex_buffer.has_slot(id.get_underlying()))
 	{
 		return;
 	}
 
-	reserve_buffer(vertex_buffer, id.get_underlying(), mesh.get_vertices_data_size());
-	reserve_buffer(index_buffer, id.get_underlying(), mesh.get_indices_data_size());
+	reserve_growable_buffer(vertex_buffer, id.get_underlying(), mesh.get_vertices_data_size(),
+		VERTEX_BUFFER_USAGE_FLAGS, VERTEX_BUFFER_MEMORY_FLAGS);
+	try
+	{
+		reserve_growable_buffer(index_buffer, id.get_underlying(), mesh.get_indices_data_size(),
+			INDEX_BUFFER_USAGE_FLAGS, INDEX_BUFFER_MEMORY_FLAGS);
+	}
+	catch (...)
+	{
+		// The vertex slot marks the mesh as uploaded, so release it to allow a retry.
+		free_buffer(vertex_buffer, id.get_underlying());
+		throw;
+	}
 
 	const auto vertex_slot = vertex_buffer.get_slot(id.get_underlying());
 	const auto index_slot = index_buffer.get_slot(id.get_underlying());
@@ -187,7 +199,8 @@ GraphicsBuffer GraphicsBufferManager::create_buffer(
 		nullptr);
 	if (result != VK_SUCCESS)
 	{
-		throw std::runtime_error("GraphicsBufferManager::create_buffer: failed to create buffer!");
+		throw std::runtime_error(fmt::format(
+			"GraphicsBufferManager::create_buffer: failed to create {} ({} bytes)", name, size));
 	}
 
 	return GraphicsBuffer(
@@ -316,6 +329,41 @@ void GraphicsBufferManager::reserve_buffer(
 {
 	buffer.reserve_slot(id, size);
 	update_buffer_stats();
+}
+
+void GraphicsBufferManager::reserve_growable_buffer(
+	GraphicsBuffer& buffer,
+	const GraphicsBuffer::SlotID id,
+	const size_t size,
+	const VkBufferUsageFlags usage_flags,
+	const VkMemoryPropertyFlags memory_flags)
+{
+	// Slot offsets and sizes are 32-bit, so a buffer cannot exceed 4 GiB.
+	constexpr uint64_t max_capacity = std::numeric_limits<uint32_t>::max() & ~uint64_t{ 3 };
+	if (size > max_capacity)
+		throw std::runtime_error(fmt::format("GraphicsBufferManager: {} cannot hold {} bytes", buffer.get_name(), size));
+	if (!buffer.fits(static_cast<uint32_t>(size)))
+	{
+		const uint64_t capacity = buffer.get_capacity();
+		const uint64_t required = capacity + size + buffer.get_alignment();
+		if (required > max_capacity)
+			throw std::runtime_error(fmt::format(
+				"GraphicsBufferManager: {} cannot grow beyond {} bytes to hold {} more bytes",
+				buffer.get_name(), max_capacity, size));
+		const uint64_t new_capacity = std::min(std::max(capacity * 2, required), max_capacity);
+		GraphicsBuffer larger = create_buffer(
+			new_capacity, usage_flags, memory_flags, buffer.get_alignment(), buffer.get_name());
+
+		// Uploads wait for the graphics queue to idle, so once this copy completes no
+		// submitted work references the old buffer, and command buffers are recorded
+		// after uploads with the new handle.
+		VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();
+		const VkBufferCopy copy_region{ .srcOffset = 0, .dstOffset = 0, .size = capacity };
+		vkCmdCopyBuffer(command_buffer, buffer.get_buffer(), larger.get_buffer(), 1, &copy_region);
+		get_graphics_engine().end_single_time_commands(command_buffer);
+		buffer.grow(std::move(larger));
+	}
+	reserve_buffer(buffer, id, size);
 }
 
 void GraphicsBufferManager::free_buffer(

@@ -127,3 +127,30 @@ TEST_F(GraphicsBufferFixture, alignment)
 
 	ASSERT_EQ(buffer2.reserve_slot(id++, 24), 76);
 }
+
+TEST_F(GraphicsBufferFixture, growth_preserves_slots_and_extends_trailing_free_space)
+{
+	ASSERT_EQ(buffer2.reserve_slot(0, 40), 0);
+	ASSERT_EQ(buffer2.reserve_slot(1, 40), 40);
+	EXPECT_FALSE(buffer2.fits(40));
+
+	buffer2.grow(GraphicsBuffer(nullptr, nullptr, nullptr, 200, alignment));
+
+	EXPECT_EQ(buffer2.get_capacity(), 200);
+	EXPECT_EQ(buffer2.get_filled_capacity(), 80);
+	EXPECT_EQ(buffer2.get_offset(0), 0);
+	EXPECT_EQ(buffer2.get_offset(1), 40);
+	// The 20 trailing bytes of the old buffer merge with the 100 added bytes.
+	EXPECT_TRUE(buffer2.fits(120));
+	EXPECT_FALSE(buffer2.fits(121));
+	EXPECT_EQ(buffer2.reserve_slot(2, 120), 80);
+}
+
+TEST_F(GraphicsBufferFixture, growth_rejects_a_replacement_that_is_not_larger_and_empty)
+{
+	EXPECT_THROW(buffer2.grow(GraphicsBuffer(nullptr, nullptr, nullptr, 100, alignment)), std::invalid_argument);
+	GraphicsBuffer used(nullptr, nullptr, nullptr, 200, alignment);
+	used.reserve_slot(0, 4);
+	EXPECT_THROW(buffer2.grow(std::move(used)), std::invalid_argument);
+	EXPECT_THROW(buffer2.grow(GraphicsBuffer(nullptr, nullptr, nullptr, 200, 1)), std::invalid_argument);
+}
