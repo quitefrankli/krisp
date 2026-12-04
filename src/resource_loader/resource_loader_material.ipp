@@ -1,18 +1,19 @@
+#include "gltf_document.hpp"
 #include "resource_loader.hpp"
 #include "renderable/material.hpp"
 #include "entity_component_system/material_system.hpp"
 
 #include <stb_image.h>
-#include <tiny_gltf.h>
 #include <fmt/core.h>
+#include <fmt/format.h>
 
 #include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <limits>
+#include <optional>
+#include <span>
 #include <unordered_set>
 
 
@@ -158,26 +159,68 @@ void store_rgba8_texture_data(TextureMaterial& material, std::vector<std::byte> 
 	material.data_len = rgba.size();
 	material.data = std::make_unique<OwnedTextureData>(std::move(rgba));
 }
+
+enum class ImageFormat
+{
+	Png,
+	Jpeg,
+	Dds,
+	Unsupported,
+};
+
+ImageFormat sniff_image_format(const std::span<const std::byte> bytes)
+{
+	const auto starts_with = [bytes](const auto& magic)
+	{
+		return bytes.size() >= magic.size() && std::ranges::equal(
+			magic, bytes.first(magic.size()),
+			[](const unsigned char expected, const std::byte actual)
+			{ return std::byte{ expected } == actual; });
+	};
+	constexpr std::array<unsigned char, 8> PNG_MAGIC{ 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
+	constexpr std::array<unsigned char, 3> JPEG_MAGIC{ 0xff, 0xd8, 0xff };
+	constexpr std::array<unsigned char, 4> DDS_MAGIC{ 'D', 'D', 'S', ' ' };
+	if (starts_with(PNG_MAGIC))
+		return ImageFormat::Png;
+	if (starts_with(JPEG_MAGIC))
+		return ImageFormat::Jpeg;
+	if (starts_with(DDS_MAGIC))
+		return ImageFormat::Dds;
+	return ImageFormat::Unsupported;
 }
 
-TextureMaterial load_dds_texture_data(
-	const unsigned char* bytes,
-	const size_t byte_count,
-	const std::string_view source)
+std::string_view image_format_name(const ImageFormat format)
+{
+	switch (format)
+	{
+	case ImageFormat::Png: return "image/png";
+	case ImageFormat::Jpeg: return "image/jpeg";
+	case ImageFormat::Dds: return "image/vnd-ms.dds";
+	case ImageFormat::Unsupported: break;
+	}
+	return "unknown";
+}
+
+bool is_png_or_jpeg(const ImageFormat format)
+{
+	return format == ImageFormat::Png || format == ImageFormat::Jpeg;
+}
+
+TextureMaterial load_dds_texture_data(const std::span<const std::byte> bytes, const std::string_view source)
 {
 	constexpr uint32_t DDS_MAGIC = 0x20534444;
 	constexpr uint32_t FOURCC_DXT5 = 0x35545844;
 	constexpr uint32_t DDSCAPS2_CUBEMAP = 0x00000200;
 	constexpr uint32_t DDSCAPS2_VOLUME = 0x00200000;
 
-	if (byte_count < 128)
+	if (bytes.size() < 128)
 		throw ResourceLoadError(fmt::format("ResourceLoader: DDS header is truncated: {}", source));
 	const auto read_u32 = [bytes](const size_t offset)
 	{
-		return static_cast<uint32_t>(bytes[offset])
-			| static_cast<uint32_t>(bytes[offset + 1]) << 8
-			| static_cast<uint32_t>(bytes[offset + 2]) << 16
-			| static_cast<uint32_t>(bytes[offset + 3]) << 24;
+		return std::to_integer<uint32_t>(bytes[offset])
+			| std::to_integer<uint32_t>(bytes[offset + 1]) << 8
+			| std::to_integer<uint32_t>(bytes[offset + 2]) << 16
+			| std::to_integer<uint32_t>(bytes[offset + 3]) << 24;
 	};
 	if (read_u32(0) != DDS_MAGIC || read_u32(4) != 124 || read_u32(76) != 32)
 		throw ResourceLoadError(fmt::format("ResourceLoader: invalid DDS header: {}", source));
@@ -211,7 +254,7 @@ TextureMaterial load_dds_texture_data(
 		if (blocks_wide > std::numeric_limits<size_t>::max() / blocks_high / 16)
 			throw ResourceLoadError("ResourceLoader: DDS texture data size overflows address space");
 		const size_t size = blocks_wide * blocks_high * 16;
-		if (size > byte_count - 128 - material.data_len)
+		if (size > bytes.size() - 128 - material.data_len)
 			throw ResourceLoadError(fmt::format("ResourceLoader: DDS mip data is truncated: {}", source));
 		material.mip_sizes.push_back(size);
 		material.data_len += size;
@@ -219,589 +262,37 @@ TextureMaterial load_dds_texture_data(
 		mip_height = std::max(1u, mip_height / 2);
 	}
 
-	std::vector<std::byte> payload(material.data_len);
-	std::memcpy(payload.data(), bytes + 128, payload.size());
-	material.data = std::make_unique<RawTextureDataDDS>(std::move(payload));
+	const auto payload = bytes.subspan(128, material.data_len);
+	material.data = std::make_unique<RawTextureDataDDS>(std::vector<std::byte>(payload.begin(), payload.end()));
 	return material;
 }
 
-TextureMaterial make_gltf_image_texture(
-	const tinygltf::Image& image,
+// Decodes DDS (BC3) or any stb_image-supported file into a texture.
+TextureMaterial decode_texture_bytes(
+	const std::span<const std::byte> bytes,
 	const ETextureSemantic semantic,
 	const std::string_view source)
 {
-	if (image.as_is && image.mimeType == "image/vnd-ms.dds")
+	if (sniff_image_format(bytes) == ImageFormat::Dds)
 	{
-		auto material = load_dds_texture_data(image.image.data(), image.image.size(), source);
+		auto material = load_dds_texture_data(bytes, source);
 		material.semantic = semantic;
-		material.source = source;
 		return material;
 	}
-	if (image.width <= 0 || image.height <= 0 || image.component < 1 || image.component > 4 || image.bits != 8)
-		throw ResourceLoadError("ResourceLoader: image has unsupported dimensions or channels");
-	if (static_cast<size_t>(image.width) > std::numeric_limits<size_t>::max() / static_cast<size_t>(image.height))
-		throw ResourceLoadError("ResourceLoader: image dimensions overflow address space");
-	const size_t pixels = static_cast<size_t>(image.width) * static_cast<size_t>(image.height);
-	if (pixels > std::numeric_limits<size_t>::max() / 4
-		|| image.image.size() < pixels * static_cast<size_t>(image.component))
-		throw ResourceLoadError("ResourceLoader: image data is truncated");
-	std::vector<std::byte> rgba(pixels * 4);
-	for (size_t pixel = 0; pixel < pixels; ++pixel)
-	{
-		const auto* input = image.image.data() + pixel * image.component;
-		auto* output = rgba.data() + pixel * 4;
-		if (image.component <= 2)
-			output[0] = output[1] = output[2] = static_cast<std::byte>(input[0]);
-		else
-			for (size_t channel = 0; channel < 3; ++channel)
-				output[channel] = static_cast<std::byte>(input[channel]);
-		output[3] = static_cast<std::byte>(image.component == 2 ? input[1] : image.component == 4 ? input[3] : 255);
-	}
+	if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+		throw ResourceLoadError(fmt::format("failed to load texture image! {}", source));
+
 	TextureMaterial material;
-	material.width = static_cast<uint32_t>(image.width);
-	material.height = static_cast<uint32_t>(image.height);
-	material.channels = 4;
 	material.semantic = semantic;
 	material.source = source;
-	store_rgba8_texture_data(material, std::move(rgba));
-	return material;
-}
-
-bool load_gltf_image_data(
-	tinygltf::Image* image,
-	const int image_index,
-	std::string* error,
-	std::string* warning,
-	const int requested_width,
-	const int requested_height,
-	const unsigned char* bytes,
-	const int byte_count,
-	void* user_data)
-{
-	ResourceLoadObservation::Stage stage(ResourceLoadStage::ImageDecode);
-	constexpr std::array<unsigned char, 4> DDS_MAGIC{ 'D', 'D', 'S', ' ' };
-	constexpr std::array<unsigned char, 8> PNG_MAGIC{
-		0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
-	if (byte_count >= static_cast<int>(DDS_MAGIC.size())
-		&& std::equal(DDS_MAGIC.begin(), DDS_MAGIC.end(), bytes))
-	{
-		image->as_is = true;
-		image->mimeType = "image/vnd-ms.dds";
-		image->image.assign(bytes, bytes + byte_count);
-		return true;
-	}
-	if (byte_count >= static_cast<int>(PNG_MAGIC.size())
-		&& std::equal(PNG_MAGIC.begin(), PNG_MAGIC.end(), bytes))
-		image->mimeType = "image/png";
-	else if (byte_count >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
-		image->mimeType = "image/jpeg";
-	else
-	{
-		image->mimeType = "application/x-krisp-unsupported-image";
-		image->as_is = true;
-		image->image.assign(bytes, bytes + byte_count);
-		return true;
-	}
-
-	return tinygltf::LoadImageData(
-		image,
-		image_index,
-		error,
-		warning,
-		requested_width,
-		requested_height,
-		bytes,
-		byte_count,
-		user_data);
-}
-
-namespace
-{
-std::string gltf_material_label(const tinygltf::Material& material, const size_t index)
-{
-	return material.name.empty()
-		? fmt::format("{}", index)
-		: fmt::format("{} ('{}')", index, material.name);
-}
-
-PbrMaterial::TextureSampler resolve_gltf_sampler(
-	const tinygltf::Model& model,
-	const tinygltf::Texture& texture,
-	const int texture_index,
-	const std::string& label)
-{
-	const auto reject = [&label](const std::string_view feature)
-	{
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: material {} uses unsupported feature {}", label, feature));
-	};
-	if (texture.sampler < 0)
-		return PbrMaterial::TextureSampler::repeat();
-	if (texture.sampler >= static_cast<int>(model.samplers.size()))
-		reject(fmt::format("texture {} with invalid sampler", texture_index));
-	const auto& sampler = model.samplers[texture.sampler];
-	if (!sampler.extensions.empty())
-		reject(fmt::format("sampler extension '{}'", sampler.extensions.begin()->first));
-	auto resolved = PbrMaterial::TextureSampler::repeat();
-	if (sampler.magFilter == TINYGLTF_TEXTURE_FILTER_NEAREST)
-		resolved.mag_filter = PbrMaterial::TextureSampler::FilterMode::NEAREST;
-	else if (sampler.magFilter != -1 && sampler.magFilter != TINYGLTF_TEXTURE_FILTER_LINEAR)
-		reject(fmt::format("texture {} magnification filter {}", texture_index, sampler.magFilter));
-	switch (sampler.minFilter)
-	{
-	case -1:
-	case TINYGLTF_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::LINEAR;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::LINEAR;
-		break;
-	case TINYGLTF_TEXTURE_FILTER_LINEAR_MIPMAP_NEAREST:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::LINEAR;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::NEAREST;
-		break;
-	case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::NEAREST;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::LINEAR;
-		break;
-	case TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::NEAREST;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::NEAREST;
-		break;
-	case TINYGLTF_TEXTURE_FILTER_LINEAR:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::LINEAR;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::NONE;
-		break;
-	case TINYGLTF_TEXTURE_FILTER_NEAREST:
-		resolved.min_filter = PbrMaterial::TextureSampler::FilterMode::NEAREST;
-		resolved.mipmap_mode = PbrMaterial::TextureSampler::MipmapMode::NONE;
-		break;
-	default:
-		reject(fmt::format(
-			"texture {} minification filter {}", texture_index, sampler.minFilter));
-	}
-	if (sampler.wrapS != sampler.wrapT)
-		reject(fmt::format("texture {} with different S/T wrap modes", texture_index));
-	if (sampler.wrapS == TINYGLTF_TEXTURE_WRAP_REPEAT)
-	{
-		resolved.address_mode = PbrMaterial::TextureSampler::AddressMode::REPEAT;
-		return resolved;
-	}
-	if (sampler.wrapS == TINYGLTF_TEXTURE_WRAP_CLAMP_TO_EDGE)
-	{
-		resolved.address_mode = PbrMaterial::TextureSampler::AddressMode::CLAMP_TO_EDGE;
-		return resolved;
-	}
-	reject(fmt::format("texture {} wrap mode {}", texture_index, sampler.wrapS));
-	return resolved;
-}
-
-struct ResolvedGltfTexture
-{
-	int image_index;
-	PbrMaterial::TextureSampler sampler;
-	bool dds;
-};
-
-bool has_extension_declaration(
-	const std::vector<std::string>& declarations,
-	const std::string_view extension)
-{
-	return std::ranges::find(declarations, extension) != declarations.end();
-}
-
-ResolvedGltfTexture resolve_gltf_texture(const tinygltf::Model &model, const tinygltf::Texture &texture,
-                                         const int texture_index, const std::string &label)
-{
-	constexpr std::string_view DDS_EXTENSION = "MSFT_texture_dds";
-	const auto reject = [&label](const std::string_view feature) {
-		throw ResourceLoadError(fmt::format("ResourceLoader: material {} uses unsupported feature {}", label, feature));
-	};
-
-	for (const auto &[name, extension] : texture.extensions)
-		if (name != DDS_EXTENSION)
-			reject(fmt::format("texture extension '{}'", name));
-
-	int image_index = texture.source;
-	bool dds = false;
-	if (const auto extension = texture.extensions.find(std::string(DDS_EXTENSION));
-	    extension != texture.extensions.end())
-	{
-		if (!has_extension_declaration(model.extensionsUsed, DDS_EXTENSION))
-			reject("MSFT_texture_dds missing from extensionsUsed");
-		const auto &value = extension->second;
-		if (!value.IsObject() || value.Size() != 1 || !value.Has("source") || !value.Get("source").IsInt())
-			reject("malformed MSFT_texture_dds extension");
-		image_index = value.Get("source").GetNumberAsInt();
-		dds = true;
-		if (texture.source < -1)
-			reject(fmt::format("texture {} with invalid fallback image", texture_index));
-		if (texture.source < 0 && !has_extension_declaration(model.extensionsRequired, DDS_EXTENSION))
-			reject("MSFT_texture_dds without a fallback or extensionsRequired declaration");
-		if (texture.source >= static_cast<int>(model.images.size()))
-			reject(fmt::format("texture {} with invalid fallback image", texture_index));
-		if (texture.source >= 0)
-		{
-			const auto &fallback = model.images[texture.source];
-			if (!fallback.extensions.empty() || fallback.as_is ||
-			    (fallback.mimeType != "image/png" && fallback.mimeType != "image/jpeg"))
-				reject(fmt::format("texture {} invalid PNG/JPEG fallback image", texture_index));
-		}
-	}
-
-	if (image_index < 0 || image_index >= static_cast<int>(model.images.size()))
-		reject(fmt::format("texture {} with invalid image", texture_index));
-	const auto &image = model.images[image_index];
-	if (!image.extensions.empty())
-		reject(fmt::format("image extension '{}'", image.extensions.begin()->first));
-	if (dds)
-	{
-		if (!image.as_is || image.mimeType != "image/vnd-ms.dds")
-			reject(fmt::format("texture {} MSFT_texture_dds image format '{}'", texture_index,
-			                   image.mimeType.empty() ? "unknown" : image.mimeType));
-	}
-	else if (image.as_is || (image.mimeType != "image/png" && image.mimeType != "image/jpeg"))
-	{
-		reject(fmt::format("texture {} image format '{}'", texture_index,
-		                   image.mimeType.empty() ? "unknown" : image.mimeType));
-	}
-
-	return {
-		.image_index = image_index,
-		.sampler = resolve_gltf_sampler(model, texture, texture_index, label),
-		.dds = dds,
-	};
-}
-
-template<typename TextureInfo>
-ResolvedGltfTexture validate_gltf_texture_info(const tinygltf::Model &model, const TextureInfo &texture_info,
-                                               const std::string_view name, const std::string &label)
-{
-	const auto reject = [&label](const std::string_view feature)
-	{
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: material {} uses unsupported feature {}", label, feature));
-	};
-	if (texture_info.texCoord != 0)
-		reject(fmt::format("{} TEXCOORD_{}", name, texture_info.texCoord));
-	if (!texture_info.extensions.empty())
-		reject(fmt::format("{} extension '{}'", name, texture_info.extensions.begin()->first));
-	if (texture_info.index < 0 || texture_info.index >= static_cast<int>(model.textures.size()))
-		reject(fmt::format("{} with invalid texture", name));
-	return resolve_gltf_texture(
-		model, model.textures[texture_info.index], texture_info.index, label);
-}
-
-EAlphaMode gltf_alpha_mode(const tinygltf::Material& material, const std::string& label)
-{
-	if (material.alphaMode == "OPAQUE")
-		return EAlphaMode::OPAQUE;
-	if (material.alphaMode == "MASK")
-		return EAlphaMode::MASK;
-	if (material.alphaMode == "BLEND")
-		return EAlphaMode::BLEND;
-	throw ResourceLoadError(fmt::format(
-		"ResourceLoader: material {} uses unsupported alphaMode '{}'",
-		label, material.alphaMode));
-}
-
-void validate_gltf_material(
-	const tinygltf::Model& model,
-	const tinygltf::Material& material,
-	const size_t index)
-{
-	const auto label = gltf_material_label(material, index);
-	const auto reject = [&label](const std::string_view feature)
-	{
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: material {} uses unsupported feature {}", label, feature));
-	};
-	const auto& pbr = material.pbrMetallicRoughness;
-	if (material.occlusionTexture.index >= 0)
-		reject("occlusionTexture");
-	if (!material.extensions.empty())
-		reject(fmt::format("extension '{}'", material.extensions.begin()->first));
-	if (!pbr.extensions.empty())
-		reject(fmt::format("pbrMetallicRoughness extension '{}'", pbr.extensions.begin()->first));
-
-	const auto valid_factor = [](const double factor)
-	{
-		return std::isfinite(factor) && factor >= 0.0 && factor <= 1.0;
-	};
-	if (pbr.baseColorFactor.size() != 4 || !std::ranges::all_of(pbr.baseColorFactor, valid_factor))
-		reject("baseColorFactor outside [0, 1]");
-	if (!valid_factor(pbr.metallicFactor))
-		reject("metallicFactor outside [0, 1]");
-	if (!valid_factor(pbr.roughnessFactor))
-		reject("roughnessFactor outside [0, 1]");
-	if (material.emissiveFactor.size() != 3
-		|| !std::ranges::all_of(material.emissiveFactor, valid_factor))
-		reject("emissiveFactor outside [0, 1]");
-	(void)gltf_alpha_mode(material, label);
-	if (!std::isfinite(material.alphaCutoff) || material.alphaCutoff < 0.0)
-		reject("alphaCutoff must be finite and non-negative");
-	if (!std::isfinite(material.normalTexture.scale))
-		reject("non-finite normalTexture.scale");
-
-	if (pbr.baseColorTexture.index >= 0)
-		validate_gltf_texture_info(model, pbr.baseColorTexture, "baseColorTexture", label);
-	if (pbr.metallicRoughnessTexture.index >= 0)
-		validate_gltf_texture_info(
-			model, pbr.metallicRoughnessTexture, "metallicRoughnessTexture", label);
-	if (material.normalTexture.index >= 0)
-		validate_gltf_texture_info(model, material.normalTexture, "normalTexture", label);
-	if (material.emissiveTexture.index >= 0)
-		validate_gltf_texture_info(model, material.emissiveTexture, "emissiveTexture", label);
-}
-
-void validate_gltf_materials(
-	const tinygltf::Model& model,
-	const std::unordered_set<int>& used_materials,
-	std::vector<ResourceLoader::ImportWarning>& warnings,
-	const bool strict)
-{
-	for (size_t index = 0; index < model.materials.size(); ++index)
-	{
-		try
-		{
-			validate_gltf_material(model, model.materials[index], index);
-		}
-		catch (const ResourceLoadError& error)
-		{
-			if (used_materials.contains(static_cast<int>(index)))
-				throw;
-			if (strict)
-				throw ResourceLoadError(fmt::format(
-					"{}; unused material warning promoted by strict mode", error.what()));
-			warnings.push_back({ fmt::format("{}; unused material was skipped", error.what()) });
-		}
-	}
-
-	std::unordered_set<int> material_textures;
-	for (const auto& material : model.materials)
-	{
-		const auto retain = [&material_textures](const int texture)
-		{
-			if (texture >= 0)
-				material_textures.insert(texture);
-		};
-		retain(material.pbrMetallicRoughness.baseColorTexture.index);
-		retain(material.pbrMetallicRoughness.metallicRoughnessTexture.index);
-		retain(material.normalTexture.index);
-		retain(material.occlusionTexture.index);
-		retain(material.emissiveTexture.index);
-	}
-	const auto report_unused = [&warnings, strict](
-		const ResourceLoadError& error, const std::string_view declaration)
-	{
-		if (strict)
-			throw ResourceLoadError(fmt::format(
-				"{}; unused {} warning promoted by strict mode", error.what(), declaration));
-		warnings.push_back({ fmt::format(
-			"{}; unused {} was skipped", error.what(), declaration) });
-	};
-	for (int index = 0; index < static_cast<int>(model.textures.size()); ++index)
-	{
-		if (material_textures.contains(index))
-			continue;
-		try
-		{
-			resolve_gltf_texture(model, model.textures[index], index, "unused declaration");
-		}
-		catch (const ResourceLoadError& error)
-		{
-			report_unused(error, "texture");
-		}
-	}
-
-	std::unordered_set<int> texture_images;
-	std::unordered_set<int> texture_samplers;
-	for (const auto& texture : model.textures)
-	{
-		if (texture.source >= 0)
-			texture_images.insert(texture.source);
-		if (const auto extension = texture.extensions.find("MSFT_texture_dds");
-			extension != texture.extensions.end() && extension->second.IsObject()
-			&& extension->second.Has("source") && extension->second.Get("source").IsInt())
-			texture_images.insert(extension->second.Get("source").GetNumberAsInt());
-		if (texture.sampler >= 0)
-			texture_samplers.insert(texture.sampler);
-	}
-	for (int index = 0; index < static_cast<int>(model.images.size()); ++index)
-	{
-		if (texture_images.contains(index))
-			continue;
-		const auto& image = model.images[index];
-		if (image.extensions.empty() && !image.as_is
-			&& (image.mimeType == "image/png" || image.mimeType == "image/jpeg"))
-			continue;
-		const auto format = image.mimeType.empty() ? "unknown" : image.mimeType;
-		const ResourceLoadError error(!image.extensions.empty()
-			? fmt::format("ResourceLoader: unused image uses unsupported extension '{}'",
-				image.extensions.begin()->first)
-			: fmt::format("ResourceLoader: unused image uses unsupported format '{}'", format));
-		report_unused(error, "image");
-	}
-	for (int index = 0; index < static_cast<int>(model.samplers.size()); ++index)
-	{
-		if (texture_samplers.contains(index))
-			continue;
-		const auto& sampler = model.samplers[index];
-		const bool supported_filter = (sampler.magFilter == -1
-			|| sampler.magFilter == TINYGLTF_TEXTURE_FILTER_NEAREST
-			|| sampler.magFilter == TINYGLTF_TEXTURE_FILTER_LINEAR)
-			&& (sampler.minFilter == -1
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_NEAREST
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_LINEAR
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_LINEAR_MIPMAP_NEAREST
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR
-				|| sampler.minFilter == TINYGLTF_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR);
-		const bool supported_wrap = sampler.wrapS == sampler.wrapT
-			&& (sampler.wrapS == TINYGLTF_TEXTURE_WRAP_REPEAT
-				|| sampler.wrapS == TINYGLTF_TEXTURE_WRAP_CLAMP_TO_EDGE);
-		if (sampler.extensions.empty() && supported_filter && supported_wrap)
-			continue;
-		const ResourceLoadError error(fmt::format(
-			"ResourceLoader: unused sampler {} uses unsupported settings", index));
-		report_unused(error, "sampler");
-	}
-}
-}
-
-ResourceLoader::LoadedMaterial ResourceLoader::load_material(
-	MaterialSystem& materials,
-	const tinygltf::Primitive& primitive,
-	const tinygltf::Model& model,
-	std::vector<MaterialHandle>& owners)
-{
-	ResourceLoadObservation::Stage stage(ResourceLoadStage::MaterialConstruction);
-	if (primitive.material >= 0)
-	{
-		if (primitive.material >= static_cast<int>(model.materials.size()))
-			throw ResourceLoadError(fmt::format(
-				"ResourceLoader: primitive references invalid material {}", primitive.material));
-		if (gltf_material_to_material.contains(primitive.material))
-		{
-			const auto& material = gltf_material_to_material.at(primitive.material);
-			for (const auto material_id : material.ids)
-				owners.push_back(materials.acquire(material_id));
-			return material;
-		}
-
-		const auto& mat = model.materials[primitive.material];
-		const auto& pbr = mat.pbrMetallicRoughness;
-		PbrMaterial::TextureSlots slots;
-		std::vector<MaterialHandle> texture_owners;
-		std::vector<std::pair<MaterialID, int>> image_sources;
-		const auto load_gltf_texture = [&](const auto &texture_info, const ETextureSemantic semantic) {
-			const int texture_index = texture_info.index;
-			const auto &texture = model.textures.at(texture_index);
-			const auto resolved =
-				resolve_gltf_texture(model, texture, texture_index, gltf_material_label(mat, primitive.material));
-			const uint64_t cache_key =
-				static_cast<uint64_t>(resolved.image_index) * static_cast<uint64_t>(ETextureSemantic::COUNT) +
-				static_cast<uint64_t>(semantic);
-			MaterialHandle owner;
-			if (gltf_image_to_material.contains(cache_key))
-			{
-				owner = materials.acquire(gltf_image_to_material.at(cache_key));
-			}
-			else
-			{
-				const auto& image = model.images.at(resolved.image_index);
-				const auto source = image.uri.empty()
-					? fmt::format("glTF image {}", resolved.image_index) : image.uri;
-				auto loaded = make_gltf_image_texture(image, semantic, source);
-				owner = materials.add(std::make_unique<TextureMaterial>(std::move(loaded)));
-				gltf_image_to_material.emplace(cache_key, owner->get_id());
-			}
-			image_sources.emplace_back(owner->get_id(), resolved.image_index);
-			texture_owners.push_back(owner);
-			return PbrMaterial::TextureBinding{owner->get_id(), resolved.sampler};
-		};
-
-		if (pbr.baseColorTexture.index >= 0)
-			slots.base_color = load_gltf_texture(
-				pbr.baseColorTexture, ETextureSemantic::BASE_COLOR);
-		if (pbr.metallicRoughnessTexture.index >= 0)
-			slots.metallic_roughness = load_gltf_texture(
-				pbr.metallicRoughnessTexture, ETextureSemantic::METALLIC_ROUGHNESS);
-		if (mat.normalTexture.index >= 0)
-			slots.normal = load_gltf_texture(mat.normalTexture, ETextureSemantic::NORMAL);
-		if (mat.emissiveTexture.index >= 0)
-			slots.emissive = load_gltf_texture(
-				mat.emissiveTexture, ETextureSemantic::EMISSIVE);
-
-		auto material = std::make_unique<PbrMaterial>(
-			glm::vec4(
-				static_cast<float>(pbr.baseColorFactor[0]),
-				static_cast<float>(pbr.baseColorFactor[1]),
-				static_cast<float>(pbr.baseColorFactor[2]),
-				static_cast<float>(pbr.baseColorFactor[3])),
-			static_cast<float>(pbr.metallicFactor),
-			static_cast<float>(pbr.roughnessFactor),
-			std::move(slots),
-			static_cast<float>(mat.normalTexture.scale),
-			PbrMaterial::Properties{
-				.alpha_mode = gltf_alpha_mode(
-					mat, gltf_material_label(mat, primitive.material)),
-				.alpha_cutoff = static_cast<float>(mat.alphaCutoff),
-				.double_sided = mat.doubleSided,
-				.emissive_factor = glm::vec3(
-					static_cast<float>(mat.emissiveFactor[0]),
-					static_cast<float>(mat.emissiveFactor[1]),
-					static_cast<float>(mat.emissiveFactor[2])),
-			});
-		owners.push_back(materials.add(std::move(material)));
-		LoadedMaterial loaded{
-			.ids = { owners.back()->get_id() },
-			.image_sources = std::move(image_sources),
-		};
-		for (auto& texture_owner : texture_owners)
-		{
-			loaded.ids.push_back(texture_owner->get_id());
-			owners.push_back(std::move(texture_owner));
-		}
-		gltf_material_to_material[primitive.material] = loaded;
-		for (const auto& owner : owners)
-			cached_material_owners.push_back(owner);
-		return loaded;
-	}
-
-	owners.push_back(materials.add(std::make_unique<PbrMaterial>()));
-	return { .ids = { owners.back()->get_id() } };
-}
-
-MaterialHandle ResourceLoader::load_texture_bytes(
-	MaterialSystem& materials,
-	const std::span<const unsigned char> bytes,
-	const std::string_view logical_resource_name,
-	const ETextureSemantic semantic)
-{
-	if (semantic == ETextureSemantic::COUNT)
-		throw ResourceLoadError("ResourceLoader: invalid texture semantic");
-	constexpr std::array<unsigned char, 4> dds_magic{ 'D', 'D', 'S', ' ' };
-	if (bytes.size() >= dds_magic.size()
-		&& std::equal(dds_magic.begin(), dds_magic.end(), bytes.begin()))
-	{
-		auto material = load_dds_texture_data(bytes.data(), bytes.size(), logical_resource_name);
-		material.semantic = semantic;
-		material.source = logical_resource_name;
-		return materials.add(std::make_unique<TextureMaterial>(std::move(material)));
-	}
-	if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
-		throw ResourceLoadError(fmt::format("failed to load texture image! {}", logical_resource_name));
-
-	TextureMaterial material;
-	material.semantic = semantic;
-	material.source = logical_resource_name;
 	int width = 0;
 	int height = 0;
 	int channels = 0;
 	auto* decoded = stbi_load_from_memory(
-		bytes.data(), static_cast<int>(bytes.size()),
+		reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()),
 		&width, &height, &channels, STBI_rgb_alpha);
 	if (!decoded)
-		throw ResourceLoadError(fmt::format("failed to load texture image! {}", logical_resource_name));
+		throw ResourceLoadError(fmt::format("failed to load texture image! {}", source));
 	material.data = std::make_unique<RawTextureDataSTB>(decoded);
 	material.width = static_cast<uint32_t>(width);
 	material.height = static_cast<uint32_t>(height);
@@ -818,5 +309,474 @@ MaterialHandle ResourceLoader::load_texture_bytes(
 		material.data_len = rgba_size;
 		material.mip_sizes = { material.data_len };
 	}
-	return materials.add(std::make_unique<TextureMaterial>(std::move(material)));
+	return material;
+}
+}
+
+TextureMaterial make_gltf_image_texture(
+	const GltfDocument& document,
+	const size_t image_index,
+	const ETextureSemantic semantic,
+	const std::string_view source)
+{
+	ResourceLoadObservation::Stage stage(ResourceLoadStage::ImageDecode);
+	const auto bytes = GltfImport::image_bytes(document, image_index);
+	if (sniff_image_format(bytes) == ImageFormat::Unsupported)
+		throw ResourceLoadError(fmt::format("ResourceLoader: unsupported glTF image format: {}", source));
+	return decode_texture_bytes(bytes, semantic, source);
+}
+
+namespace
+{
+std::string gltf_material_label(const fastgltf::Material& material, const size_t index)
+{
+	return material.name.empty()
+		? fmt::format("{}", index)
+		: fmt::format("{} ('{}')", index, material.name);
+}
+
+[[noreturn]] void reject_material_feature(const std::string_view label, const std::string_view feature)
+{
+	throw ResourceLoadError(fmt::format(
+		"ResourceLoader: material {} uses unsupported feature {}", label, feature));
+}
+
+struct ResolvedMinFilter
+{
+	PbrMaterial::TextureSampler::FilterMode filter;
+	PbrMaterial::TextureSampler::MipmapMode mipmap;
+};
+
+std::optional<ResolvedMinFilter> resolve_min_filter(const fastgltf::Filter filter)
+{
+	using FilterMode = PbrMaterial::TextureSampler::FilterMode;
+	using MipmapMode = PbrMaterial::TextureSampler::MipmapMode;
+	switch (filter)
+	{
+	case fastgltf::Filter::LinearMipMapLinear: return ResolvedMinFilter{ FilterMode::LINEAR, MipmapMode::LINEAR };
+	case fastgltf::Filter::LinearMipMapNearest: return ResolvedMinFilter{ FilterMode::LINEAR, MipmapMode::NEAREST };
+	case fastgltf::Filter::NearestMipMapLinear: return ResolvedMinFilter{ FilterMode::NEAREST, MipmapMode::LINEAR };
+	case fastgltf::Filter::NearestMipMapNearest: return ResolvedMinFilter{ FilterMode::NEAREST, MipmapMode::NEAREST };
+	case fastgltf::Filter::Linear: return ResolvedMinFilter{ FilterMode::LINEAR, MipmapMode::NONE };
+	case fastgltf::Filter::Nearest: return ResolvedMinFilter{ FilterMode::NEAREST, MipmapMode::NONE };
+	}
+	return std::nullopt;
+}
+
+bool is_supported_mag_filter(const fastgltf::Filter filter)
+{
+	return filter == fastgltf::Filter::Nearest || filter == fastgltf::Filter::Linear;
+}
+
+bool is_supported_wrap(const fastgltf::Wrap wrap)
+{
+	return wrap == fastgltf::Wrap::Repeat || wrap == fastgltf::Wrap::ClampToEdge;
+}
+
+PbrMaterial::TextureSampler resolve_gltf_sampler(
+	const fastgltf::Asset& asset,
+	const fastgltf::Texture& texture,
+	const size_t texture_index,
+	const std::string& label)
+{
+	auto resolved = PbrMaterial::TextureSampler::repeat();
+	if (!texture.samplerIndex)
+		return resolved;
+	if (*texture.samplerIndex >= asset.samplers.size())
+		reject_material_feature(label, fmt::format("texture {} with invalid sampler", texture_index));
+	const auto& sampler = asset.samplers[*texture.samplerIndex];
+	if (sampler.magFilter)
+	{
+		if (!is_supported_mag_filter(*sampler.magFilter))
+			reject_material_feature(label, fmt::format("texture {} magnification filter {}",
+				texture_index, fmt::underlying(*sampler.magFilter)));
+		if (*sampler.magFilter == fastgltf::Filter::Nearest)
+			resolved.mag_filter = PbrMaterial::TextureSampler::FilterMode::NEAREST;
+	}
+	const auto min_filter = resolve_min_filter(
+		sampler.minFilter.value_or(fastgltf::Filter::LinearMipMapLinear));
+	if (!min_filter)
+		reject_material_feature(label, fmt::format("texture {} minification filter {}",
+			texture_index, fmt::underlying(*sampler.minFilter)));
+	resolved.min_filter = min_filter->filter;
+	resolved.mipmap_mode = min_filter->mipmap;
+	if (sampler.wrapS != sampler.wrapT)
+		reject_material_feature(label, fmt::format("texture {} with different S/T wrap modes", texture_index));
+	if (!is_supported_wrap(sampler.wrapS))
+		reject_material_feature(label, fmt::format("texture {} wrap mode {}",
+			texture_index, fmt::underlying(sampler.wrapS)));
+	resolved.address_mode = sampler.wrapS == fastgltf::Wrap::Repeat
+		? PbrMaterial::TextureSampler::AddressMode::REPEAT
+		: PbrMaterial::TextureSampler::AddressMode::CLAMP_TO_EDGE;
+	return resolved;
+}
+
+struct ResolvedGltfTexture
+{
+	size_t image_index;
+	PbrMaterial::TextureSampler sampler;
+};
+
+bool has_extension_declaration(
+	const std::vector<std::string>& declarations,
+	const std::string_view extension)
+{
+	return std::ranges::find(declarations, extension) != declarations.end();
+}
+
+ImageFormat gltf_image_format(const GltfDocument& document, const size_t image_index)
+{
+	return sniff_image_format(GltfImport::image_bytes(document, image_index));
+}
+
+ResolvedGltfTexture resolve_gltf_texture(
+	const GltfDocument& document,
+	const size_t texture_index,
+	const std::string& label)
+{
+	const auto& asset = document.asset;
+	const auto& texture = asset.textures.at(texture_index);
+	const auto reject = [&label](const std::string_view feature) { reject_material_feature(label, feature); };
+
+	if (texture.basisuImageIndex)
+		reject("texture extension 'KHR_texture_basisu'");
+	if (texture.webpImageIndex)
+		reject("texture extension 'EXT_texture_webp'");
+	if (texture.avifImageIndex)
+		reject("texture extension 'EXT_texture_avif'");
+
+	const auto fallback_index = texture.imageIndex;
+	if (fallback_index && *fallback_index >= asset.images.size())
+		reject(fmt::format("texture {} with invalid fallback image", texture_index));
+	const bool dds = texture.ddsImageIndex.has_value();
+	if (dds)
+	{
+		constexpr std::string_view DDS_EXTENSION = "MSFT_texture_dds";
+		if (!has_extension_declaration(asset.extensionsUsed, DDS_EXTENSION))
+			reject("MSFT_texture_dds missing from extensionsUsed");
+		if (!fallback_index && !has_extension_declaration(asset.extensionsRequired, DDS_EXTENSION))
+			reject("MSFT_texture_dds without a fallback or extensionsRequired declaration");
+		if (fallback_index && !is_png_or_jpeg(gltf_image_format(document, *fallback_index)))
+			reject(fmt::format("texture {} invalid PNG/JPEG fallback image", texture_index));
+	}
+
+	const auto image_index = dds ? texture.ddsImageIndex : fallback_index;
+	if (!image_index || *image_index >= asset.images.size())
+		reject(fmt::format("texture {} with invalid image", texture_index));
+	const auto format = gltf_image_format(document, *image_index);
+	if (dds && format != ImageFormat::Dds)
+		reject(fmt::format("texture {} MSFT_texture_dds image format '{}'",
+			texture_index, image_format_name(format)));
+	if (!dds && !is_png_or_jpeg(format))
+		reject(fmt::format("texture {} image format '{}'", texture_index, image_format_name(format)));
+
+	return {
+		.image_index = *image_index,
+		.sampler = resolve_gltf_sampler(asset, texture, texture_index, label),
+	};
+}
+
+ResolvedGltfTexture resolve_gltf_texture_info(
+	const GltfDocument& document,
+	const fastgltf::TextureInfo& texture_info,
+	const std::string_view name,
+	const std::string& label)
+{
+	if (texture_info.texCoordIndex != 0)
+		reject_material_feature(label, fmt::format("{} TEXCOORD_{}", name, texture_info.texCoordIndex));
+	if (texture_info.transform)
+		reject_material_feature(label, fmt::format("{} extension 'KHR_texture_transform'", name));
+	if (texture_info.textureIndex >= document.asset.textures.size())
+		reject_material_feature(label, fmt::format("{} with invalid texture", name));
+	return resolve_gltf_texture(document, texture_info.textureIndex, label);
+}
+
+EAlphaMode gltf_alpha_mode(const fastgltf::AlphaMode mode)
+{
+	switch (mode)
+	{
+	case fastgltf::AlphaMode::Opaque: return EAlphaMode::OPAQUE;
+	case fastgltf::AlphaMode::Mask: return EAlphaMode::MASK;
+	case fastgltf::AlphaMode::Blend: return EAlphaMode::BLEND;
+	}
+	throw ResourceLoadError("ResourceLoader: unknown glTF alphaMode");
+}
+
+// Name of the first unsupported material extension that fastgltf parsed into
+// this material. Scalar extension values are only detectable when they differ
+// from the glTF default.
+std::optional<std::string_view> unsupported_material_extension(const fastgltf::Material& material)
+{
+	const std::array<std::pair<bool, std::string_view>, 15> extensions{ {
+		{ static_cast<bool>(material.anisotropy), "KHR_materials_anisotropy" },
+		{ static_cast<bool>(material.clearcoat), "KHR_materials_clearcoat" },
+		{ static_cast<bool>(material.diffuseTransmission), "KHR_materials_diffuse_transmission" },
+		{ material.dispersion != 0.0f, "KHR_materials_dispersion" },
+		{ material.emissiveStrength != 1.0f, "KHR_materials_emissive_strength" },
+		{ material.ior != 1.5f, "KHR_materials_ior" },
+		{ static_cast<bool>(material.iridescence), "KHR_materials_iridescence" },
+		{ static_cast<bool>(material.specularGlossiness), "KHR_materials_pbrSpecularGlossiness" },
+		{ static_cast<bool>(material.sheen), "KHR_materials_sheen" },
+		{ static_cast<bool>(material.specular), "KHR_materials_specular" },
+		{ static_cast<bool>(material.transmission), "KHR_materials_transmission" },
+		{ material.unlit, "KHR_materials_unlit" },
+		{ static_cast<bool>(material.volume), "KHR_materials_volume" },
+		{ static_cast<bool>(material.packedNormalMetallicRoughnessTexture),
+			"MSFT_packing_normalRoughnessMetallic" },
+		{ static_cast<bool>(material.packedOcclusionRoughnessMetallicTextures),
+			"MSFT_packing_occlusionRoughnessMetallic" },
+	} };
+	for (const auto& [present, name] : extensions)
+		if (present)
+			return name;
+	return std::nullopt;
+}
+
+void validate_gltf_material(const GltfDocument& document, const size_t index)
+{
+	const auto& material = document.asset.materials[index];
+	const auto label = gltf_material_label(material, index);
+	const auto reject = [&label](const std::string_view feature) { reject_material_feature(label, feature); };
+	const auto& pbr = material.pbrData;
+	if (material.occlusionTexture)
+		reject("occlusionTexture");
+	if (const auto extension = unsupported_material_extension(material))
+		reject(fmt::format("extension '{}'", *extension));
+
+	const auto valid_factor = [](const float factor)
+	{
+		return std::isfinite(factor) && factor >= 0.0f && factor <= 1.0f;
+	};
+	const auto valid_factors = [&valid_factor](const auto& factors)
+	{
+		for (size_t component = 0; component < factors.size(); ++component)
+			if (!valid_factor(factors[component]))
+				return false;
+		return true;
+	};
+	if (!valid_factors(pbr.baseColorFactor))
+		reject("baseColorFactor outside [0, 1]");
+	if (!valid_factor(pbr.metallicFactor))
+		reject("metallicFactor outside [0, 1]");
+	if (!valid_factor(pbr.roughnessFactor))
+		reject("roughnessFactor outside [0, 1]");
+	if (!valid_factors(material.emissiveFactor))
+		reject("emissiveFactor outside [0, 1]");
+	if (!std::isfinite(material.alphaCutoff) || material.alphaCutoff < 0.0f)
+		reject("alphaCutoff must be finite and non-negative");
+	if (material.normalTexture && !std::isfinite(material.normalTexture->scale))
+		reject("non-finite normalTexture.scale");
+
+	if (pbr.baseColorTexture)
+		resolve_gltf_texture_info(document, *pbr.baseColorTexture, "baseColorTexture", label);
+	if (pbr.metallicRoughnessTexture)
+		resolve_gltf_texture_info(document, *pbr.metallicRoughnessTexture, "metallicRoughnessTexture", label);
+	if (material.normalTexture)
+		resolve_gltf_texture_info(document, *material.normalTexture, "normalTexture", label);
+	if (material.emissiveTexture)
+		resolve_gltf_texture_info(document, *material.emissiveTexture, "emissiveTexture", label);
+}
+
+bool is_supported_sampler(const fastgltf::Sampler& sampler)
+{
+	return (!sampler.magFilter || is_supported_mag_filter(*sampler.magFilter))
+		&& (!sampler.minFilter || resolve_min_filter(*sampler.minFilter))
+		&& sampler.wrapS == sampler.wrapT
+		&& is_supported_wrap(sampler.wrapS);
+}
+}
+
+void validate_gltf_materials(
+	const GltfDocument& document,
+	const std::unordered_set<size_t>& used_materials,
+	std::vector<ResourceLoader::ImportWarning>& warnings,
+	const bool strict)
+{
+	const auto& asset = document.asset;
+	for (size_t index = 0; index < asset.materials.size(); ++index)
+	{
+		try
+		{
+			validate_gltf_material(document, index);
+		}
+		catch (const ResourceLoadError& error)
+		{
+			if (used_materials.contains(index))
+				throw;
+			if (strict)
+				throw ResourceLoadError(fmt::format(
+					"{}; unused material warning promoted by strict mode", error.what()));
+			warnings.push_back({ fmt::format("{}; unused material was skipped", error.what()) });
+		}
+	}
+
+	std::unordered_set<size_t> material_textures;
+	for (const auto& material : asset.materials)
+	{
+		const auto retain = [&material_textures](const auto& texture_info)
+		{
+			if (texture_info)
+				material_textures.insert(texture_info->textureIndex);
+		};
+		retain(material.pbrData.baseColorTexture);
+		retain(material.pbrData.metallicRoughnessTexture);
+		retain(material.normalTexture);
+		retain(material.occlusionTexture);
+		retain(material.emissiveTexture);
+	}
+	const auto report_unused = [&warnings, strict](
+		const ResourceLoadError& error, const std::string_view declaration)
+	{
+		if (strict)
+			throw ResourceLoadError(fmt::format(
+				"{}; unused {} warning promoted by strict mode", error.what(), declaration));
+		warnings.push_back({ fmt::format(
+			"{}; unused {} was skipped", error.what(), declaration) });
+	};
+	for (size_t index = 0; index < asset.textures.size(); ++index)
+	{
+		if (material_textures.contains(index))
+			continue;
+		try
+		{
+			resolve_gltf_texture(document, index, "unused declaration");
+		}
+		catch (const ResourceLoadError& error)
+		{
+			report_unused(error, "texture");
+		}
+	}
+
+	std::unordered_set<size_t> texture_images;
+	std::unordered_set<size_t> texture_samplers;
+	for (const auto& texture : asset.textures)
+	{
+		for (const auto& image_index : { texture.imageIndex, texture.ddsImageIndex })
+			if (image_index)
+				texture_images.insert(*image_index);
+		if (texture.samplerIndex)
+			texture_samplers.insert(*texture.samplerIndex);
+	}
+	for (size_t index = 0; index < asset.images.size(); ++index)
+	{
+		if (texture_images.contains(index))
+			continue;
+		const auto format = gltf_image_format(document, index);
+		if (is_png_or_jpeg(format))
+			continue;
+		report_unused(ResourceLoadError(fmt::format(
+			"ResourceLoader: unused image uses unsupported format '{}'", image_format_name(format))), "image");
+	}
+	for (size_t index = 0; index < asset.samplers.size(); ++index)
+	{
+		if (texture_samplers.contains(index) || is_supported_sampler(asset.samplers[index]))
+			continue;
+		report_unused(ResourceLoadError(fmt::format(
+			"ResourceLoader: unused sampler {} uses unsupported settings", index)), "sampler");
+	}
+}
+
+ResourceLoader::LoadedMaterial ResourceLoader::load_material(
+	MaterialSystem& materials,
+	const std::optional<size_t> material_index,
+	const GltfDocument& document,
+	std::vector<MaterialHandle>& owners)
+{
+	ResourceLoadObservation::Stage stage(ResourceLoadStage::MaterialConstruction);
+	if (!material_index)
+	{
+		owners.push_back(materials.add(std::make_unique<PbrMaterial>()));
+		return { .ids = { owners.back()->get_id() } };
+	}
+
+	const auto& asset = document.asset;
+	if (*material_index >= asset.materials.size())
+		throw ResourceLoadError(fmt::format(
+			"ResourceLoader: primitive references invalid material {}", *material_index));
+	if (const auto cached = gltf_material_to_material.find(*material_index);
+		cached != gltf_material_to_material.end())
+	{
+		for (const auto material_id : cached->second.ids)
+			owners.push_back(materials.acquire(material_id));
+		return cached->second;
+	}
+
+	const auto& mat = asset.materials[*material_index];
+	const auto& pbr = mat.pbrData;
+	const auto label = gltf_material_label(mat, *material_index);
+	PbrMaterial::TextureSlots slots;
+	std::vector<MaterialHandle> texture_owners;
+	std::vector<std::pair<MaterialID, int>> image_sources;
+	const auto load_gltf_texture = [&](const fastgltf::TextureInfo& texture_info, const ETextureSemantic semantic)
+	{
+		const auto resolved = resolve_gltf_texture(document, texture_info.textureIndex, label);
+		const uint64_t cache_key =
+			static_cast<uint64_t>(resolved.image_index) * static_cast<uint64_t>(ETextureSemantic::COUNT) +
+			static_cast<uint64_t>(semantic);
+		MaterialHandle owner;
+		if (const auto cached = gltf_image_to_material.find(cache_key); cached != gltf_image_to_material.end())
+		{
+			owner = materials.acquire(cached->second);
+		}
+		else
+		{
+			const auto& uri = document.image_uris.at(resolved.image_index);
+			const auto source = uri.empty() ? fmt::format("glTF image {}", resolved.image_index) : uri;
+			auto loaded = make_gltf_image_texture(document, resolved.image_index, semantic, source);
+			owner = materials.add(std::make_unique<TextureMaterial>(std::move(loaded)));
+			gltf_image_to_material.emplace(cache_key, owner->get_id());
+		}
+		image_sources.emplace_back(owner->get_id(), static_cast<int>(resolved.image_index));
+		texture_owners.push_back(owner);
+		return PbrMaterial::TextureBinding{ owner->get_id(), resolved.sampler };
+	};
+
+	if (pbr.baseColorTexture)
+		slots.base_color = load_gltf_texture(*pbr.baseColorTexture, ETextureSemantic::BASE_COLOR);
+	if (pbr.metallicRoughnessTexture)
+		slots.metallic_roughness = load_gltf_texture(
+			*pbr.metallicRoughnessTexture, ETextureSemantic::METALLIC_ROUGHNESS);
+	if (mat.normalTexture)
+		slots.normal = load_gltf_texture(*mat.normalTexture, ETextureSemantic::NORMAL);
+	if (mat.emissiveTexture)
+		slots.emissive = load_gltf_texture(*mat.emissiveTexture, ETextureSemantic::EMISSIVE);
+
+	auto material = std::make_unique<PbrMaterial>(
+		glm::vec4(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]),
+		pbr.metallicFactor,
+		pbr.roughnessFactor,
+		std::move(slots),
+		mat.normalTexture ? mat.normalTexture->scale : 1.0f,
+		PbrMaterial::Properties{
+			.alpha_mode = gltf_alpha_mode(mat.alphaMode),
+			.alpha_cutoff = mat.alphaCutoff,
+			.double_sided = mat.doubleSided,
+			.emissive_factor = glm::vec3(mat.emissiveFactor[0], mat.emissiveFactor[1], mat.emissiveFactor[2]),
+		});
+	owners.push_back(materials.add(std::move(material)));
+	LoadedMaterial loaded{
+		.ids = { owners.back()->get_id() },
+		.image_sources = std::move(image_sources),
+	};
+	for (auto& texture_owner : texture_owners)
+	{
+		loaded.ids.push_back(texture_owner->get_id());
+		owners.push_back(std::move(texture_owner));
+	}
+	gltf_material_to_material[*material_index] = loaded;
+	for (const auto& owner : owners)
+		cached_material_owners.push_back(owner);
+	return loaded;
+}
+
+MaterialHandle ResourceLoader::load_texture_bytes(
+	MaterialSystem& materials,
+	const std::span<const unsigned char> bytes,
+	const std::string_view logical_resource_name,
+	const ETextureSemantic semantic)
+{
+	if (semantic == ETextureSemantic::COUNT)
+		throw ResourceLoadError("ResourceLoader: invalid texture semantic");
+	return materials.add(std::make_unique<TextureMaterial>(
+		decode_texture_bytes(std::as_bytes(bytes), semantic, logical_resource_name)));
 }

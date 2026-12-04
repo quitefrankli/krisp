@@ -1,10 +1,11 @@
 #include "resource_loader.hpp"
+#include "gltf_document.hpp"
 #include "identifications.hpp"
 #include "entity_component_system/ecs.hpp"
 
 #include <glm/glm.hpp>
-#include <tiny_gltf.h>
 
+#include <map>
 #include <stdexcept>
 #include <vector>
 
@@ -30,68 +31,71 @@ struct ImportedAnimation
 };
 
 SamplerData get_sampler_data(
-	const tinygltf::Model& model, 
-	const tinygltf::AnimationSampler& sampler)
+	const GltfDocument& document,
+	const fastgltf::AnimationSampler& sampler)
 {
 	SamplerData retval;
-	if (sampler.interpolation.empty() || sampler.interpolation == "LINEAR")
-		retval.interpolation = BoneAnimation::Interpolation::LINEAR;
-	else if (sampler.interpolation == "STEP")
-		retval.interpolation = BoneAnimation::Interpolation::STEP;
-	else if (sampler.interpolation == "CUBICSPLINE")
-		retval.interpolation = BoneAnimation::Interpolation::CUBIC_SPLINE;
-	else
-		throw ResourceLoadError("ResourceLoader: unsupported animation interpolation '" + sampler.interpolation + "'");
-
-	if (sampler.input < 0 || sampler.input >= model.accessors.size())
+	switch (sampler.interpolation)
 	{
+		case fastgltf::AnimationInterpolation::Linear:
+			retval.interpolation = BoneAnimation::Interpolation::LINEAR;
+			break;
+		case fastgltf::AnimationInterpolation::Step:
+			retval.interpolation = BoneAnimation::Interpolation::STEP;
+			break;
+		case fastgltf::AnimationInterpolation::CubicSpline:
+			retval.interpolation = BoneAnimation::Interpolation::CUBIC_SPLINE;
+			break;
+	}
+
+	const auto& accessors = document.asset.accessors;
+	if (sampler.inputAccessor >= accessors.size())
 		throw ResourceLoadError("ResourceLoader: invalid input accessor");
-	}
-
-	if (sampler.output < 0 || sampler.output >= model.accessors.size())
+	if (sampler.outputAccessor >= accessors.size())
 		throw ResourceLoadError("ResourceLoader: invalid output accessor");
-	const auto& input_accesor = model.accessors[sampler.input];
-	const auto& output_accessor = model.accessors[sampler.output];
-	
-	if (input_accesor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT || input_accesor.type != TINYGLTF_TYPE_SCALAR)
-	{
+	const auto& input_accessor = accessors[sampler.inputAccessor];
+	const auto& output_accessor = accessors[sampler.outputAccessor];
+
+	if (input_accessor.componentType != fastgltf::ComponentType::Float
+		|| input_accessor.type != fastgltf::AccessorType::Scalar)
 		throw ResourceLoadError("ResourceLoader: only float scalar input accessors are supported");
-	}
-
-	if (output_accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT || 
-		(output_accessor.type != TINYGLTF_TYPE_VEC3 && output_accessor.type != TINYGLTF_TYPE_VEC4))
-	{
+	const bool vec3_output = output_accessor.type == fastgltf::AccessorType::Vec3;
+	if (output_accessor.componentType != fastgltf::ComponentType::Float
+		|| (!vec3_output && output_accessor.type != fastgltf::AccessorType::Vec4))
 		throw ResourceLoadError("ResourceLoader: only float vec3 and vec4 output accessors are supported");
-	}
 
-	GltfImport::AccessorReader input_reader(model, sampler.input);
-	GltfImport::AccessorReader output_reader(model, sampler.output);
 	const size_t outputs_per_key = retval.interpolation == BoneAnimation::Interpolation::CUBIC_SPLINE ? 3 : 1;
-	if (output_accessor.count != input_accesor.count * outputs_per_key)
+	if (output_accessor.count != input_accessor.count * outputs_per_key)
 		throw ResourceLoadError("ResourceLoader: animation output count does not match its interpolation mode");
 
-	retval.keys.reserve(input_accesor.count);
-	const auto read_value = [&](const size_t index)
+	const auto times = GltfImport::read_accessor<float>(document, GltfImport::checked_accessor(
+		document, sampler.inputAccessor, fastgltf::AccessorType::Scalar,
+		"ResourceLoader: only float scalar input accessors are supported"));
+	std::vector<glm::vec4> values;
+	if (vec3_output)
 	{
-		glm::vec4 value(0.0f);
-		const size_t components = output_accessor.type == TINYGLTF_TYPE_VEC3 ? 3 : 4;
-		for (size_t component = 0; component < components; ++component)
-			value[component] = output_reader.number(index, component);
-		return value;
-	};
-	for (size_t i = 0; i < input_accesor.count; ++i)
+		const auto vec3_values = GltfImport::read_vec3(document, sampler.outputAccessor);
+		values.reserve(vec3_values.size());
+		for (const auto& value : vec3_values)
+			values.emplace_back(value, 0.0f);
+	}
+	else
+		values = GltfImport::read_vec4(document, sampler.outputAccessor);
+
+	retval.keys.reserve(times.size());
+	for (size_t i = 0; i < times.size(); ++i)
 	{
 		SamplerKey key;
-		key.time = input_reader.number(i, 0);
+		key.time = times[i];
 		if (retval.interpolation == BoneAnimation::Interpolation::CUBIC_SPLINE)
 		{
-			key.in_tangent = read_value(i * 3);
-			key.value = read_value(i * 3 + 1);
-			key.out_tangent = read_value(i * 3 + 2);
+			key.in_tangent = values[i * 3];
+			key.value = values[i * 3 + 1];
+			key.out_tangent = values[i * 3 + 2];
 		}
 		else
 		{
-			key.value = read_value(i);
+			key.value = values[i];
 		}
 		retval.keys.push_back(key);
 	}
@@ -100,20 +104,21 @@ SamplerData get_sampler_data(
 }
 
 static std::vector<ImportedAnimation> import_animations(
-	const tinygltf::Model& model,
+	const GltfDocument& document,
 	const std::vector<Bone>& initial_bones,
 	const int skin_index,
 	const std::vector<size_t>& source_joint_to_target,
 	const int selected_animation = -1)
 {
+	const auto& model = document.asset;
 	const auto& skin = model.skins.at(skin_index);
 	if (source_joint_to_target.size() != skin.joints.size())
 		throw ResourceLoadError("ResourceLoader: animation joint mapping size differs from source skin");
 	std::vector<ImportedAnimation> final_animations;
 
-	const std::map<int, size_t> node_to_joint = [&skin, &source_joint_to_target] {
+	const std::map<size_t, size_t> node_to_joint = [&skin, &source_joint_to_target] {
 
-		std::map<int, size_t> retval;
+		std::map<size_t, size_t> retval;
 		for (size_t i = 0; i < skin.joints.size(); i++)
 		{
 			retval[skin.joints[i]] = source_joint_to_target[i];
@@ -135,27 +140,27 @@ static std::vector<ImportedAnimation> import_animations(
 
 		for (const auto& channel : animation.channels)
 		{
-			if (channel.target_node < 0 || channel.target_node >= model.nodes.size())
-			{
+			if (!channel.nodeIndex || *channel.nodeIndex >= model.nodes.size())
 				throw ResourceLoadError("ResourceLoader: invalid target node");
-			}
 
-			const auto node_it = node_to_joint.find(channel.target_node);
+			const auto node_it = node_to_joint.find(*channel.nodeIndex);
 			if (node_it == node_to_joint.end())
 			{
 				// glTF animations may also target helper nodes outside this skin.
 				continue;
 			}
-			if (channel.target_path != "rotation" && channel.target_path != "translation" && channel.target_path != "scale")
+			if (channel.path != fastgltf::AnimationPath::Rotation
+				&& channel.path != fastgltf::AnimationPath::Translation
+				&& channel.path != fastgltf::AnimationPath::Scale)
 				throw ResourceLoadError("ResourceLoader: only rotation, translation and scale target paths are supported");
 			has_joint_channels = true;
 			const auto joint_idx = node_it->second;
-			if (channel.sampler < 0 || channel.sampler >= animation.samplers.size())
+			if (channel.samplerIndex >= animation.samplers.size())
 				throw ResourceLoadError("ResourceLoader: invalid animation sampler");
 
-			auto sampler_data = get_sampler_data(model, animation.samplers[channel.sampler]);
+			auto sampler_data = get_sampler_data(document, animation.samplers[channel.samplerIndex]);
 			auto& bone_animation = new_bone_animations[joint_idx];
-			if (channel.target_path == "rotation")
+			if (channel.path == fastgltf::AnimationPath::Rotation)
 			{
 				for (auto& key : sampler_data.keys)
 				{
@@ -169,7 +174,7 @@ static std::vector<ImportedAnimation> import_animations(
 			}
 			else
 			{
-				if (channel.target_path == "translation")
+				if (channel.path == fastgltf::AnimationPath::Translation)
 				{
 					for (auto& key : sampler_data.keys)
 					{
@@ -178,7 +183,7 @@ static std::vector<ImportedAnimation> import_animations(
 						key.out_tangent.x = -key.out_tangent.x;
 					}
 				}
-				auto& track = channel.target_path == "translation"
+				auto& track = channel.path == fastgltf::AnimationPath::Translation
 					? bone_animation.translation_track : bone_animation.scale_track;
 				track.interpolation = sampler_data.interpolation;
 				for (const auto& key : sampler_data.keys)

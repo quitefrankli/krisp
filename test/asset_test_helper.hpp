@@ -5,7 +5,6 @@
 #include <resource_paths.hpp>
 #include <utility.hpp>
 
-#include <tiny_gltf.h>
 
 #include <fmt/format.h>
 

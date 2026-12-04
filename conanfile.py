@@ -57,7 +57,10 @@ class KrispConan(ConanFile):
         f"vulkan-loader/{VULKAN_VERSION}",
         f"vulkan-validationlayers/{VULKAN_VERSION}",
         "vulkan-memory-allocator/3.3.0",
-        "tinygltf/2.5.0",
+        "fastgltf/1.0.1",
+        "meshoptimizer/1.3",
+        "nlohmann_json/3.12.0",
+        "stb/cci.20240531",
         "quill/10.0.1",
         "miniaudio/0.11.22",
         "fmt/11.2.0",
@@ -73,7 +76,6 @@ class KrispConan(ConanFile):
         for requirement in self.runtime_requirements:
             self.requires(requirement, transitive_headers=True)
         self.requires("libiconv/1.18", override=True)
-        self.requires("stb/cci.20240531", override=True)
 
     def build_requirements(self):
         if self.options.build_tests:

@@ -1,16 +1,17 @@
 #include "resource_loader.hpp"
+#include "gltf_document.hpp"
 #include "renderable/mesh.hpp"
 
-#include <tiny_gltf.h>
+#include <fmt/core.h>
 #include <MikkTSpace/mikktspace.h>
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
-#include <limits>
 
 namespace GltfImport
 {
@@ -50,207 +51,111 @@ inline void reverse_triangle_winding(std::vector<uint32_t>& indices)
 		std::swap(indices[triangle + 1], indices[triangle + 2]);
 }
 
-inline size_t component_size(const int component_type)
+// Validates an accessor's element type and byte range before it is read.
+inline const fastgltf::Accessor& checked_accessor(
+	const GltfDocument& document,
+	const size_t index,
+	const fastgltf::AccessorType type,
+	const char* type_error)
 {
-	switch (component_type)
+	const auto& accessor = document.asset.accessors.at(index);
+	if (accessor.type != type)
+		throw ResourceLoadError(type_error);
+	if (!accessor.bufferViewIndex && !accessor.sparse)
+		throw ResourceLoadError("ResourceLoader: accessor has neither a buffer view nor sparse data");
+	if (accessor.bufferViewIndex)
 	{
-		case TINYGLTF_COMPONENT_TYPE_BYTE:
-		case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: return 1;
-		case TINYGLTF_COMPONENT_TYPE_SHORT:
-		case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: return 2;
-		case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
-		case TINYGLTF_COMPONENT_TYPE_FLOAT: return 4;
-		default: throw ResourceLoadError("ResourceLoader: unsupported accessor component type");
-	}
-}
-
-inline size_t component_count(const int type)
-{
-	switch (type)
-	{
-		case TINYGLTF_TYPE_SCALAR: return 1;
-		case TINYGLTF_TYPE_VEC2: return 2;
-		case TINYGLTF_TYPE_VEC3: return 3;
-		case TINYGLTF_TYPE_VEC4: return 4;
-		case TINYGLTF_TYPE_MAT4: return 16;
-		default: throw ResourceLoadError("ResourceLoader: unsupported accessor type");
-	}
-}
-
-struct AccessorReader
-{
-	const tinygltf::Accessor& accessor;
-	const tinygltf::BufferView& view;
-	const tinygltf::Buffer& buffer;
-
-	AccessorReader(const tinygltf::Model& model, const int accessor_index) :
-		accessor(model.accessors.at(accessor_index)),
-		view(get_view(model, accessor)),
-		buffer(model.buffers.at(view.buffer))
-	{
-		const size_t packed = component_size(accessor.componentType) * component_count(accessor.type);
-		const size_t element_stride = stride();
-		if (element_stride < packed || element_stride % component_size(accessor.componentType) != 0)
+		const auto& stride = document.asset.bufferViews.at(*accessor.bufferViewIndex).byteStride;
+		if (stride && (*stride < fastgltf::getElementByteSize(accessor.type, accessor.componentType)
+			|| *stride % fastgltf::getComponentByteSize(accessor.componentType) != 0))
 			throw ResourceLoadError("ResourceLoader: accessor has an invalid byte stride");
-		if (view.byteOffset > buffer.data.size() || view.byteLength > buffer.data.size() - view.byteOffset)
-			throw ResourceLoadError("ResourceLoader: buffer view is outside its buffer");
-		if (accessor.byteOffset > view.byteLength)
-			throw ResourceLoadError("ResourceLoader: accessor offset is outside its buffer view");
-		if (accessor.count > 0)
-		{
-			const size_t remaining = view.byteLength - accessor.byteOffset;
-			if (accessor.count - 1 > (std::numeric_limits<size_t>::max() - packed) / element_stride)
-				throw ResourceLoadError("ResourceLoader: accessor byte range overflows");
-			const size_t required = (accessor.count - 1) * element_stride + packed;
-			if (required > remaining)
-				throw ResourceLoadError("ResourceLoader: accessor data is outside its buffer view");
-		}
 	}
+	if (const auto error = fastgltf::validateAccessorBounds(document.asset, accessor); error != fastgltf::Error::None)
+		throw ResourceLoadError(fmt::format(
+			"ResourceLoader: accessor data is outside its buffer view: {}", error_message(error)));
+	return accessor;
+}
 
-	static const tinygltf::BufferView& get_view(const tinygltf::Model& model, const tinygltf::Accessor& accessor)
-	{
-		if (accessor.bufferView < 0)
-			throw ResourceLoadError("ResourceLoader: sparse accessors are not supported");
-		return model.bufferViews.at(accessor.bufferView);
-	}
-
-	size_t stride() const
-	{
-		const size_t packed = component_size(accessor.componentType) * component_count(accessor.type);
-		return view.byteStride == 0 ? packed : view.byteStride;
-	}
-
-	const unsigned char* element(const size_t index) const
-	{
-		if (index >= accessor.count)
-		{
-			throw std::out_of_range("ResourceLoader: accessor index is out of range");
-		}
-		return buffer.data.data() + view.byteOffset + accessor.byteOffset + index * stride();
-	}
-
-	double number(const size_t index, const size_t component, const bool normalize = true) const
-	{
-		const auto* ptr = element(index) + component * component_size(accessor.componentType);
-		switch (accessor.componentType)
-		{
-			case TINYGLTF_COMPONENT_TYPE_BYTE:
-			{
-				int8_t value; std::memcpy(&value, ptr, sizeof(value));
-				return accessor.normalized && normalize ? std::max(-1.0, value / 127.0) : value;
-			}
-			case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-			{
-				uint8_t value; std::memcpy(&value, ptr, sizeof(value));
-				return accessor.normalized && normalize ? value / 255.0 : value;
-			}
-			case TINYGLTF_COMPONENT_TYPE_SHORT:
-			{
-				int16_t value; std::memcpy(&value, ptr, sizeof(value));
-				return accessor.normalized && normalize ? std::max(-1.0, value / 32767.0) : value;
-			}
-			case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
-			{
-				uint16_t value; std::memcpy(&value, ptr, sizeof(value));
-				return accessor.normalized && normalize ? value / 65535.0 : value;
-			}
-			case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
-			{
-				uint32_t value; std::memcpy(&value, ptr, sizeof(value));
-				return accessor.normalized && normalize ? value / 4294967295.0 : value;
-			}
-			case TINYGLTF_COMPONENT_TYPE_FLOAT:
-			{
-				float value; std::memcpy(&value, ptr, sizeof(value));
-				return value;
-			}
-			default: throw ResourceLoadError("ResourceLoader: unsupported accessor component type");
-		}
-	}
-};
-
-inline const tinygltf::Accessor& find_accessor(
-	const tinygltf::Model& model,
-	const tinygltf::Primitive& primitive,
-	const char* semantic)
+// Reads every element, converting components (honouring accessor.normalized) to T.
+template <typename T>
+std::vector<T> read_accessor(const GltfDocument& document, const fastgltf::Accessor& accessor)
 {
-	const auto it = primitive.attributes.find(semantic);
+	std::vector<T> values(accessor.count);
+	fastgltf::copyFromAccessor<T>(document.asset, accessor, values.data(), BufferDataAdapter{ document });
+	return values;
+}
+
+inline bool has_attribute(const fastgltf::Primitive& primitive, const std::string_view semantic)
+{
+	return primitive.findAttribute(semantic) != primitive.attributes.end();
+}
+
+// Accessor index of a required primitive attribute.
+inline size_t attribute_accessor(const fastgltf::Primitive& primitive, const std::string_view semantic)
+{
+	const auto it = primitive.findAttribute(semantic);
 	if (it == primitive.attributes.end())
-	{
-		throw ResourceLoadError(std::string("ResourceLoader: primitive is missing ") + semantic);
-	}
-	return model.accessors.at(it->second);
+		throw ResourceLoadError(fmt::format("ResourceLoader: primitive is missing {}", semantic));
+	return it->accessorIndex;
 }
 
-inline bool has_attribute(const tinygltf::Primitive& primitive, const char* semantic)
+inline std::vector<glm::vec2> read_vec2(const GltfDocument& document, const size_t index)
 {
-	return primitive.attributes.contains(semantic);
+	return read_accessor<glm::vec2>(document, checked_accessor(
+		document, index, fastgltf::AccessorType::Vec2, "ResourceLoader: expected a vec2 accessor"));
 }
 
-inline std::vector<glm::vec2> read_vec2(const tinygltf::Model& model, const int index)
+inline std::vector<glm::vec3> read_vec3(const GltfDocument& document, const size_t index)
 {
-	AccessorReader reader(model, index);
-	if (reader.accessor.type != TINYGLTF_TYPE_VEC2)
-		throw ResourceLoadError("ResourceLoader: expected a vec2 accessor");
-	std::vector<glm::vec2> values(reader.accessor.count);
-	for (size_t i = 0; i < values.size(); ++i)
-		values[i] = { reader.number(i, 0), reader.number(i, 1) };
-	return values;
+	return read_accessor<glm::vec3>(document, checked_accessor(
+		document, index, fastgltf::AccessorType::Vec3, "ResourceLoader: expected a vec3 accessor"));
 }
 
-inline std::vector<glm::vec3> read_vec3(const tinygltf::Model& model, const int index)
+inline std::vector<glm::vec4> read_vec4(const GltfDocument& document, const size_t index)
 {
-	AccessorReader reader(model, index);
-	if (reader.accessor.type != TINYGLTF_TYPE_VEC3)
-		throw ResourceLoadError("ResourceLoader: expected a vec3 accessor");
-	std::vector<glm::vec3> values(reader.accessor.count);
-	for (size_t i = 0; i < values.size(); ++i)
-		values[i] = { reader.number(i, 0), reader.number(i, 1), reader.number(i, 2) };
-	return values;
+	return read_accessor<glm::vec4>(document, checked_accessor(
+		document, index, fastgltf::AccessorType::Vec4, "ResourceLoader: expected a vec4 accessor"));
 }
 
-inline std::vector<glm::vec4> read_vec4(const tinygltf::Model& model, const int index, const bool normalize = true)
+// JOINTS_0 holds integer joint indices; they are stored as floats in the vertex format.
+inline std::vector<glm::vec4> read_joints(const GltfDocument& document, const size_t index)
 {
-	AccessorReader reader(model, index);
-	if (reader.accessor.type != TINYGLTF_TYPE_VEC4)
-		throw ResourceLoadError("ResourceLoader: expected a vec4 accessor");
-	std::vector<glm::vec4> values(reader.accessor.count);
-	for (size_t i = 0; i < values.size(); ++i)
-		values[i] = { reader.number(i, 0, normalize), reader.number(i, 1, normalize),
-			reader.number(i, 2, normalize), reader.number(i, 3, normalize) };
-	return values;
+	const auto& accessor = checked_accessor(
+		document, index, fastgltf::AccessorType::Vec4, "ResourceLoader: expected a vec4 accessor");
+	if (accessor.normalized)
+		throw ResourceLoadError("ResourceLoader: JOINTS_0 must not be normalized");
+	const auto joints = read_accessor<glm::u32vec4>(document, accessor);
+	return { joints.begin(), joints.end() };
 }
 
-inline std::vector<uint32_t> read_indices(const tinygltf::Model& model, const tinygltf::Primitive& primitive, const size_t vertex_count)
+inline std::vector<uint32_t> read_indices(
+	const GltfDocument& document,
+	const fastgltf::Primitive& primitive,
+	const size_t vertex_count)
 {
-	if (primitive.indices < 0)
+	if (!primitive.indicesAccessor)
 	{
 		std::vector<uint32_t> indices(vertex_count);
-		for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
+		std::iota(indices.begin(), indices.end(), 0u);
 		return indices;
 	}
-
-	AccessorReader reader(model, primitive.indices);
-	if (reader.accessor.type != TINYGLTF_TYPE_SCALAR)
-		throw ResourceLoadError("ResourceLoader: index accessor must be scalar");
-	std::vector<uint32_t> indices(reader.accessor.count);
-	for (size_t i = 0; i < indices.size(); ++i)
-		indices[i] = static_cast<uint32_t>(reader.number(i, 0, false));
-	return indices;
+	return read_accessor<uint32_t>(document, checked_accessor(
+		document, *primitive.indicesAccessor, fastgltf::AccessorType::Scalar,
+		"ResourceLoader: index accessor must be scalar"));
 }
 
 inline std::vector<uint32_t> triangles_from(
-	const tinygltf::Primitive& primitive,
+	const fastgltf::Primitive& primitive,
 	std::vector<uint32_t> indices,
 	const bool allow_non_triangles)
 {
-	if (primitive.mode == TINYGLTF_MODE_TRIANGLES)
+	if (primitive.type == fastgltf::PrimitiveType::Triangles)
 		return indices;
 	if (!allow_non_triangles)
 		throw ResourceLoadError("ResourceLoader: only triangle primitives are enabled");
 
 	std::vector<uint32_t> triangles;
-	if (primitive.mode == TINYGLTF_MODE_TRIANGLE_STRIP)
+	if (primitive.type == fastgltf::PrimitiveType::TriangleStrip)
 	{
 		for (size_t i = 2; i < indices.size(); ++i)
 		{
@@ -259,7 +164,7 @@ inline std::vector<uint32_t> triangles_from(
 		}
 		return triangles;
 	}
-	if (primitive.mode == TINYGLTF_MODE_TRIANGLE_FAN)
+	if (primitive.type == fastgltf::PrimitiveType::TriangleFan)
 	{
 		for (size_t i = 2; i < indices.size(); ++i)
 			triangles.insert(triangles.end(), { indices[0], indices[i - 1], indices[i] });

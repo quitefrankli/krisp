@@ -1,4 +1,5 @@
 #include "resource_loader.hpp"
+#include "gltf_document.hpp"
 #include "resource_loader_mesh.ipp"
 #include "resource_loader_animation.ipp"
 #include "resource_loader_material.ipp"
@@ -8,10 +9,11 @@
 #include "serialization/resource_provenance.hpp"
 #include "utility.hpp"
 
-#include <tiny_gltf.h>
 #include <fmt/core.h>
 #include <glm/gtc/type_ptr.hpp>
+#include <meshoptimizer.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -23,83 +25,201 @@
 
 namespace
 {
-bool read_timed_plain_dependency(
-	std::vector<unsigned char>*, std::string*, const std::string&, void*);
+using fastgltf::Extensions;
 
-ResourceDocument load_gltf_document(const std::filesystem::path& file_path)
+// Extensions the importer decodes.
+constexpr Extensions DECODED_EXTENSIONS = Extensions::EXT_meshopt_compression
+	| Extensions::KHR_meshopt_compression
+	| Extensions::KHR_mesh_quantization
+	| Extensions::MSFT_texture_dds;
+
+// Extensions parsed only so that material validation can reject their use with
+// a precise diagnostic instead of the parser rejecting the whole document.
+constexpr Extensions REJECTED_MATERIAL_EXTENSIONS = Extensions::KHR_texture_transform
+	| Extensions::KHR_texture_basisu
+	| Extensions::EXT_texture_webp
+	| Extensions::EXT_texture_avif
+	| Extensions::KHR_materials_anisotropy
+	| Extensions::KHR_materials_clearcoat
+	| Extensions::KHR_materials_diffuse_transmission
+	| Extensions::KHR_materials_dispersion
+	| Extensions::KHR_materials_emissive_strength
+	| Extensions::KHR_materials_ior
+	| Extensions::KHR_materials_iridescence
+	| Extensions::KHR_materials_pbrSpecularGlossiness
+	| Extensions::KHR_materials_sheen
+	| Extensions::KHR_materials_specular
+	| Extensions::KHR_materials_transmission
+	| Extensions::KHR_materials_unlit
+	| Extensions::KHR_materials_variants
+	| Extensions::KHR_materials_volume
+	| Extensions::MSFT_packing_normalRoughnessMetallic
+	| Extensions::MSFT_packing_occlusionRoughnessMetallic;
+
+// Replaces an external URI source with a view of its file contents, which the
+// document keeps, and returns the URI; returns an empty string when the source
+// is already resident.
+std::string resolve_external_source(
+	GltfDocument& document,
+	fastgltf::DataSource& source,
+	const ResourceLoader::DependencyReader& dependency_reader)
 {
-	const bool is_glb = file_path.extension() == ".glb";
-	if (!is_glb && file_path.extension() != ".gltf")
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: unsupported glTF file format: {}", file_path.string()));
-
-	ResourceDocument document{ .model = std::make_shared<tinygltf::Model>() };
-	std::string error;
-	tinygltf::TinyGLTF loader;
-	loader.SetImageLoader(load_gltf_image_data, nullptr);
-	loader.SetFsCallbacks({
-		.FileExists = &tinygltf::FileExists,
-		.ExpandFilePath = &tinygltf::ExpandFilePath,
-		.ReadWholeFile = read_timed_plain_dependency,
-		.WriteWholeFile = &tinygltf::WriteWholeFile,
-		.user_data = nullptr,
-	});
-	const bool loaded = is_glb
-		? loader.LoadBinaryFromFile(document.model.get(), &error, &document.warning, file_path.string())
-		: loader.LoadASCIIFromFile(document.model.get(), &error, &document.warning, file_path.string());
-	if (!loaded)
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: failed to load '{}': {}", file_path.string(), error));
-	return document;
+	const auto* external = std::get_if<fastgltf::sources::URI>(&source);
+	if (!external)
+		return {};
+	std::string uri(external->uri->path());
+	if (!dependency_reader)
+		throw ResourceLoadError(fmt::format("ResourceLoader: external glTF dependency '{}' has no reader", uri));
+	// Moving a vector keeps its heap storage, so the view stays valid.
+	const auto& file = document.external_files.emplace_back(dependency_reader(uri));
+	if (external->fileByteOffset > file.size())
+		throw ResourceLoadError(fmt::format("ResourceLoader: external glTF dependency '{}' is truncated", uri));
+	const std::span bytes = std::as_bytes(std::span(file)).subspan(external->fileByteOffset);
+	source = fastgltf::sources::ByteView{ .bytes = bytes, .mimeType = external->mimeType };
+	return uri;
 }
 
-bool read_timed_plain_dependency(
-	std::vector<unsigned char>* output,
-	std::string* error,
-	const std::string& path,
-	void*)
+void resolve_external_sources(GltfDocument& document, const ResourceLoader::DependencyReader& dependency_reader)
 {
-	ResourceLoadObservation::Stage stage(ResourceLoadStage::DependencyRead);
-	return tinygltf::ReadWholeFile(output, error, path, nullptr);
+	for (auto& buffer : document.asset.buffers)
+		resolve_external_source(document, buffer.data, dependency_reader);
+	document.image_uris.reserve(document.asset.images.size());
+	for (auto& image : document.asset.images)
+		document.image_uris.push_back(resolve_external_source(document, image.data, dependency_reader));
 }
-bool dependency_file_exists(const std::string&, void*) { return true; }
-std::string identity_expand_path(const std::string& path, void*) { return path; }
-bool unavailable_file_write(std::string* error, const std::string&, const std::vector<unsigned char>&, void*)
+
+void decode_meshopt_views(GltfDocument& document)
 {
-	if (error) *error = "document decoding does not support writing";
-	return false;
-}
-bool read_document_dependency(
-	std::vector<unsigned char>* output,
-	std::string* error,
-	const std::string& path,
-	void* user_data)
-{
-	const auto* dependency_reader = static_cast<const ResourceLoader::DependencyReader*>(user_data);
-	if (!dependency_reader || !*dependency_reader)
+	const auto& asset = document.asset;
+	document.decoded_views.resize(asset.bufferViews.size());
+	for (size_t index = 0; index < asset.bufferViews.size(); ++index)
 	{
-		if (error) *error = "external glTF dependency has no reader";
-		return false;
+		const auto& view = asset.bufferViews[index];
+		if (!view.meshoptCompression)
+			continue;
+		const auto& compression = *view.meshoptCompression;
+		const auto fail = [index](const std::string_view reason)
+		{
+			throw ResourceLoadError(fmt::format(
+				"ResourceLoader: meshopt buffer view {} {}", index, reason));
+		};
+		const auto source = GltfImport::source_bytes(asset.buffers.at(compression.bufferIndex).data);
+		if (compression.byteOffset > source.size() || compression.byteLength > source.size() - compression.byteOffset)
+			fail("is outside its buffer");
+		if (compression.byteStride == 0
+			|| compression.count > std::numeric_limits<size_t>::max() / compression.byteStride
+			|| compression.count * compression.byteStride != view.byteLength)
+			fail("has an inconsistent decoded size");
+
+		auto& decoded = document.decoded_views[index];
+		decoded.resize(view.byteLength);
+		const auto* input = reinterpret_cast<const unsigned char*>(source.data()) + compression.byteOffset;
+		int result = -1;
+		switch (compression.mode)
+		{
+		case fastgltf::MeshoptCompressionMode::Attributes:
+			result = meshopt_decodeVertexBuffer(
+				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
+			break;
+		case fastgltf::MeshoptCompressionMode::Triangles:
+			result = meshopt_decodeIndexBuffer(
+				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
+			break;
+		case fastgltf::MeshoptCompressionMode::Indices:
+			result = meshopt_decodeIndexSequence(
+				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
+			break;
+		}
+		if (result != 0)
+			fail("could not be decoded");
+
+		switch (compression.filter)
+		{
+		case fastgltf::MeshoptCompressionFilter::None:
+			break;
+		case fastgltf::MeshoptCompressionFilter::Octahedral:
+			meshopt_decodeFilterOct(decoded.data(), compression.count, compression.byteStride);
+			break;
+		case fastgltf::MeshoptCompressionFilter::Quaternion:
+			meshopt_decodeFilterQuat(decoded.data(), compression.count, compression.byteStride);
+			break;
+		case fastgltf::MeshoptCompressionFilter::Exponential:
+			meshopt_decodeFilterExp(decoded.data(), compression.count, compression.byteStride);
+			break;
+		case fastgltf::MeshoptCompressionFilter::Color:
+			meshopt_decodeFilterColor(decoded.data(), compression.count, compression.byteStride);
+			break;
+		}
 	}
+}
+
+ResourceDocument parse_document(
+	const std::span<const unsigned char> bytes,
+	const std::string_view logical_name,
+	const ResourceLoader::DependencyReader& dependency_reader)
+{
+	const auto extension = std::filesystem::path(logical_name).extension();
+	if (extension != ".glb" && extension != ".gltf")
+		throw ResourceLoadError(fmt::format(
+			"ResourceLoader: unsupported glTF file format: {}", logical_name));
+	if (bytes.empty())
+		throw ResourceLoadError(fmt::format("ResourceLoader: invalid document size: {}", logical_name));
+	const auto fail = [logical_name](const fastgltf::Error error)
+	{
+		throw ResourceLoadError(fmt::format(
+			"ResourceLoader: failed to load '{}': {}", logical_name, GltfImport::error_message(error)));
+	};
+
+	auto data = fastgltf::GltfDataBuffer::FromBytes(
+		reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+	if (data.error() != fastgltf::Error::None)
+		fail(data.error());
+	fastgltf::Parser parser(DECODED_EXTENSIONS | REJECTED_MATERIAL_EXTENSIONS);
+	// External URIs are resolved through the dependency reader below, so the
+	// parser is given no directory and loads no external files itself.
+	auto asset = parser.loadGltf(data.get(), {}, fastgltf::Options::None);
+	if (asset.error() != fastgltf::Error::None)
+		fail(asset.error());
+
+	auto document = std::make_shared<GltfDocument>();
+	document->asset = std::move(asset.get());
 	try
 	{
-		ResourceLoadObservation::Stage stage(ResourceLoadStage::DependencyRead);
-		*output = (*dependency_reader)(path);
-		return true;
+		resolve_external_sources(*document, dependency_reader);
 	}
-	catch (const std::exception& exception)
+	catch (const ResourceLoadError& error)
 	{
-		if (error) *error = exception.what();
-		return false;
+		throw ResourceLoadError(fmt::format("ResourceLoader: failed to load '{}': {}", logical_name, error.what()));
 	}
+	decode_meshopt_views(*document);
+	return { .gltf = std::move(document) };
+}
 }
 
+std::vector<unsigned char> ResourceLoader::read_file(const std::filesystem::path& path)
+{
+	std::ifstream file(path, std::ios::binary | std::ios::ate);
+	if (!file || file.tellg() < 0)
+		throw ResourceLoadError("Cannot open asset: " + path.string());
+	const auto size = static_cast<uint64_t>(file.tellg());
+	if (size > std::numeric_limits<size_t>::max() || size > std::numeric_limits<std::streamsize>::max())
+		throw ResourceLoadError("Asset exceeds addressable input size");
+	std::vector<unsigned char> bytes(static_cast<size_t>(size));
+	file.seekg(0);
+	if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+		throw ResourceLoadError("Cannot read asset: " + path.string());
+	return bytes;
 }
 
 ResourceDocument ResourceLoader::read_document(const std::filesystem::path& file_path)
 {
 	ResourceLoadObservation::Stage stage(ResourceLoadStage::Document);
-	return load_gltf_document(file_path);
+	const auto directory = file_path.parent_path();
+	return parse_document(read_file(file_path), file_path.string(), [&directory](const std::string_view uri)
+	{
+		ResourceLoadObservation::Stage dependency(ResourceLoadStage::DependencyRead);
+		return read_file(directory / uri);
+	});
 }
 
 ResourceDocument ResourceLoader::read_document(
@@ -108,77 +228,41 @@ ResourceDocument ResourceLoader::read_document(
 	DependencyReader dependency_reader)
 {
 	ResourceLoadObservation::Stage stage(ResourceLoadStage::Document);
-	const std::filesystem::path source_path(logical_name);
-	const bool is_glb = source_path.extension() == ".glb";
-	if (!is_glb && source_path.extension() != ".gltf")
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: unsupported glTF file format: {}", logical_name));
-	if (bytes.empty() || bytes.size() > std::numeric_limits<unsigned int>::max())
-		throw ResourceLoadError(fmt::format("ResourceLoader: invalid document size: {}", logical_name));
-
-	ResourceDocument document{ .model = std::make_shared<tinygltf::Model>() };
-	std::string error;
-	tinygltf::TinyGLTF loader;
-	loader.SetImageLoader(load_gltf_image_data, nullptr);
-	loader.SetFsCallbacks({
-		.FileExists = dependency_file_exists,
-		.ExpandFilePath = identity_expand_path,
-		.ReadWholeFile = read_document_dependency,
-		.WriteWholeFile = unavailable_file_write,
-		.user_data = &dependency_reader,
-	});
-	// The dependency adapter resolves URIs against its own source location.
-	const std::string logical_parent;
-	const auto loaded = is_glb
-		? loader.LoadBinaryFromMemory(
-			document.model.get(), &error, &document.warning, bytes.data(),
-			static_cast<unsigned int>(bytes.size()), logical_parent)
-		: loader.LoadASCIIFromString(
-			document.model.get(), &error, &document.warning,
-			reinterpret_cast<const char*>(bytes.data()),
-			static_cast<unsigned int>(bytes.size()), logical_parent);
-	if (!loaded)
-		throw ResourceLoadError(fmt::format(
-			"ResourceLoader: failed to load '{}': {}", logical_name, error));
-	return document;
+	return parse_document(bytes, logical_name, dependency_reader);
 }
 
 namespace
 {
-Maths::Transform node_transform(const tinygltf::Node& node)
+Maths::Transform node_transform(const fastgltf::Node& node)
 {
 	Maths::Transform transform;
-	if (!node.matrix.empty())
-		transform.set_mat4(glm::make_mat4(node.matrix.data()));
-	else
-	{
-		if (!node.translation.empty())
-			transform.set_pos({ node.translation[0], node.translation[1], node.translation[2] });
-		if (!node.rotation.empty())
-			transform.set_orient({
-				static_cast<float>(node.rotation[3]),
-				static_cast<float>(node.rotation[0]),
-				static_cast<float>(node.rotation[1]),
-				static_cast<float>(node.rotation[2])
-			});
-		if (!node.scale.empty())
-			transform.set_scale({ node.scale[0], node.scale[1], node.scale[2] });
-	}
+	std::visit(fastgltf::visitor{
+		[&](const fastgltf::TRS& trs)
+		{
+			transform.set_pos({ trs.translation[0], trs.translation[1], trs.translation[2] });
+			transform.set_orient({ trs.rotation[3], trs.rotation[0], trs.rotation[1], trs.rotation[2] });
+			transform.set_scale({ trs.scale[0], trs.scale[1], trs.scale[2] });
+		},
+		[&](const fastgltf::math::nmat4x4& matrix)
+		{
+			transform.set_mat4(glm::make_mat4(matrix.data()));
+		},
+	}, node.transform);
 	return Maths::Transform(GltfImport::to_krisp_basis(transform.get_mat4()));
 }
 
 struct NodeInstance
 {
-	int node_index;
+	size_t node_index;
 	glm::mat4 world_transform;
 };
 
-std::vector<int> get_parent_nodes(const tinygltf::Model& model)
+std::vector<int> get_parent_nodes(const fastgltf::Asset& model)
 {
 	std::vector<int> parents(model.nodes.size(), -1);
-	for (int parent = 0; parent < static_cast<int>(model.nodes.size()); ++parent)
-		for (const int child : model.nodes[parent].children)
-			parents.at(child) = parent;
+	for (size_t parent = 0; parent < model.nodes.size(); ++parent)
+		for (const size_t child : model.nodes[parent].children)
+			parents.at(child) = static_cast<int>(parent);
 	return parents;
 }
 
@@ -199,8 +283,8 @@ std::unordered_map<std::string, size_t> require_named_target_bones(const std::ve
 }
 
 std::optional<std::vector<size_t>> exact_joint_mapping(
-	const tinygltf::Model& model,
-	const tinygltf::Skin& skin,
+	const fastgltf::Asset& model,
+	const fastgltf::Skin& skin,
 	const std::vector<Bone>& target_bones,
 	const std::unordered_map<std::string, size_t>& target_by_name,
 	const std::vector<int>& node_parents)
@@ -208,14 +292,14 @@ std::optional<std::vector<size_t>> exact_joint_mapping(
 	if (skin.joints.size() != target_bones.size())
 		return std::nullopt;
 
-	std::unordered_map<int, size_t> source_joint_indices;
+	std::unordered_map<size_t, size_t> source_joint_indices;
 	std::unordered_set<std::string> source_names;
 	std::vector<size_t> mapping;
 	mapping.reserve(skin.joints.size());
 	for (size_t source_index = 0; source_index < skin.joints.size(); ++source_index)
 	{
-		const int node_index = skin.joints[source_index];
-		if (node_index < 0 || node_index >= static_cast<int>(model.nodes.size()))
+		const size_t node_index = skin.joints[source_index];
+		if (node_index >= model.nodes.size())
 			return std::nullopt;
 		const auto& name = model.nodes[node_index].name;
 		const auto target = target_by_name.find(name);
@@ -228,7 +312,7 @@ std::optional<std::vector<size_t>> exact_joint_mapping(
 	for (size_t source_index = 0; source_index < skin.joints.size(); ++source_index)
 	{
 		int parent = node_parents.at(skin.joints[source_index]);
-		while (parent >= 0 && !source_joint_indices.contains(parent))
+		while (parent >= 0 && !source_joint_indices.contains(static_cast<size_t>(parent)))
 			parent = node_parents.at(parent);
 
 		const auto target_index = mapping[source_index];
@@ -286,60 +370,57 @@ void remap_joint_indices(
 		}
 }
 
-std::vector<NodeInstance> collect_mesh_nodes(const tinygltf::Model& model, const tinygltf::Scene& scene)
+std::vector<NodeInstance> collect_mesh_nodes(const fastgltf::Asset& model, const fastgltf::Scene& scene)
 {
 	std::vector<NodeInstance> nodes;
-	std::function<void(int, const glm::mat4&)> visit = [&](const int index, const glm::mat4& parent)
+	std::function<void(size_t, const glm::mat4&)> visit = [&](const size_t index, const glm::mat4& parent)
 	{
 		const auto& node = model.nodes.at(index);
 		const glm::mat4 world = parent * node_transform(node).get_mat4();
-		if (node.mesh >= 0)
+		if (node.meshIndex)
 			nodes.push_back({ index, world });
-		for (const int child : node.children)
+		for (const size_t child : node.children)
 			visit(child, world);
 	};
-	for (const int root : scene.nodes)
+	for (const size_t root : scene.nodeIndices)
 		visit(root, Maths::identity_mat);
 	return nodes;
 }
 
-std::vector<Bone> load_bones(const tinygltf::Model& model, const int skin_index)
+std::vector<Bone> load_bones(const GltfDocument& document, const size_t skin_index)
 {
+	const auto& model = document.asset;
 	const auto& skin = model.skins.at(skin_index);
 	if (skin.joints.empty())
 		throw ResourceLoadError("ResourceLoader: skin has no joints");
 
-	std::unordered_map<int, uint32_t> node_to_joint;
+	std::unordered_map<size_t, uint32_t> node_to_joint;
 	for (uint32_t joint = 0; joint < skin.joints.size(); ++joint)
 		node_to_joint.emplace(skin.joints[joint], joint);
 
 	std::vector<Bone> bones(skin.joints.size());
-	if (skin.inverseBindMatrices >= 0)
+	if (skin.inverseBindMatrices)
 	{
-		GltfImport::AccessorReader matrices(model, skin.inverseBindMatrices);
-		if (matrices.accessor.type != TINYGLTF_TYPE_MAT4 ||
-			matrices.accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT ||
-			matrices.accessor.count != skin.joints.size())
-			throw ResourceLoadError("ResourceLoader: inverse bind matrices must be float mat4 values matching joints");
+		constexpr auto matrix_error = "ResourceLoader: inverse bind matrices must be float mat4 values matching joints";
+		const auto& accessor = GltfImport::checked_accessor(
+			document, *skin.inverseBindMatrices, fastgltf::AccessorType::Mat4, matrix_error);
+		if (accessor.componentType != fastgltf::ComponentType::Float || accessor.count != skin.joints.size())
+			throw ResourceLoadError(matrix_error);
+		const auto matrices = GltfImport::read_accessor<glm::mat4>(document, accessor);
 		for (size_t joint = 0; joint < bones.size(); ++joint)
-		{
-			glm::mat4 matrix(1.0f);
-			for (size_t component = 0; component < 16; ++component)
-				reinterpret_cast<float*>(&matrix)[component] = matrices.number(joint, component);
-			bones[joint].inverse_bind_pose.set_mat4(GltfImport::to_krisp_basis(matrix));
-		}
+			bones[joint].inverse_bind_pose.set_mat4(GltfImport::to_krisp_basis(matrices[joint]));
 	}
 
 	const auto parents = get_parent_nodes(model);
 	for (uint32_t joint = 0; joint < skin.joints.size(); ++joint)
 	{
-		const int node_index = skin.joints[joint];
+		const size_t node_index = skin.joints[joint];
 		auto& bone = bones[joint];
 		bone.name = model.nodes.at(node_index).name;
 		glm::mat4 local = node_transform(model.nodes.at(node_index)).get_mat4();
 		int parent = parents.at(node_index);
 		std::vector<int> intermediary_nodes;
-		while (parent >= 0 && !node_to_joint.contains(parent))
+		while (parent >= 0 && !node_to_joint.contains(static_cast<size_t>(parent)))
 		{
 			intermediary_nodes.push_back(parent);
 			parent = parents.at(parent);
@@ -378,37 +459,36 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 {
 	try
 	{
-	if (!document.model)
+	if (!document.gltf)
 		throw ResourceLoadError("ResourceLoader: document has no decoded model");
-	const auto& model = *document.model;
+	const auto& gltf = *document.gltf;
+	const auto& model = gltf.asset;
 	if (model.scenes.empty())
 		throw ResourceLoadError("ResourceLoader::load_model: model contains no scenes");
 
-	const int scene_index = options.scene_index.value_or(model.defaultScene >= 0 ? model.defaultScene : 0);
+	const int scene_index = options.scene_index.value_or(static_cast<int>(model.defaultScene.value_or(0)));
 	if (scene_index < 0 || scene_index >= static_cast<int>(model.scenes.size()))
 		throw ResourceLoadError("ResourceLoader::load_model: requested scene is out of range");
 
 	DecodedModel decoded;
 	LoadedModel& result = decoded.model;
-	if (!document.warning.empty())
-		result.warnings.push_back({ document.warning });
 	const auto node_instances = collect_mesh_nodes(model, model.scenes[scene_index]);
-	std::unordered_set<int> used_materials;
+	std::unordered_set<size_t> used_materials;
 	for (const auto& instance : node_instances)
 	{
 		const auto& node = model.nodes.at(instance.node_index);
-		if (node.mesh < 0 || node.mesh >= static_cast<int>(model.meshes.size()))
+		if (*node.meshIndex >= model.meshes.size())
 			throw ResourceLoadError("ResourceLoader::load_model: node references an invalid mesh");
-		for (const auto& primitive : model.meshes[node.mesh].primitives)
-			if (primitive.material >= 0)
+		for (const auto& primitive : model.meshes[*node.meshIndex].primitives)
+			if (primitive.materialIndex)
 			{
-				if (primitive.material >= static_cast<int>(model.materials.size()))
+				if (*primitive.materialIndex >= model.materials.size())
 					throw ResourceLoadError(fmt::format(
-						"ResourceLoader: primitive references invalid material {}", primitive.material));
-				used_materials.insert(primitive.material);
+						"ResourceLoader: primitive references invalid material {}", *primitive.materialIndex));
+				used_materials.insert(*primitive.materialIndex);
 			}
 	}
-	validate_gltf_materials(model, used_materials, result.warnings, options.strict);
+	validate_gltf_materials(gltf, used_materials, result.warnings, options.strict);
 	if (!model.animations.empty())
 		add_warning(result, options,
 			"ResourceLoader::load_model: animations were ignored; bind a registered animation asset to load them explicitly");
@@ -432,55 +512,52 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 	for (const NodeInstance& instance : node_instances)
 	{
 		const auto& node = model.nodes.at(instance.node_index);
-		if (node.mesh < 0 || node.mesh >= static_cast<int>(model.meshes.size()))
-			throw ResourceLoadError("ResourceLoader::load_model: node references an invalid mesh");
+		const auto& gltf_mesh = model.meshes.at(*node.meshIndex);
+		const int skin_index = GltfImport::index_or_none(node.skinIndex);
 
 		LoadedMesh loaded_mesh;
-		loaded_mesh.name = node.name.empty() ? model.meshes[node.mesh].name : node.name;
-		loaded_mesh.source_node = instance.node_index;
-		loaded_mesh.source_skin = node.skin;
+		loaded_mesh.name = node.name.empty() ? gltf_mesh.name : node.name;
+		loaded_mesh.source_node = static_cast<int>(instance.node_index);
+		loaded_mesh.source_skin = skin_index;
 
 		std::optional<SkeletonID> skeleton;
-		if (node.skin >= 0)
+		if (node.skinIndex)
 		{
-			if (node.skin >= static_cast<int>(model.skins.size()))
+			if (*node.skinIndex >= model.skins.size())
 				throw ResourceLoadError("ResourceLoader::load_model: node references an invalid skin");
-			auto it = skins.find(node.skin);
+			auto it = skins.find(skin_index);
 			if (it == skins.end())
-				it = skins.emplace(node.skin, load_bones(model, node.skin)).first;
+				it = skins.emplace(skin_index, load_bones(gltf, *node.skinIndex)).first;
 			if (options.target_skeleton)
 			{
-				auto mapping = target_mappings.find(node.skin);
+				auto mapping = target_mappings.find(skin_index);
 				if (mapping == target_mappings.end())
 				{
 					auto compatible = exact_joint_mapping(
-						model, model.skins[node.skin], *target_bones, target_by_name, node_parents);
+						model, model.skins[*node.skinIndex], *target_bones, target_by_name, node_parents);
 					if (!compatible)
 						throw ResourceLoadError(
 							"ResourceLoader: model skin is incompatible with the target skeleton");
 					validate_inverse_bind_poses(it->second, *target_bones, *compatible);
-					mapping = target_mappings.emplace(node.skin, std::move(*compatible)).first;
+					mapping = target_mappings.emplace(skin_index, std::move(*compatible)).first;
 				}
 				skeleton = *options.target_skeleton;
 			}
 			else
 			{
-				skins.emplace(node.skin, it->second);
+				skins.emplace(skin_index, it->second);
 			}
 			loaded_mesh.skeleton_id = skeleton;
 		}
 
-		for (size_t primitive_index = 0; primitive_index < model.meshes[node.mesh].primitives.size(); ++primitive_index)
+		for (size_t primitive_index = 0; primitive_index < gltf_mesh.primitives.size(); ++primitive_index)
 		{
-			const auto& primitive = model.meshes[node.mesh].primitives[primitive_index];
-			const auto position_it = primitive.attributes.find("POSITION");
-			if (position_it == primitive.attributes.end())
-				throw ResourceLoadError("ResourceLoader: primitive is missing POSITION");
-			auto positions = GltfImport::read_vec3(model, position_it->second);
+			const auto& primitive = gltf_mesh.primitives[primitive_index];
+			auto positions = GltfImport::read_vec3(gltf, GltfImport::attribute_accessor(primitive, "POSITION"));
 			for (auto& position : positions)
 				position = GltfImport::to_krisp_basis(position);
-			auto indices = GltfImport::read_indices(model, primitive, positions.size());
-			if (primitive.mode != TINYGLTF_MODE_TRIANGLES)
+			auto indices = GltfImport::read_indices(gltf, primitive, positions.size());
+			if (primitive.type != fastgltf::PrimitiveType::Triangles)
 				add_warning(result, options, "ResourceLoader: converted a non-triangle primitive to triangles");
 			indices = GltfImport::triangles_from(primitive, std::move(indices), options.allow_non_triangle_primitives);
 			GltfImport::reverse_triangle_winding(indices);
@@ -488,7 +565,7 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 			std::vector<glm::vec3> normals;
 			if (GltfImport::has_attribute(primitive, "NORMAL"))
 			{
-				normals = GltfImport::read_vec3(model, primitive.attributes.at("NORMAL"));
+				normals = GltfImport::read_vec3(gltf, GltfImport::attribute_accessor(primitive, "NORMAL"));
 				for (auto& normal : normals)
 					normal = glm::normalize(GltfImport::to_krisp_basis(normal));
 			}
@@ -504,7 +581,7 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 
 			std::vector<MaterialHandle> material_owners;
 			const auto loaded_material = scratch.load_material(
-				materials, primitive, model, material_owners);
+				materials, primitive.materialIndex, gltf, material_owners);
 			const auto* pbr_material = dynamic_cast<const PbrMaterial*>(
 				&material_owners.front()->get());
 			if (!pbr_material)
@@ -519,17 +596,16 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 				if (!GltfImport::has_attribute(primitive, "TEXCOORD_0"))
 					throw ResourceLoadError(
 						"ResourceLoader: textured primitive is missing TEXCOORD_0");
-				texcoords = GltfImport::read_vec2(model, primitive.attributes.at("TEXCOORD_0"));
+				texcoords = GltfImport::read_vec2(gltf, GltfImport::attribute_accessor(primitive, "TEXCOORD_0"));
 				if (texcoords.size() != positions.size())
 					throw ResourceLoadError(
 						"ResourceLoader: POSITION and TEXCOORD_0 counts differ");
 				if (GltfImport::has_attribute(primitive, "TANGENT"))
 				{
-					GltfImport::AccessorReader tangent_reader(
-						model, primitive.attributes.at("TANGENT"));
-					if (tangent_reader.accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT)
+					const size_t tangent_accessor = GltfImport::attribute_accessor(primitive, "TANGENT");
+					if (model.accessors.at(tangent_accessor).componentType != fastgltf::ComponentType::Float)
 						throw ResourceLoadError("ResourceLoader: TANGENT must use float components");
-					tangents = GltfImport::read_vec4(model, primitive.attributes.at("TANGENT"));
+					tangents = GltfImport::read_vec4(gltf, tangent_accessor);
 					if (tangents.size() != positions.size())
 						throw ResourceLoadError("ResourceLoader: POSITION and TANGENT counts differ");
 					for (size_t tangent_index = 0; tangent_index < tangents.size(); ++tangent_index)
@@ -563,12 +639,12 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 			Renderable renderable;
 			renderable.name = loaded_mesh.name;
 			MeshPtr mesh;
-			if (node.skin >= 0)
+			if (node.skinIndex)
 			{
 				const bool has_additional_joint_set = std::any_of(
 					primitive.attributes.begin(), primitive.attributes.end(), [](const auto& attribute)
 				{
-					const auto& semantic = attribute.first;
+					const std::string_view semantic = attribute.name;
 					return (semantic.starts_with("JOINTS_") && semantic != "JOINTS_0")
 						|| (semantic.starts_with("WEIGHTS_") && semantic != "WEIGHTS_0");
 				});
@@ -577,12 +653,12 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 						"ResourceLoader: skinned primitive exceeds the maximum of 4 bone influences per vertex");
 				if (!GltfImport::has_attribute(primitive, "JOINTS_0") || !GltfImport::has_attribute(primitive, "WEIGHTS_0"))
 					throw ResourceLoadError("ResourceLoader: skinned primitive is missing JOINTS_0 or WEIGHTS_0");
-				auto joints = GltfImport::read_vec4(model, primitive.attributes.at("JOINTS_0"), false);
-				auto weights = GltfImport::read_vec4(model, primitive.attributes.at("WEIGHTS_0"));
+				auto joints = GltfImport::read_joints(gltf, GltfImport::attribute_accessor(primitive, "JOINTS_0"));
+				auto weights = GltfImport::read_vec4(gltf, GltfImport::attribute_accessor(primitive, "WEIGHTS_0"));
 				if (joints.size() != positions.size() || weights.size() != positions.size())
 					throw ResourceLoadError("ResourceLoader: skinned vertex attribute counts differ");
 				if (options.target_skeleton)
-					remap_joint_indices(joints, target_mappings.at(node.skin));
+					remap_joint_indices(joints, target_mappings.at(skin_index));
 				if (textured)
 				{
 					if (generated_tangents)
@@ -631,11 +707,13 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 			const auto mesh_id = renderable.mesh_owner->get_id();
 			decoded.mesh_provenance.emplace(mesh_id, ImportedResourceProvenance{
 				.kind = EExternalResourceKind::Model,
-				.source = std::string(provenance_source), .scene = scene_index, .node = instance.node_index,
-				.primitive = static_cast<int>(primitive_index), .material = primitive.material, .skin = node.skin });
+				.source = std::string(provenance_source), .scene = scene_index, .node = loaded_mesh.source_node,
+				.primitive = static_cast<int>(primitive_index),
+				.material = GltfImport::index_or_none(primitive.materialIndex), .skin = skin_index });
 			decoded.material_provenance.emplace(loaded_material.ids.front(), ImportedResourceProvenance{
 				.kind = EExternalResourceKind::Model,
-				.source = std::string(provenance_source), .scene = scene_index, .material = primitive.material });
+				.source = std::string(provenance_source), .scene = scene_index,
+				.material = GltfImport::index_or_none(primitive.materialIndex) });
 			for (const auto& [material_id, image_index] : loaded_material.image_sources)
 			{
 				const auto* texture = dynamic_cast<const TextureMaterial*>(
@@ -677,8 +755,8 @@ ResourceLoader::LoadedModel ResourceLoader::load_model_document(
 	auto decoded = decode_model(
 		document, provenance_source, options,
 		ecs.get_mesh_system(), ecs.get_material_system(), target_bones);
-	const int scene_index = options.scene_index.value_or(
-		document.model && document.model->defaultScene >= 0 ? document.model->defaultScene : 0);
+	const int scene_index = options.scene_index.value_or(static_cast<int>(
+		document.gltf ? document.gltf->asset.defaultScene.value_or(0) : 0));
 	for (auto& mesh : decoded.model.meshes)
 	{
 		if (mesh.source_skin < 0)
@@ -709,9 +787,9 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 {
 	try
 	{
-		if (!document.model)
+		if (!document.gltf)
 			throw ResourceLoadError("ResourceLoader: document has no decoded model");
-		const auto& model = *document.model;
+		const auto& model = document.gltf->asset;
 		if (model.animations.empty())
 			throw ResourceLoadError("ResourceLoader: animation file contains no animations");
 		if (model.skins.empty())
@@ -722,12 +800,12 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 		const auto node_parents = get_parent_nodes(model);
 
 		std::vector<std::pair<int, std::vector<size_t>>> compatible_skins;
-		for (int skin_index = 0; skin_index < static_cast<int>(model.skins.size()); ++skin_index)
+		for (size_t skin_index = 0; skin_index < model.skins.size(); ++skin_index)
 		{
 			if (auto mapping = exact_joint_mapping(
 				model, model.skins[skin_index], target_bones, target_by_name, node_parents))
 			{
-				compatible_skins.emplace_back(skin_index, std::move(*mapping));
+				compatible_skins.emplace_back(static_cast<int>(skin_index), std::move(*mapping));
 			}
 		}
 		if (compatible_skins.empty())
@@ -736,12 +814,10 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 			throw ResourceLoadError("ResourceLoader: animation file has multiple skins compatible with the target skeleton");
 
 		auto imported = import_animations(
-			model, target_bones, compatible_skins.front().first, compatible_skins.front().second);
+			*document.gltf, target_bones, compatible_skins.front().first, compatible_skins.front().second);
 		if (imported.empty())
 			throw ResourceLoadError("ResourceLoader: animation file contains no clips for the compatible skin");
 		LoadedAnimations result;
-		if (!document.warning.empty())
-			result.warnings.push_back({ document.warning });
 		result.animations.reserve(imported.size());
 		const auto signature = make_skeletal_rig_signature(target_bones);
 		for (auto& animation : imported)
@@ -767,11 +843,11 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 
 std::vector<Bone> ResourceLoader::decode_skeleton(const ResourceDocument& document, const int skin_index)
 {
-	if (!document.model)
+	if (!document.gltf)
 		throw ResourceLoadError("ResourceLoader: document has no decoded model");
 	try
 	{
-		return load_bones(*document.model, skin_index);
+		return load_bones(*document.gltf, static_cast<size_t>(skin_index));
 	}
 	catch (const std::out_of_range& error)
 	{
@@ -784,9 +860,9 @@ SkeletalAnimation ResourceLoader::decode_animation(
 	const int animation_index,
 	const int skin_index)
 {
-	if (!document.model)
+	if (!document.gltf)
 		throw ResourceLoadError("ResourceLoader: document has no decoded model");
-	const auto& model = *document.model;
+	const auto& model = document.gltf->asset;
 	if (animation_index < 0 || animation_index >= static_cast<int>(model.animations.size()))
 		throw ResourceLoadError("ResourceLoader: animation index is out of range");
 	auto bones = decode_skeleton(document, skin_index);
@@ -794,7 +870,7 @@ SkeletalAnimation ResourceLoader::decode_animation(
 		throw ResourceLoadError("ResourceLoader: skin index is out of range");
 	std::vector<size_t> identity(model.skins[skin_index].joints.size());
 	std::iota(identity.begin(), identity.end(), 0);
-	auto imported = import_animations(model, bones, skin_index, identity, animation_index);
+	auto imported = import_animations(*document.gltf, bones, skin_index, identity, animation_index);
 	const auto animation = std::find_if(imported.begin(), imported.end(), [animation_index](const auto& candidate)
 		{ return candidate.source_index == animation_index; });
 	if (animation == imported.end())
@@ -812,16 +888,14 @@ std::vector<MaterialHandle> ResourceLoader::decode_material(
 	MaterialSystem& materials,
 	ResourceLoader* material_cache)
 {
-	if (!document.model)
+	if (!document.gltf)
 		throw ResourceLoadError("ResourceLoader: document has no decoded model");
-	if (material_index < 0 || material_index >= static_cast<int>(document.model->materials.size()))
+	if (material_index < 0 || material_index >= static_cast<int>(document.gltf->asset.materials.size()))
 		throw ResourceLoadError("ResourceLoader: material index is out of range");
 	ResourceLoader local_cache;
 	auto& scratch = material_cache ? *material_cache : local_cache;
-	tinygltf::Primitive primitive;
-	primitive.material = material_index;
 	std::vector<MaterialHandle> owners;
-	(void)scratch.load_material(materials, primitive, *document.model, owners);
+	(void)scratch.load_material(materials, static_cast<size_t>(material_index), *document.gltf, owners);
 	return owners;
 }
 
@@ -833,18 +907,17 @@ MaterialHandle ResourceLoader::decode_image(
 	const std::string_view source,
 	ResourceLoader* material_cache)
 {
-	if (!document.model)
+	if (!document.gltf)
 		throw ResourceLoadError("ResourceLoader: document has no decoded model");
-	if (image_index < 0 || image_index >= static_cast<int>(document.model->images.size()))
+	if (image_index < 0 || image_index >= static_cast<int>(document.gltf->asset.images.size()))
 		throw ResourceLoadError("ResourceLoader: image index is out of range");
 	if (semantic == ETextureSemantic::COUNT)
 		throw ResourceLoadError("ResourceLoader: invalid texture semantic");
-	const auto& image = document.model->images[image_index];
 	const uint64_t key = static_cast<uint64_t>(image_index) * static_cast<uint64_t>(ETextureSemantic::COUNT)
 		+ static_cast<uint64_t>(semantic);
 	if (material_cache && material_cache->gltf_image_to_material.contains(key))
 		return materials.acquire(material_cache->gltf_image_to_material.at(key));
-	auto texture = make_gltf_image_texture(image, semantic, source);
+	auto texture = make_gltf_image_texture(*document.gltf, static_cast<size_t>(image_index), semantic, source);
 	auto owner = materials.add(std::make_unique<TextureMaterial>(std::move(texture)));
 	if (material_cache)
 	{

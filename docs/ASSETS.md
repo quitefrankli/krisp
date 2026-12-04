@@ -58,9 +58,12 @@ auto model = engine.assets().instantiate_model(ecs, assembly);
   not, so instantiate again after a reset. `unload_asset(source)` drops names
   and cache ownership; acquired handles keep shared payloads alive.
 
-Decoding a document caches the whole TinyGLTF model, including buffers and
-decoded images, so selecting one primitive retains the full document's CPU
-data. Decoded meshes and materials are immutable and adopted by shared
+Decoding a document (fastgltf) caches the parsed asset with every buffer and
+encoded image resident, plus meshopt-decoded copies of compressed buffer views
+(`EXT_meshopt_compression`, `KHR_meshopt_compression`); quantized attributes
+(`KHR_mesh_quantization`) are dequantized when read. Selecting one primitive
+therefore retains the full document's CPU data. Images are decoded into pixels
+only when a texture is first built from them. Decoded meshes and materials are immutable and adopted by shared
 ownership without copying. Texture handles are per source image *and* semantic
 (sRGB vs linear) while sharing the decoded source.
 

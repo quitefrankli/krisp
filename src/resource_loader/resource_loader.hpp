@@ -27,18 +27,13 @@ class ECS;
 struct SkeletalComponent;
 struct TextureData;
 
-namespace tinygltf
-{
-	class Model;
-	class Primitive;
-}
+struct GltfDocument;
 
 // Internal decoded glTF document shared by resource import paths. Decoding is
 // independent from ECS mutation so callers can retain and reuse CPU data.
 struct ResourceDocument
 {
-	std::shared_ptr<tinygltf::Model> model;
-	std::string warning;
+	std::shared_ptr<const GltfDocument> gltf;
 };
 
 class ResourceLoadError : public std::runtime_error
@@ -113,6 +108,7 @@ public:
 	};
 
 	using DependencyReader = std::function<std::vector<unsigned char>(std::string_view)>;
+	static std::vector<unsigned char> read_file(const std::filesystem::path& path);
 	static ResourceDocument read_document(const std::filesystem::path& file_path);
 	static ResourceDocument read_document(
 		std::span<const unsigned char> bytes,
@@ -172,12 +168,12 @@ private:
 
 	LoadedMaterial load_material(
 		MaterialSystem& materials,
-		const tinygltf::Primitive& primitive,
-		const tinygltf::Model& model,
+		std::optional<size_t> material_index,
+		const GltfDocument& document,
 		std::vector<MaterialHandle>& owners);
 
 private:
-	std::unordered_map<int, LoadedMaterial> gltf_material_to_material;
+	std::unordered_map<size_t, LoadedMaterial> gltf_material_to_material;
 	std::unordered_map<uint64_t, MaterialID> gltf_image_to_material;
 	std::vector<MaterialHandle> cached_material_owners;
 

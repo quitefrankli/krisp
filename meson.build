@@ -35,7 +35,10 @@ configure_file(output: 'krisp_engine_paths.hpp', configuration: engine_path_conf
 conan_dependencies = [
     dependency('glm', required: true),
     dependency('glfw3', required: true), # from glfw
-    dependency('tinygltf', required: true),
+    dependency('fastgltf', required: true),
+    dependency('meshoptimizer', required: true),
+    dependency('nlohmann_json', required: true),
+    dependency('stb', required: true),
 	dependency('vulkan', required: true),
 	dependency('vulkan-memory-allocator', required: true),
     dependency('quill', required: true),

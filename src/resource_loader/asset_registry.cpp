@@ -4,7 +4,7 @@
 #include "utility.hpp"
 #include "resource_paths.hpp"
 
-#include <tiny_gltf.h>
+#include <nlohmann/json.hpp>
 #include <fstream>
 #include <mutex>
 #include <set>
@@ -39,21 +39,6 @@ AssetSelector parse_selector(const Json &j)
 	        j.value("image", -1), j.value("skin", -1), j.value("animation", -1)};
 }
 
-std::vector<unsigned char> read_bytes(const std::filesystem::path &path)
-{
-	std::ifstream file(path, std::ios::binary | std::ios::ate);
-	if (!file || file.tellg() < 0)
-		throw ResourceLoadError("Cannot open asset: " + path.string());
-	const auto size = static_cast<uint64_t>(file.tellg());
-	if (size > std::numeric_limits<size_t>::max() || size > std::numeric_limits<std::streamsize>::max())
-		throw ResourceLoadError("Asset exceeds addressable input size");
-	std::vector<unsigned char> bytes(static_cast<size_t>(size));
-	file.seekg(0);
-	if (!file.read(reinterpret_cast<char *>(bytes.data()), bytes.size()))
-		throw ResourceLoadError("Cannot read asset: " + path.string());
-	return bytes;
-}
-
 uint32_t read_u32(const unsigned char *p)
 {
 	return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
@@ -81,7 +66,7 @@ Json read_metadata(const std::filesystem::path &path)
 	ResourceLoadObservation::Stage stage(ResourceLoadStage::Document);
 	// Read only the GLB JSON chunk; registration does not read its geometry blob.
 	if (path.extension() != ".glb")
-		return metadata_from_bytes(read_bytes(path), path.string());
+		return metadata_from_bytes(ResourceLoader::read_file(path), path.string());
 	std::ifstream file(path, std::ios::binary);
 	std::array<unsigned char, 20> header{};
 	if (!file.read(reinterpret_cast<char *>(header.data()), header.size()))
@@ -175,7 +160,7 @@ struct AssetSource
 	{
 		try
 		{
-			return package ? package->read(member) : read_bytes(resolved);
+			return package ? package->read(member) : ResourceLoader::read_file(resolved);
 		} catch (const std::runtime_error &error)
 		{
 			throw ResourceLoadError(error.what());

@@ -163,8 +163,14 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 
 - Startup budgets bound the work between checkpoints (8 renderables / 4 ms per
   graphics iteration, 10 ms event polling), not total startup time.
-- Decoding a document retains the whole TinyGLTF model, including unused images.
-  Eager registration moves decode earlier but retains the same data.
+- Decoding a document retains the parsed fastgltf asset with all buffers and
+  encoded images resident; meshopt-compressed views are decompressed once at
+  decode and kept alongside, so compressed assets hold both copies. Images are
+  decoded to pixels only for textures that are built. Eager registration moves
+  decode earlier but retains the same data.
+- In large textured scenes, reading dependency files (first touch of the
+  retained file buffers) and image decode dominate instantiation; mesh
+  conversion is next. Material construction itself is negligible.
 - Resource-loading translation units always compile at `-O3`, including Debug.
 
 ### Observation
