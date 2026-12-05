@@ -52,12 +52,6 @@ bool Config::enable_logging()
 	return config_node["enable_logging"].as<bool>(false);
 }
 
-std::pair<int, int> Config::get_window_pos()
-{
-	assert(!config_node.IsNull());
-	return std::make_pair(config_node["window_pos"]["x"].as<int>(10), config_node["window_pos"]["y"].as<int>(-1));
-}
-
 bool Config::is_raytracing_enabled()
 {
 	assert(!config_node.IsNull());

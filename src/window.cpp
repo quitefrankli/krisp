@@ -13,6 +13,8 @@
 #include <quill/LogMacros.h>
 
 #include <cassert>
+#include <utility>
+#include <vector>
 
 
 const EKeyModifier get_key_modifier(int mode)
@@ -129,19 +131,23 @@ App::Window::Window() :
 {
 }
 
-App::Window::Window(bool create_window) : Window(create_window, INITIAL_WINDOW_WIDTH, INITIAL_WINDOW_HEIGHT) {}
+App::Window::Window(bool create_window) :
+	Window(create_window, INITIAL_WINDOW_WIDTH, INITIAL_WINDOW_HEIGHT, std::nullopt)
+{
+}
 
-App::Window::Window(int width, int height) : Window(true, width, height) {}
+App::Window::Window(int width, int height, std::optional<std::filesystem::path> geometry_file) :
+	Window(true, width, height, std::move(geometry_file))
+{
+}
 
-App::Window::Window(bool create_window, int width, int height)
+App::Window::Window(bool create_window, int width, int height, std::optional<std::filesystem::path> geometry_file) :
+	geometry_file(std::move(geometry_file))
 {
 	if (!create_window)
 	{
 		return;
 	}
-
-	const int x0 = Config::get_window_pos().first;
-	const int y0 = Config::get_window_pos().second;
 
     // Register error callback first
     glfwSetErrorCallback([](int err_no, const char* err_str)
@@ -163,11 +169,24 @@ App::Window::Window(bool create_window, int width, int height)
 	if (!glfwInit())
 		throw std::runtime_error("Failed to initialise the window system");
 
+	std::vector<WorkArea> work_areas;
+	int monitor_count = 0;
+	GLFWmonitor** monitors = glfwGetMonitors(&monitor_count); // primary first
+	for (int i = 0; i < monitor_count; ++i)
+	{
+		WorkArea area;
+		glfwGetMonitorWorkarea(monitors[i], &area.x, &area.y, &area.width, &area.height);
+		if (area.width > 0 && area.height > 0)
+			work_areas.push_back(area);
+	}
+	const auto saved = this->geometry_file ? load_window_geometry(*this->geometry_file) : std::nullopt;
+	const WindowGeometry target = resolve_window_geometry(saved, width, height, work_areas);
+
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 	window = glfwCreateWindow(
-		width,
-		height,
+		target.width,
+		target.height,
 		Config::get_project_name().data(), 
 		nullptr, 
 		nullptr);
@@ -176,8 +195,18 @@ App::Window::Window(bool create_window, int width, int height)
 	glfwSetWindowUserPointer(window, this);
 	publish_presentation_state();
 
-	const auto* monitor = glfwGetVideoMode(glfwGetPrimaryMonitor());
-	glfwSetWindowPos(window, x0 == -1 && monitor ? (monitor->width - width)/2 : x0, y0 == -1 ? 50 : y0);
+	// Set the restored position before the window is first shown, so it doesn't visibly jump.
+	glfwSetWindowPos(window, target.x, target.y);
+	restored_geometry = target;
+	restored_geometry.maximized = false;
+	// Maximise only after the first show: a window mapped maximised gives the window manager
+	// no restored position to return to when it is un-maximised.
+	maximize_on_show = target.maximized;
+	if (this->geometry_file)
+	{
+		glfwSetWindowPosCallback(window, window_pos_callback);
+		glfwSetWindowSizeCallback(window, window_size_callback);
+	}
 	// glfwSetFramebufferSizeCallback(window, GameEngine::handle_window_resize_callback);
 	// glfwCreateWindow(WIDTH, HEIGHT, "GUI", nullptr, nullptr); // it's possible to have multiple windows
 }
@@ -189,6 +218,12 @@ App::Window::~Window()
 		return;
 	}
 
+	if (geometry_file)
+	{
+		WindowGeometry geometry = restored_geometry;
+		geometry.maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+		save_window_geometry(*geometry_file, geometry);
+	}
 	glfwDestroyWindow(window);
 	glfwTerminate();
 }
@@ -205,6 +240,30 @@ void App::Window::setup_callbacks(IWindowCallbacks& callbacks)
 	glfwSetScrollCallback(window, scroll_callback);
 	glfwSetKeyCallback(window, key_callback);
 	glfwSetMouseButtonCallback(window, mouse_button_callback);
+}
+
+bool App::Window::is_restored() const
+{
+	return glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_FALSE
+		&& glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE;
+}
+
+void App::Window::window_pos_callback(GLFWwindow* window, int x, int y)
+{
+	auto* app_window = static_cast<App::Window*>(glfwGetWindowUserPointer(window));
+	if (!app_window->is_restored())
+		return;
+	app_window->restored_geometry.x = x;
+	app_window->restored_geometry.y = y;
+}
+
+void App::Window::window_size_callback(GLFWwindow* window, int width, int height)
+{
+	auto* app_window = static_cast<App::Window*>(glfwGetWindowUserPointer(window));
+	if (!app_window->is_restored() || width <= 0 || height <= 0)
+		return;
+	app_window->restored_geometry.width = width;
+	app_window->restored_geometry.height = height;
 }
 
 void App::Window::framebuffer_size_callback(GLFWwindow* window, int width, int height)
@@ -305,7 +364,14 @@ void App::Window::set_cursor_captured(const bool captured)
 
 void App::Window::show()
 {
-	if (window) glfwShowWindow(window);
+	if (!window)
+		return;
+	glfwShowWindow(window);
+	if (maximize_on_show)
+	{
+		glfwMaximizeWindow(window);
+		maximize_on_show = false;
+	}
 }
 
 void App::Window::poll_events()

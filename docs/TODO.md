@@ -115,3 +115,11 @@ Measurements are in [PERFORMANCE.md](PERFORMANCE.md#measured-hotspots).
   `VUID-VkInstanceCreateInfo-pNext-04926`: the debug-messenger structure is
   chained without `VK_EXT_debug_utils`, which is only requested when the engine
   itself enables validation.
+
+## Window position on native Wayland
+
+GLFW is built X11-only, so Linux windows run under XWayland and saved window
+positions can be restored. Native Wayland clients cannot read or set their
+position. If the engine moves to a Wayland-capable GLFW (3.4+), skip position
+restore when `glfwGetPlatform() == GLFW_PLATFORM_WAYLAND` and keep restoring
+size and maximised state; `window.yaml` needs no format change.

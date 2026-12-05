@@ -20,7 +20,11 @@ creating the engine for default paths, or pass custom `RuntimePaths`.
 - **Writable data** (saves, logs, recordings, screenshots) lives under
   `$XDG_DATA_HOME/krisp/<app_name>/`; configuration under
   `$XDG_CONFIG_HOME/<app_name>/`. `ResourcePaths::paths_for_executable`
-  computes these independently of the working directory.
+  computes these independently of the working directory. The configuration
+  directory also holds per-user workspace state: `imgui.ini` (dock layout and
+  panel visibility) and `window.yaml` (restored window position, size and
+  maximised state). Runs that set an explicit window width or height neither
+  read nor write `window.yaml`; deleting either file restores the defaults.
 
 Resource names are resource-relative and must not contain `..`. A bare filename
 uses the split layout: models under `meshes/`, images under `textures/`,

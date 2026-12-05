@@ -42,9 +42,21 @@
 #include <chrono>
 #include <future>
 
+namespace
+{
+// Explicitly sized runs (benchmarks, captures) must not depend on or change per-user saved geometry.
+std::optional<std::filesystem::path> window_geometry_file(const RuntimeOptions& options)
+{
+	if (options.width || options.height)
+		return std::nullopt;
+	return ResourcePaths::get_user_config_path("window.yaml");
+}
+}
+
 GameEngine::GameEngine(std::unique_ptr<IApplication> app, RuntimeOptions options) :
 	runtime_options([&] { validate_runtime_options(options); return std::move(options); }()),
-	window(std::make_unique<App::Window>(runtime_options.width.value_or(1400), runtime_options.height.value_or(800))),
+	window(std::make_unique<App::Window>(runtime_options.width.value_or(1400), runtime_options.height.value_or(800),
+		window_geometry_file(runtime_options))),
 	mouse(std::make_unique<Mouse>(*window)),
 	graphics_engine(std::make_unique<GraphicsEngine>(*window, runtime_options)),
 	application(std::move(app))

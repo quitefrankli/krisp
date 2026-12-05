@@ -2,10 +2,13 @@
 
 #include "iwindow_callbacks.hpp"
 #include "window_presentation_state.hpp"
+#include "window_geometry.hpp"
 
 #include <glm/vec2.hpp>
 
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <functional>
 #include <atomic>
 #include <cstdint>
@@ -18,7 +21,9 @@ namespace App {
 	{
 	public:
 		Window();
-		Window(int width, int height);
+		// With a geometry file, restores the saved geometry (falling back to width x height
+		// centred on the primary monitor) and saves the restored geometry on destruction.
+		Window(int width, int height, std::optional<std::filesystem::path> geometry_file = std::nullopt);
 		virtual ~Window();
 
 		virtual void setup_callbacks(IWindowCallbacks& callbacks);
@@ -49,15 +54,22 @@ namespace App {
 		static void scroll_callback(GLFWwindow* window, double xoffset, double yoffset);
 		static void key_callback(GLFWwindow* window, int key, int scan_code, int action, int mode);
 		static void mouse_button_callback(GLFWwindow* window, int button, int action, int mode);
+		static void window_pos_callback(GLFWwindow* window, int x, int y);
+		static void window_size_callback(GLFWwindow* window, int width, int height);
+		bool is_restored() const;
 		void publish_presentation_state();
 		void publish_presentation_state(int framebuffer_width, int framebuffer_height, bool iconified);
 
-		Window(bool create_window, int width, int height);
+		Window(bool create_window, int width, int height, std::optional<std::filesystem::path> geometry_file);
 		static constexpr int INITIAL_WINDOW_WIDTH = 1400;
 		static constexpr int INITIAL_WINDOW_HEIGHT = 800;
 		GLFWwindow* window = nullptr;
 		bool cursor_captured = false;
 		IWindowCallbacks* callbacks = nullptr;
 		WindowPresentationState presentation_state;
+		std::optional<std::filesystem::path> geometry_file;
+		// Last position and size while neither maximised nor minimised.
+		WindowGeometry restored_geometry;
+		bool maximize_on_show = false;
 	};
 }

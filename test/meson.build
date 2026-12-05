@@ -1,6 +1,7 @@
 sources = [
 	'swapchain_selection_tests.cpp',
 	'window_presentation_state_tests.cpp',
+	'window_geometry_tests.cpp',
 	'frame_capture_tests.cpp',
 	'runtime_performance_tests.cpp',
 	'test_main.cpp',
