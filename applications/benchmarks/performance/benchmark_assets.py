@@ -3,40 +3,40 @@
 from __future__ import annotations
 
 import argparse
-import copy
 import hashlib
-import io
 import json
 import math
 import os
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import urllib.error
 import urllib.request
 import uuid
 import zipfile
-import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 from urllib.parse import unquote
 
 
-PROFILE = "engine-pbr-opaque-bc3-normal-mips-v1"
-CONVERTER_VERSION = "krisp-benchmark-assets/4"
-PILLOW_VERSION = "11.3.0"
-PILLOW_PIXEL_FORMAT = "DXT5"
+PROFILE = "engine-pbr-opaque-bc3-bc5n-mips-v1"
+CONVERTER_VERSION = "krisp-benchmark-assets/5"
 PREVIOUS_PROFILES = {
 	("engine-pbr-opaque-v1", "krisp-benchmark-assets/2"),
 	("engine-pbr-opaque-bc3-v1", "krisp-benchmark-assets/3"),
+	("engine-pbr-opaque-bc3-normal-mips-v1", "krisp-benchmark-assets/4"),
 }
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 LOCK_PATH = Path(__file__).with_name("assets.lock.json")
 GLTF_SCENE = "NewSponza_Main_glTF_003.gltf"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 DDS_MAGIC = b"DDS "
 DDS_HEADER_SIZE = 128
-DDS_DXT5_FOURCC = b"DXT5"
+DDS_DX10_HEADER_SIZE = DDS_HEADER_SIZE + 20
+DXGI_FORMAT_BC5_UNORM = 83
+OPTIMIZER_REPORT_SCHEMA_VERSION = 1
 _SUPPORTED_GLTF_EXTENSIONS = {"KHR_lights_punctual", "KHR_materials_transmission", "MSFT_texture_dds"}
 _SUPPORTED_REQUIRED_EXTENSIONS = {"KHR_materials_transmission", "MSFT_texture_dds"}
 _MATERIAL_TEXTURE_SLOTS = (
@@ -236,7 +236,6 @@ def _extract_sponza_inputs(archive_path: Path, stage: Path) -> tuple[Path, dict[
 		missing = dependencies - members.keys()
 		if missing:
 			raise AssetPreparationError("Sponza ZIP is missing referenced files: " + ", ".join(sorted(missing)))
-		output_root = stage / "meshes" / "sponza"
 		source_root = stage / "source" / "sponza" / "base"
 		for name in sorted(dependencies):
 			info = members[name]
@@ -245,11 +244,6 @@ def _extract_sponza_inputs(archive_path: Path, stage: Path) -> tuple[Path, dict[
 			source_path = source_root / relative
 			source_path.parent.mkdir(parents=True, exist_ok=True)
 			source_path.write_bytes(data)
-			if name != gltf_member and name != "main_sponza/credits_license.txt":
-				if relative.suffix.lower() != ".png":
-					destination = output_root / relative
-					destination.parent.mkdir(parents=True, exist_ok=True)
-					destination.write_bytes(data)
 		license_path = stage / "source" / "sponza" / "credits_license.txt"
 		license_path.parent.mkdir(parents=True, exist_ok=True)
 		license_path.write_bytes(_read_zip_member(archive, members["main_sponza/credits_license.txt"], 1024 * 1024))
@@ -587,31 +581,14 @@ def _png_size(path: Path) -> tuple[int, int]:
 	return struct.unpack_from(">II", header, 16)
 
 
-def _require_pillow():
-	try:
-		import PIL
-		from PIL import Image
-	except ImportError as exc:
-		raise AssetPreparationError(
-			f"BC3 texture preparation requires Pillow {PILLOW_VERSION}; install it with "
-			f"python3 -m pip install Pillow=={PILLOW_VERSION}"
-		) from exc
-	if PIL.__version__ != PILLOW_VERSION:
-		raise AssetPreparationError(
-			f"BC3 texture preparation requires Pillow {PILLOW_VERSION}, found {PIL.__version__}; "
-			f"install it with python3 -m pip install Pillow=={PILLOW_VERSION}"
-		)
-	return Image
-
-
 def _dds_chain_info(path: Path) -> dict[str, Any]:
 	try:
 		with path.open("rb") as source:
-			header = source.read(DDS_HEADER_SIZE)
+			header = source.read(DDS_DX10_HEADER_SIZE)
 			size = path.stat().st_size
 	except OSError as exc:
 		raise AssetPreparationError(f"cannot read DDS image {path}: {exc}") from exc
-	if len(header) != DDS_HEADER_SIZE or header[:4] != DDS_MAGIC:
+	if len(header) < DDS_HEADER_SIZE or header[:4] != DDS_MAGIC:
 		raise AssetPreparationError(f"invalid DDS header: {path}")
 	if struct.unpack_from("<I", header, 4)[0] != 124:
 		raise AssetPreparationError(f"invalid DDS header size: {path}")
@@ -622,325 +599,105 @@ def _dds_chain_info(path: Path) -> dict[str, Any]:
 	fourcc = header[84:88]
 	if width <= 0 or height <= 0:
 		raise AssetPreparationError(f"invalid DDS dimensions: {path}")
-	if pixel_format_size != 32 or not pixel_flags & 0x4 or fourcc != DDS_DXT5_FOURCC:
-		raise AssetPreparationError(f"DDS texture must use BC3/DXT5: {path}")
+	if pixel_format_size != 32 or not pixel_flags & 0x4:
+		raise AssetPreparationError(f"DDS texture must use a FourCC pixel format: {path}")
+	if fourcc == b"DXT5":
+		texture_format, payload_offset = "BC3", DDS_HEADER_SIZE
+	elif fourcc == b"DX10" and len(header) == DDS_DX10_HEADER_SIZE:
+		dxgi_format, dimension, misc_flags, array_size = struct.unpack_from("<4I", header, DDS_HEADER_SIZE)
+		if (dxgi_format, dimension, misc_flags, array_size) != (DXGI_FORMAT_BC5_UNORM, 3, 0, 1):
+			raise AssetPreparationError(f"DX10 DDS texture must be a single 2D BC5_UNORM image: {path}")
+		texture_format, payload_offset = "BC5", DDS_DX10_HEADER_SIZE
+	else:
+		raise AssetPreparationError(f"DDS texture must use BC3/DXT5 or DX10 BC5_UNORM: {path}")
 	caps, caps2 = struct.unpack_from("<II", header, 108)
 	if caps & ~(0x1000 | 0x8 | 0x400000) or not caps & 0x1000 or caps2 != 0:
 		raise AssetPreparationError(f"DDS texture must be a plain 2D texture: {path}")
 	base_bytes = max(1, (width + 3) // 4) * max(1, (height + 3) // 4) * 16
 	if struct.unpack_from("<I", header, 20)[0] != base_bytes:
-		raise AssetPreparationError(f"DDS linear size does not match its BC3 base level: {path}")
+		raise AssetPreparationError(f"DDS linear size does not match its base level: {path}")
 	maximum_levels = int(math.floor(math.log2(max(width, height)))) + 1
 	if mip_count > maximum_levels or bool(flags & 0x20000) != (mip_count > 1):
 		raise AssetPreparationError(f"DDS mip count or flags are invalid: {path}")
 	if mip_count > 1 and (caps & (0x8 | 0x400000)) != (0x8 | 0x400000):
 		raise AssetPreparationError(f"DDS mipmap caps are invalid: {path}")
-	level_dimensions = []
 	payload_bytes = 0
 	level_width, level_height = width, height
 	for _ in range(mip_count):
-		level_dimensions.append((level_width, level_height))
 		payload_bytes += max(1, (level_width + 3) // 4) * max(1, (level_height + 3) // 4) * 16
 		level_width, level_height = max(1, level_width // 2), max(1, level_height // 2)
-	if size != DDS_HEADER_SIZE + payload_bytes:
+	if size != payload_offset + payload_bytes:
 		raise AssetPreparationError(f"DDS payload size or mip chain is invalid: {path}")
-	return {"width": width, "height": height, "base_level_bytes": base_bytes,
-		"mip_levels": mip_count, "level_dimensions": level_dimensions,
+	return {"format": texture_format, "width": width, "height": height, "mip_levels": mip_count,
+		"complete_mip_levels": maximum_levels, "base_level_bytes": base_bytes,
 		"payload_bytes": payload_bytes, "runtime_file_bytes": size}
 
 
-def _dds_info(path: Path) -> tuple[int, int, int]:
-	info = _dds_chain_info(path)
-	return info["width"], info["height"], info["base_level_bytes"]
-
-
-def _normal_float_components(image):
-	"""Return float RGB normal components and alpha without changing source pixels."""
-	_require_pillow()
-	from PIL import ImageMath
-
-	red, green, blue, alpha = image.split()
-	channels = []
-	for channel in (red, green, blue):
-		channel_float = channel.convert("F")
-		channels.append(ImageMath.lambda_eval(
-			lambda args: args["channel"] / 127.5 - 1.0, channel=channel_float))
-		channel_float.close()
-	return channels, alpha
-
-
-def _normalize_normal_components(red, green, blue):
-	"""Normalize float normal planes, using +Z when averaged vectors cancel."""
-	from PIL import ImageMath
-
-	length_squared = ImageMath.lambda_eval(
-		lambda args: args["red"] ** 2 + args["green"] ** 2 + args["blue"] ** 2,
-		red=red, green=green, blue=blue)
-	length = ImageMath.lambda_eval(lambda args: args["length_squared"] ** 0.5,
-		length_squared=length_squared)
-	safe_length = ImageMath.lambda_eval(lambda args: args["max"](args["length"], 1e-6), length=length)
-	cancelled = ImageMath.lambda_eval(lambda args: args["length_squared"] <= 1e-12,
-		length_squared=length_squared)
-	components = [
-		ImageMath.lambda_eval(lambda args: args["component"] / args["length"],
-			component=component, length=safe_length)
-		for component in (red, green, blue)
-	]
-	active = ImageMath.lambda_eval(lambda args: 1.0 - args["cancelled"], cancelled=cancelled)
-	components = [ImageMath.lambda_eval(
-		lambda args: args["component"] * args["active"], component=component, active=active)
-		for component in components]
-	components[2] = ImageMath.lambda_eval(
-		lambda args: args["component"] + args["cancelled"],
-		component=components[2], cancelled=cancelled)
-	length_squared.close()
-	length.close()
-	safe_length.close()
-	cancelled.close()
-	active.close()
-	return components
-
-
-def _encode_normal_mip(red, green, blue, alpha):
-	"""Round float channels to RGBA8 with the same component mapping as the engine."""
-	Image = _require_pillow()
-	from PIL import ImageMath
-
-	def encode(channel):
-		return ImageMath.lambda_eval(
-			lambda args: args["convert"]((args["channel"] + 1.0) * 127.5 + 0.5, "L"),
-			channel=channel)
-
-	def encode_alpha(channel):
-		return ImageMath.lambda_eval(
-			lambda args: args["convert"](args["channel"] + 0.5, "L"),
-			channel=channel)
-
-	return Image.merge("RGBA", (encode(red), encode(green), encode(blue), encode_alpha(alpha)))
-
-
-def _normal_mip_chain(base):
-	"""Build a full NPOT chain with Pillow BOX filtering and vector normalization."""
-	Image = _require_pillow()
-	levels = [base]
-	source = base
-	while source.size != (1, 1):
-		width, height = source.size
-		destination_size = (max(1, width // 2), max(1, height // 2))
-		components, alpha = _normal_float_components(source)
-		# Pillow's BOX reducer is deterministic but differs from the runtime's exact odd-size area weights.
-		filtered = [component.resize(destination_size, Image.Resampling.BOX) for component in components]
-		filtered_alpha = alpha.convert("F").resize(destination_size, Image.Resampling.BOX)
-		normalized = _normalize_normal_components(*filtered)
-		mip = _encode_normal_mip(*normalized, filtered_alpha)
-		levels.append(mip)
-		for plane in components + filtered + normalized + [alpha, filtered_alpha]:
-			plane.close()
-		source = mip
-	return levels
-
-
-def _convert_png_to_dds(source_path: Path, destination_path: Path, *, normal_map: bool = False) -> tuple[int, int, int]:
-	Image = _require_pillow()
-	try:
-		expected_width, expected_height = _png_size(source_path)
-		with Image.open(source_path) as source_image:
-			if source_image.format != "PNG":
-				raise AssetPreparationError(f"source texture is not PNG: {source_path}")
-			source_image.load()
-			if source_image.size != (expected_width, expected_height):
-				raise AssetPreparationError(f"PNG dimensions disagree with the decoded image: {source_path}")
-			rgba = source_image.convert("RGBA")
-			destination_path.parent.mkdir(parents=True, exist_ok=True)
-			if normal_map:
-				levels = _normal_mip_chain(rgba)
-				encoded = []
-				for level in levels:
-					buffer = io.BytesIO()
-					level.save(buffer, format="DDS", pixel_format=PILLOW_PIXEL_FORMAT)
-					encoded.append(buffer.getvalue())
-					buffer.close()
-				for level in levels[1:]:
-					level.close()
-				payload = b"".join(item[DDS_HEADER_SIZE:] for item in encoded)
-				header = bytearray(encoded[0][:DDS_HEADER_SIZE])
-				if len(encoded) > 1:
-					struct.pack_into("<I", header, 8, struct.unpack_from("<I", header, 8)[0] | 0x20000)
-					struct.pack_into("<I", header, 28, len(encoded))
-					struct.pack_into("<I", header, 108, struct.unpack_from("<I", header, 108)[0] | 0x8 | 0x400000)
-				destination_path.write_bytes(header + payload)
-				rgba.close()
-			else:
-				rgba.save(destination_path, format="DDS", pixel_format=PILLOW_PIXEL_FORMAT)
-				rgba.close()
-		# Pillow 11.3.0 writes a row-size value here despite setting DDSD_LINEARSIZE.
-		# Store the full BC3 base-level payload size required by the DDS header.
-		with destination_path.open("r+b") as destination:
-			header = destination.read(DDS_HEADER_SIZE)
-			height, width = struct.unpack_from("<II", header, 12)
-			base_bytes = max(1, (width + 3) // 4) * max(1, (height + 3) // 4) * 16
-			destination.seek(20)
-			destination.write(struct.pack("<I", base_bytes))
-	except AssetPreparationError:
-		raise
-	except Exception as exc:
-		destination_path.unlink(missing_ok=True)
-		raise AssetPreparationError(f"cannot convert PNG texture {source_path} to BC3/DXT5: {exc}") from exc
-	width, height, base_bytes = _dds_info(destination_path)
-	if (width, height) != (expected_width, expected_height):
-		destination_path.unlink(missing_ok=True)
-		raise AssetPreparationError(f"converted DDS dimensions do not match source PNG: {source_path}")
-	return width, height, base_bytes
-
-
-def _convert_model_images_to_dds(model: dict[str, Any], source_root: Path, output_root: Path) -> None:
-	"""Convert source PNGs, retaining distinct images when one serves different map semantics."""
-	normal_texture_indices = set()
-	non_normal_texture_indices = set()
-	for material in model.get("materials", []):
+def _material_texture_bindings(model: dict[str, Any]) -> list[tuple[int, str, dict[str, Any]]]:
+	bindings = []
+	for material_index, material in enumerate(model.get("materials", [])):
 		for slot, block_name in _MATERIAL_TEXTURE_SLOTS:
 			block = material.get(block_name, {}) if block_name else material
 			info = block.get(slot) if isinstance(block, dict) else None
 			if info is not None:
-				texture_index = info.get("index", -1)
-				if slot == "normalTexture":
-					normal_texture_indices.add(texture_index)
-				else:
-					non_normal_texture_indices.add(texture_index)
-	normal_image_indices = set()
-	textures = model.get("textures", [])
-	images = model.get("images", [])
-	shared_image_indices = {
-		textures[index].get("source", -1) for index in non_normal_texture_indices
-		if 0 <= index < len(textures)
-	}
-	normal_clones_by_source_image = {}
-	for texture_index in sorted(normal_texture_indices):
-		if texture_index < 0 or texture_index >= len(textures):
-			continue
-		texture = textures[texture_index]
-		image_index = texture.get("source", -1)
-		if image_index < 0 or image_index >= len(images):
-			continue
-		if image_index not in shared_image_indices and texture_index not in non_normal_texture_indices:
-			normal_image_indices.add(image_index)
-			continue
-		clone_image_index = normal_clones_by_source_image.get(image_index)
-		if clone_image_index is None:
-			clone_image_index = len(images)
-			images.append(copy.deepcopy(images[image_index]))
-			normal_clones_by_source_image[image_index] = clone_image_index
-		clone_texture = copy.deepcopy(texture)
-		clone_texture["source"] = clone_image_index
-		clone_texture_index = len(textures)
-		textures.append(clone_texture)
-		for material in model.get("materials", []):
-			normal_info = material.get("normalTexture")
-			if normal_info is not None and normal_info.get("index") == texture_index:
-				normal_info["index"] = clone_texture_index
-		normal_image_indices.add(clone_image_index)
-	source_relatives = []
-	for index, image in enumerate(images):
-		uri = image.get("uri")
-		if not isinstance(uri, str) or Path(uri).suffix.lower() != ".png":
-			raise AssetPreparationError(f"benchmark source image {index} must use a PNG file URI")
-		source_relatives.append(_uri_path(uri, "image"))
-	output_relatives = {}
-	reserved_output_paths = set()
-	for index in range(len(images)):
-		if index not in normal_image_indices:
-			relative = source_relatives[index]
-			output_relative = relative.with_suffix(".dds")
-			output_relatives[index] = output_relative
-			reserved_output_paths.add(output_relative)
-	for index in sorted(normal_image_indices):
-		relative = source_relatives[index]
-		base_name = f"{relative.stem}.normal-{index}.dds"
-		output_relative = relative.with_name(base_name)
-		variant = 1
-		while output_relative in reserved_output_paths:
-			output_relative = relative.with_name(f"{relative.stem}.normal-{index}-{variant}.dds")
-			variant += 1
-		output_relatives[index] = output_relative
-		reserved_output_paths.add(output_relative)
-	for index, image in enumerate(model.get("images", [])):
-		relative = source_relatives[index]
-		source_path = source_root / relative
-		output_relative = output_relatives[index]
-		_convert_png_to_dds(source_path, output_root / output_relative, normal_map=index in normal_image_indices)
-		image["uri"] = output_relative.as_posix()
-		image["mimeType"] = "image/vnd-ms.dds"
-	for texture in model.get("textures", []):
-		if "source" not in texture or texture.get("extensions"):
-			raise AssetPreparationError("benchmark source textures must use the standard source field without extensions")
-		image_index = texture.pop("source")
-		texture["extensions"] = {"MSFT_texture_dds": {"source": image_index}}
-	for key in ("extensionsUsed", "extensionsRequired"):
-		values = model.setdefault(key, [])
-		if "MSFT_texture_dds" not in values:
-			values.append("MSFT_texture_dds")
+				bindings.append((material_index, slot, info))
+	return bindings
 
 
-def _add_texture_memory(metadata: dict[str, Any], model: dict[str, Any], model_path: Path) -> None:
-	images: dict[int, dict[str, Any]] = {}
-	for index, image in enumerate(model.get("images", [])):
-		uri = image.get("uri")
-		if not isinstance(uri, str) or Path(uri).suffix.lower() != ".dds":
-			raise AssetPreparationError("runtime benchmark images must use DDS file URIs")
-		path = model_path.parent / _uri_path(uri, "image")
-		info = _dds_chain_info(path)
-		images[index] = {"path": path, **info}
-	used = set()
-	normal_used = set()
-	for material in model.get("materials", []):
-		for slot, block_name in _MATERIAL_TEXTURE_SLOTS:
-			block = material.get(block_name, {}) if block_name else material
-			info = block.get(slot) if isinstance(block, dict) else None
-			if info is not None:
-				image_index = _validate_texture_sampler(model, info, f"texture memory {slot}")
-				used.add(image_index)
-				if slot == "normalTexture":
-					normal_used.add(image_index)
-	texture_records = []
-	decoded_rgba_bytes = 0
-	bc3_base_bytes = 0
-	bc3_runtime_bytes = 0
-	runtime_file_bytes = 0
-	runtime_mip_levels = 1
-	for image_index in sorted(used):
-		image = images[image_index]
-		expected_mips = int(math.floor(math.log2(max(image["width"], image["height"])))) + 1 if image_index in normal_used else 1
-		if image["mip_levels"] != expected_mips:
-			semantic = "normal" if image_index in normal_used else "non-normal"
-			raise AssetPreparationError(f"{semantic} image {image_index} has {image['mip_levels']} DDS mip levels; expected {expected_mips}")
-		bytes_per_image = image["width"] * image["height"] * 4
-		decoded_rgba_bytes += bytes_per_image
-		bc3_base_bytes += image["base_level_bytes"]
-		bc3_runtime_bytes += image["payload_bytes"]
-		runtime_file_bytes += image["runtime_file_bytes"]
-		runtime_mip_levels = max(runtime_mip_levels, image["mip_levels"])
-		texture_records.append({
-			"image_index": image_index,
+def _add_texture_memory(
+	metadata: dict[str, Any],
+	source_model: dict[str, Any],
+	source_gltf: Path,
+	runtime_model: dict[str, Any],
+	runtime_gltf: Path,
+) -> None:
+	"""Check each runtime DDS against its PNG source and slot, then record texture memory."""
+	source_bindings = _material_texture_bindings(source_model)
+	runtime_bindings = _material_texture_bindings(runtime_model)
+	if [binding[:2] for binding in source_bindings] != [binding[:2] for binding in runtime_bindings]:
+		raise AssetPreparationError("runtime material texture bindings differ from the source")
+	requirements: dict[int, tuple[str, tuple[int, int]]] = {}
+	for (material_index, slot, source_info), (_, _, runtime_info) in zip(source_bindings, runtime_bindings):
+		label = f"material {material_index} {slot}"
+		source_image = source_model["images"][_validate_texture_sampler(source_model, source_info, label)]
+		source_size = _png_size(source_gltf.parent / _uri_path(source_image.get("uri", ""), "image"))
+		runtime_index = _validate_texture_sampler(runtime_model, runtime_info, label)
+		requirement = ("BC5" if slot == "normalTexture" else "BC3", source_size)
+		if requirements.setdefault(runtime_index, requirement) != requirement:
+			raise AssetPreparationError(f"runtime image {runtime_index} serves incompatible texture slots")
+	records = []
+	for image_index, (expected_format, source_size) in sorted(requirements.items()):
+		uri = runtime_model["images"][image_index].get("uri", "")
+		image = _dds_chain_info(runtime_gltf.parent / _uri_path(uri, "image"))
+		if image["format"] != expected_format:
+			raise AssetPreparationError(f"runtime image {image_index} is {image['format']}; expected {expected_format}")
+		if (image["width"], image["height"]) != source_size:
+			raise AssetPreparationError(f"runtime image {image_index} dimensions differ from its source PNG")
+		if image["mip_levels"] != image["complete_mip_levels"]:
+			raise AssetPreparationError(f"runtime image {image_index} has an incomplete mip chain")
+		rgba8_bytes = image["width"] * image["height"] * 4
+		records.append({
+			"image_index": image_index, "uri": uri,
 			"width": image["width"], "height": image["height"],
-			"format": "BC3/DXT5",
-			"mip_levels": image["mip_levels"],
+			"format": image["format"], "mip_levels": image["mip_levels"],
 			"runtime_file_bytes": image["runtime_file_bytes"],
-			"bc3_base_level_bytes": image["base_level_bytes"],
-			"bc3_runtime_bytes": image["payload_bytes"],
-			"rgba8_base_level_bytes": bytes_per_image,
-			"rgba8_full_mipmap_estimate_bytes": (bytes_per_image * 4 + 2) // 3,
+			"base_level_bytes": image["base_level_bytes"],
+			"runtime_payload_bytes": image["payload_bytes"],
+			"rgba8_base_level_bytes": rgba8_bytes,
+			"rgba8_full_mipmap_estimate_bytes": (rgba8_bytes * 4 + 2) // 3,
 		})
+	payload_by_format: dict[str, int] = {}
+	for record in records:
+		payload_by_format[record["format"]] = payload_by_format.get(record["format"], 0) + record["runtime_payload_bytes"]
+	rgba8_bytes = sum(record["rgba8_base_level_bytes"] for record in records)
 	metadata["texture_memory"] = {
-		"unique_referenced_images": len(used),
-		"runtime_texture_format": "BC3/DXT5",
-		"compression_encoder": f"Pillow {PILLOW_VERSION} DDS pixel_format={PILLOW_PIXEL_FORMAT} default encoder",
-		"runtime_mip_levels": runtime_mip_levels,
-		"bc3_base_level_bytes": bc3_base_bytes,
-		"bc3_runtime_bytes": bc3_runtime_bytes,
-		"runtime_file_bytes": runtime_file_bytes,
-		"rgba8_base_level_bytes": decoded_rgba_bytes,
-		"rgba8_full_mipmap_estimate_bytes": (decoded_rgba_bytes * 4 + 2) // 3,
-		"images": texture_records,
+		"unique_referenced_images": len(records),
+		"runtime_payload_bytes": sum(payload_by_format.values()),
+		"runtime_payload_bytes_by_format": payload_by_format,
+		"runtime_file_bytes": sum(record["runtime_file_bytes"] for record in records),
+		"rgba8_base_level_bytes": rgba8_bytes,
+		"rgba8_full_mipmap_estimate_bytes": (rgba8_bytes * 4 + 2) // 3,
+		"images": records,
 	}
 
 
@@ -954,6 +711,25 @@ def _validate_zero_lights(model: dict[str, Any], label: str) -> None:
 		extension = node.get("extensions", {}).get("KHR_lights_punctual")
 		if extension and extension.get("light", -1) >= len(lights):
 			raise AssetPreparationError(f"{label} node references an invalid punctual light")
+
+
+def _remove_declared_extension(model: dict[str, Any], name: str) -> None:
+	for key in ("extensionsUsed", "extensionsRequired"):
+		if name in model.get(key, []):
+			model[key].remove(name)
+			if not model[key]:
+				del model[key]
+
+
+def _remove_zero_lights(model: dict[str, Any]) -> int:
+	"""Remove validated zero-intensity punctual lights, which the engine does not import."""
+	lights = model.get("extensions", {}).pop("KHR_lights_punctual", {}).get("lights", [])
+	for owner in (model, *model.get("nodes", [])):
+		owner.get("extensions", {}).pop("KHR_lights_punctual", None)
+		if "extensions" in owner and not owner["extensions"]:
+			del owner["extensions"]
+	_remove_declared_extension(model, "KHR_lights_punctual")
+	return len(lights)
 
 
 def _normalize_sponza_light_bulb_emissive(model: dict[str, Any]) -> dict[str, Any]:
@@ -994,36 +770,98 @@ def _apply_flight_recipe(model: dict[str, Any]) -> dict[str, Any]:
 			deltas["removed_transmission_extensions"] += 1
 			if not material["extensions"]:
 				del material["extensions"]
-	for key in ("extensionsUsed", "extensionsRequired"):
-		if "KHR_materials_transmission" in model.get(key, []):
-			model[key].remove("KHR_materials_transmission")
-			if not model[key]:
-				del model[key]
+	_remove_declared_extension(model, "KHR_materials_transmission")
 	return deltas
 
 
-def _prepare_flight_helmet(stage: Path, flight_root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+def default_optimizer_path() -> Path:
+	"""Return the Release asset optimiser when built, otherwise the Debug one, otherwise the Release path."""
+	candidates = [REPOSITORY_ROOT / "build" / mode / "tools" / "asset_optimizer" for mode in ("release", "debug")]
+	return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
+
+
+def _require_optimizer(optimizer: Path) -> None:
+	if not optimizer.is_file() or not os.access(optimizer, os.X_OK):
+		raise AssetPreparationError(
+			f"asset optimiser not found at {optimizer}; build it with: "
+			f"meson compile -C {optimizer.parent.parent} asset_optimizer")
+
+
+def _run_optimizer(optimizer: Path, model: dict[str, Any], source_gltf: Path, runtime_gltf: Path) -> dict[str, Any]:
+	"""Optimise the recipe-adjusted model, written beside its sources, and return the optimiser report."""
+	recipe_gltf = source_gltf.with_name(f".{source_gltf.stem}.recipe.gltf")
+	report_path = source_gltf.with_name(f".{source_gltf.stem}.optimizer-report.json")
+	runtime_gltf.parent.mkdir(parents=True, exist_ok=True)
+	_write_gltf(recipe_gltf, model)
+	try:
+		result = subprocess.run(
+			[os.fspath(optimizer), os.fspath(recipe_gltf), os.fspath(runtime_gltf),
+				"--report", os.fspath(report_path), "--quiet"],
+			capture_output=True, text=True, check=False)
+		if result.returncode != 0:
+			raise AssetPreparationError(
+				f"asset optimiser failed for {source_gltf.name} with exit code {result.returncode}: {result.stderr.strip()}")
+		report = _load_json(report_path)
+	except OSError as exc:
+		raise AssetPreparationError(f"cannot run asset optimiser {optimizer}: {exc}") from exc
+	finally:
+		recipe_gltf.unlink(missing_ok=True)
+		report_path.unlink(missing_ok=True)
+	if report.get("schema_version") != OPTIMIZER_REPORT_SCHEMA_VERSION:
+		raise AssetPreparationError(f"asset optimiser report for {source_gltf.name} has an unsupported schema")
+	return report
+
+
+def _optimizer_summary(report: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+	"""Summarise the optimiser's per-mesh tangent repairs and normal-map compression error."""
+	# The optimiser labels images "<name or 'image N'> (<role>)" after the input model's images.
+	source_uris = {image.get("name") or f"image {index}": image.get("uri") for index, image in enumerate(model.get("images", []))}
+	try:
+		repairs: dict[int, dict[str, Any]] = {}
+		for primitive in report["primitives"]:
+			if primitive["repaired_tangents"]:
+				mesh = repairs.setdefault(primitive["mesh"], {
+					"mesh": primitive["mesh"], "mesh_name": primitive["mesh_name"], "repaired_tangents": 0})
+				mesh["repaired_tangents"] += primitive["repaired_tangents"]
+		return {
+			"repaired_tangents": sum(mesh["repaired_tangents"] for mesh in repairs.values()),
+			"tangent_repairs_by_mesh": [repairs[index] for index in sorted(repairs)],
+			"generated_tangent_primitives": sum(primitive["tangents"] == "generated" for primitive in report["primitives"]),
+			"generated_normal_primitives": sum(bool(primitive["generated_normals"]) for primitive in report["primitives"]),
+			"normal_map_angular_error": [
+				{"source_image": source_uris[image["name"].rpartition(" (")[0]],
+					"median_degrees": image["angular_error"]["median_degrees"],
+					"p95_degrees": image["angular_error"]["p95_degrees"]}
+				for image in report["images"] if image["format"] == "bc5"
+			],
+		}
+	except (KeyError, TypeError) as exc:
+		raise AssetPreparationError(f"asset optimiser report is malformed: {exc!r}") from exc
+
+
+def _derive_runtime_model(
+	optimizer: Path, model: dict[str, Any], source_gltf: Path, runtime_gltf: Path, label: str,
+) -> dict[str, Any]:
+	"""Derive runtime tangents and textures with the optimiser and return the validated runtime metrics."""
+	report = _run_optimizer(optimizer, model, source_gltf, runtime_gltf)
+	runtime = _load_json(runtime_gltf)
+	_validate_gltf_basics(runtime, label)
+	metrics = _scene_metrics(runtime, _read_source_buffers(runtime, runtime_gltf), label)
+	_add_texture_memory(metrics, model, source_gltf, runtime, runtime_gltf)
+	metrics["optimizer"] = _optimizer_summary(report, model)
+	return metrics
+
+
+def _prepare_flight_helmet(stage: Path, flight_root: Path, optimizer: Path) -> tuple[dict[str, Any], dict[str, Any]]:
 	source_model = flight_root / "glTF" / "FlightHelmet.gltf"
 	model = _load_json(source_model)
 	_validate_gltf_basics(model, "Flight Helmet")
-	buffers = _read_source_buffers(model, source_model)
-	metrics = _scene_metrics(model, buffers, "Flight Helmet")
+	metrics = _scene_metrics(model, _read_source_buffers(model, source_model), "Flight Helmet")
 	deltas = _apply_flight_recipe(model)
-	output = stage / "meshes" / "flight_helmet" / "glTF"
-	output.mkdir(parents=True, exist_ok=True)
-	print("Preparing Flight Helmet BC3 textures...", flush=True)
-	for source in (flight_root / "glTF").iterdir():
-		if source.is_file() and source.name != "FlightHelmet.gltf" and source.suffix.lower() != ".png":
-			shutil.copyfile(source, output / source.name)
-	_convert_model_images_to_dds(model, source_model.parent, output)
-	derived_gltf = output / "FlightHelmet.gltf"
-	_write_gltf(derived_gltf, model)
-	derived = _load_json(derived_gltf)
-	_validate_gltf_basics(derived, "prepared Flight Helmet")
-	derived_buffers = _read_source_buffers(derived, derived_gltf)
-	prepared_metrics = _scene_metrics(derived, derived_buffers, "prepared Flight Helmet")
+	print("Optimising Flight Helmet...", flush=True)
+	derived_gltf = stage / "meshes" / "flight_helmet" / "glTF" / "FlightHelmet.gltf"
+	prepared_metrics = _derive_runtime_model(optimizer, model, source_model, derived_gltf, "prepared Flight Helmet")
 	prepared_metrics["import_scale"] = 0.7 / (metrics["bounds"]["max"][1] - metrics["bounds"]["min"][1])
-	_add_texture_memory(prepared_metrics, derived, derived_gltf)
 	return prepared_metrics, {
 		"source_model_sha256": sha256_file(source_model),
 		"derived_model_sha256": sha256_file(derived_gltf),
@@ -1031,30 +869,7 @@ def _prepare_flight_helmet(stage: Path, flight_root: Path) -> tuple[dict[str, An
 	}
 
 
-def _repair_pinned_tangents(model: dict[str, Any], buffers: list[bytes], output: Path, repairs: list[dict[str, Any]]) -> int:
-	changed: dict[int, bytearray] = {}
-	for repair in repairs:
-		primitive = model["meshes"][repair["mesh"]]["primitives"][0]
-		if primitive["attributes"].get("TANGENT") != repair["accessor"]:
-			raise AssetPreparationError("Sponza tangent repair accessor differs from pinned source")
-		accessor, data, stride = _accessor_data(model, buffers, repair["accessor"])
-		vertex = repair["vertex"]
-		if accessor["componentType"] != 5126 or accessor["type"] != "VEC4" or not 0 <= vertex < accessor["count"]:
-			raise AssetPreparationError("Sponza tangent repair has an invalid accessor or vertex")
-		before = struct.pack("<4f", *repair["before"])
-		if bytes(data[vertex * stride:vertex * stride + 16]) != before:
-			raise AssetPreparationError("Sponza tangent differs from the approved source value")
-		view = model["bufferViews"][accessor["bufferView"]]
-		buffer_index = view.get("buffer", 0)
-		buffer = changed.setdefault(buffer_index, bytearray(buffers[buffer_index]))
-		offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0) + vertex * stride
-		buffer[offset:offset + 16] = struct.pack("<4f", *repair["after"])
-	for index, buffer in changed.items():
-		(output / _safe_relative_path(model["buffers"][index]["uri"])).write_bytes(buffer)
-	return len(repairs)
-
-
-def _prepare_sponza(stage: Path, sponza_source_gltf: Path, original_model: dict[str, Any], tangent_repairs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _prepare_sponza(stage: Path, sponza_source_gltf: Path, original_model: dict[str, Any], optimizer: Path) -> tuple[dict[str, Any], dict[str, Any]]:
 	model = original_model
 	_validate_gltf_basics(model, "Intel Sponza", allow_sponza_light_bulb_roundoff=True)
 	_validate_zero_lights(model, "Intel Sponza")
@@ -1062,18 +877,12 @@ def _prepare_sponza(stage: Path, sponza_source_gltf: Path, original_model: dict[
 		raise AssetPreparationError("Intel Sponza has transmission materials outside the pinned preparation recipe")
 	buffers = _read_source_buffers(model, sponza_source_gltf)
 	white_vertices = _validate_white_vertex_colours(model, buffers)
-	metrics = _scene_metrics(model, buffers, "Intel Sponza")
+	_scene_metrics(model, buffers, "Intel Sponza")
 	emissive_delta = _normalize_sponza_light_bulb_emissive(model)
-	output = stage / "meshes" / "sponza"
-	output.mkdir(parents=True, exist_ok=True)
-	print("Preparing Sponza BC3 textures...", flush=True)
-	_convert_model_images_to_dds(model, sponza_source_gltf.parent, output)
-	derived_gltf = output / GLTF_SCENE
-	repaired_tangents = _repair_pinned_tangents(model, buffers, output, tangent_repairs)
-	_write_gltf(derived_gltf, model)
-	prepared = _load_json(derived_gltf)
-	_validate_gltf_basics(prepared, "prepared Intel Sponza")
-	prepared_metrics = _scene_metrics(prepared, _read_source_buffers(prepared, derived_gltf), "prepared Intel Sponza")
+	removed_lights = _remove_zero_lights(model)
+	print("Optimising Intel Sponza...", flush=True)
+	derived_gltf = stage / "meshes" / "sponza" / GLTF_SCENE
+	prepared_metrics = _derive_runtime_model(optimizer, model, sponza_source_gltf, derived_gltf, "prepared Intel Sponza")
 	prepared_metrics["import_scale"] = 1.0
 	prepared_metrics["light_position"] = [0.0, 12.0, 2.0]
 	prepared_metrics["light_intensity"] = 800.0
@@ -1082,15 +891,13 @@ def _prepare_sponza(stage: Path, sponza_source_gltf: Path, original_model: dict[
 		1 for mesh in model.get("meshes", []) for primitive in mesh.get("primitives", [])
 		if "TEXCOORD_1" in primitive.get("attributes", {})
 	)
-	_add_texture_memory(prepared_metrics, prepared, derived_gltf)
 	return prepared_metrics, {
 		"source_model_sha256": sha256_file(sponza_source_gltf),
 		"derived_model_sha256": sha256_file(derived_gltf),
 		"normalized_emissive_factor": emissive_delta,
-		"repaired_tangents": repaired_tangents,
+		"removed_zero_intensity_lights": removed_lights,
 		"removed_occlusion_bindings": 0,
 		"white_color_vertices_validated": white_vertices,
-		"source_geometry_retained": True,
 	}
 
 
@@ -1189,6 +996,7 @@ def needs_preparation(cache_dir: Path) -> bool:
 def prepare_assets(
 	cache_dir: Path,
 	*,
+	optimizer: Path,
 	source_directory: Path | None = None,
 	lock_path: Path = LOCK_PATH,
 ) -> Path:
@@ -1206,14 +1014,15 @@ def prepare_assets(
 		migrating_previous = True
 		if source_directory is None:
 			source_directory = cache_dir / "source"
+	_require_optimizer(optimizer)
 	cache_dir.parent.mkdir(parents=True, exist_ok=True)
 	stage = cache_dir.parent / f".{cache_dir.name}.staging-{uuid.uuid4().hex}"
 	stage.mkdir()
 	try:
 		flight_root, sponza_archive, source_metadata = _copy_pinned_sources(lock, stage, source_directory)
-		flight_metrics, flight_deltas = _prepare_flight_helmet(stage, flight_root)
+		flight_metrics, flight_deltas = _prepare_flight_helmet(stage, flight_root, optimizer)
 		sponza_gltf, original_sponza, sponza_source_files = _extract_sponza_inputs(sponza_archive, stage)
-		sponza_metrics, sponza_deltas = _prepare_sponza(stage, sponza_gltf, original_sponza, lock["sponza_tangent_repairs"]["changes"])
+		sponza_metrics, sponza_deltas = _prepare_sponza(stage, sponza_gltf, original_sponza, optimizer)
 		source_metadata["sponza"]["source_files"] = sponza_source_files
 		assets = {
 			"flight_helmet": {
@@ -1273,13 +1082,15 @@ def prepare_assets(
 
 
 def default_cache_path() -> Path:
-	return Path(__file__).resolve().parents[3] / "build" / "benchmark-assets"
+	return REPOSITORY_ROOT / "build" / "benchmark-assets"
 
 
 def build_parser() -> argparse.ArgumentParser:
 	parser = argparse.ArgumentParser(description="Prepare pinned offline benchmark assets")
 	parser.add_argument("--default-asset-cache", type=Path, default=default_cache_path(), help=argparse.SUPPRESS)
 	parser.add_argument("--source-directory", type=Path, help="use locally supplied pinned source files and archive")
+	parser.add_argument("--optimizer", type=Path, default=default_optimizer_path(),
+		help="asset_optimizer executable (default: the Release build, then the Debug build)")
 	parser.add_argument("--lock-file", type=Path, default=LOCK_PATH, help=argparse.SUPPRESS)
 	return parser
 
@@ -1287,7 +1098,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Iterable[str] | None = None) -> int:
 	args = build_parser().parse_args(argv)
 	try:
-		path = prepare_assets(args.default_asset_cache, source_directory=args.source_directory, lock_path=args.lock_file)
+		path = prepare_assets(args.default_asset_cache, optimizer=args.optimizer,
+			source_directory=args.source_directory, lock_path=args.lock_file)
 	except AssetPreparationError as exc:
 		print(f"prepare-assets: {exc}", file=sys.stderr)
 		return 1

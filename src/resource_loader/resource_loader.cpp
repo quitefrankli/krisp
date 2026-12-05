@@ -8,10 +8,12 @@
 #include "entity_component_system/mesh_system.hpp"
 #include "serialization/resource_provenance.hpp"
 #include "utility.hpp"
+#include "asset_processing/asset_processing_error.hpp"
+#include "asset_processing/meshopt.hpp"
+#include "asset_processing/tangents.hpp"
 
 #include <fmt/core.h>
 #include <glm/gtc/type_ptr.hpp>
-#include <meshoptimizer.h>
 
 #include <cstring>
 #include <filesystem>
@@ -88,6 +90,30 @@ void resolve_external_sources(GltfDocument& document, const ResourceLoader::Depe
 		document.image_uris.push_back(resolve_external_source(document, image.data, dependency_reader));
 }
 
+AssetProcessing::MeshoptMode meshopt_mode(const fastgltf::MeshoptCompressionMode mode)
+{
+	switch (mode)
+	{
+	case fastgltf::MeshoptCompressionMode::Attributes: return AssetProcessing::MeshoptMode::Attributes;
+	case fastgltf::MeshoptCompressionMode::Triangles: return AssetProcessing::MeshoptMode::Triangles;
+	case fastgltf::MeshoptCompressionMode::Indices: return AssetProcessing::MeshoptMode::Indices;
+	}
+	throw ResourceLoadError("ResourceLoader: unknown meshopt compression mode");
+}
+
+AssetProcessing::MeshoptFilter meshopt_filter(const fastgltf::MeshoptCompressionFilter filter)
+{
+	switch (filter)
+	{
+	case fastgltf::MeshoptCompressionFilter::None: return AssetProcessing::MeshoptFilter::None;
+	case fastgltf::MeshoptCompressionFilter::Octahedral: return AssetProcessing::MeshoptFilter::Octahedral;
+	case fastgltf::MeshoptCompressionFilter::Quaternion: return AssetProcessing::MeshoptFilter::Quaternion;
+	case fastgltf::MeshoptCompressionFilter::Exponential: return AssetProcessing::MeshoptFilter::Exponential;
+	case fastgltf::MeshoptCompressionFilter::Color: return AssetProcessing::MeshoptFilter::Color;
+	}
+	throw ResourceLoadError("ResourceLoader: unknown meshopt compression filter");
+}
+
 void decode_meshopt_views(GltfDocument& document)
 {
 	const auto& asset = document.asset;
@@ -111,44 +137,17 @@ void decode_meshopt_views(GltfDocument& document)
 			|| compression.count * compression.byteStride != view.byteLength)
 			fail("has an inconsistent decoded size");
 
-		auto& decoded = document.decoded_views[index];
-		decoded.resize(view.byteLength);
-		const auto* input = reinterpret_cast<const unsigned char*>(source.data()) + compression.byteOffset;
-		int result = -1;
-		switch (compression.mode)
+		try
 		{
-		case fastgltf::MeshoptCompressionMode::Attributes:
-			result = meshopt_decodeVertexBuffer(
-				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
-			break;
-		case fastgltf::MeshoptCompressionMode::Triangles:
-			result = meshopt_decodeIndexBuffer(
-				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
-			break;
-		case fastgltf::MeshoptCompressionMode::Indices:
-			result = meshopt_decodeIndexSequence(
-				decoded.data(), compression.count, compression.byteStride, input, compression.byteLength);
-			break;
+			document.decoded_views[index] = AssetProcessing::decode_meshopt_view(
+				source.subspan(compression.byteOffset, compression.byteLength),
+				compression.count, compression.byteStride,
+				meshopt_mode(compression.mode), meshopt_filter(compression.filter));
 		}
-		if (result != 0)
-			fail("could not be decoded");
-
-		switch (compression.filter)
+		catch (const AssetProcessingError& error)
 		{
-		case fastgltf::MeshoptCompressionFilter::None:
-			break;
-		case fastgltf::MeshoptCompressionFilter::Octahedral:
-			meshopt_decodeFilterOct(decoded.data(), compression.count, compression.byteStride);
-			break;
-		case fastgltf::MeshoptCompressionFilter::Quaternion:
-			meshopt_decodeFilterQuat(decoded.data(), compression.count, compression.byteStride);
-			break;
-		case fastgltf::MeshoptCompressionFilter::Exponential:
-			meshopt_decodeFilterExp(decoded.data(), compression.count, compression.byteStride);
-			break;
-		case fastgltf::MeshoptCompressionFilter::Color:
-			meshopt_decodeFilterColor(decoded.data(), compression.count, compression.byteStride);
-			break;
+			throw ResourceLoadError(fmt::format(
+				"ResourceLoader: meshopt buffer view {}: {}", index, error.what()));
 		}
 	}
 }
@@ -553,31 +552,31 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 		for (size_t primitive_index = 0; primitive_index < gltf_mesh.primitives.size(); ++primitive_index)
 		{
 			const auto& primitive = gltf_mesh.primitives[primitive_index];
+			// Geometry is read and its missing normals and tangents are generated in
+			// glTF space, so they match tangents baked offline; it is converted to
+			// Krisp's basis once complete.
 			auto positions = GltfImport::read_vec3(gltf, GltfImport::attribute_accessor(primitive, "POSITION"));
-			for (auto& position : positions)
-				position = GltfImport::to_krisp_basis(position);
 			auto indices = GltfImport::read_indices(gltf, primitive, positions.size());
 			if (primitive.type != fastgltf::PrimitiveType::Triangles)
 				add_warning(result, options, "ResourceLoader: converted a non-triangle primitive to triangles");
 			indices = GltfImport::triangles_from(primitive, std::move(indices), options.allow_non_triangle_primitives);
-			GltfImport::reverse_triangle_winding(indices);
 
 			std::vector<glm::vec3> normals;
 			if (GltfImport::has_attribute(primitive, "NORMAL"))
-			{
 				normals = GltfImport::read_vec3(gltf, GltfImport::attribute_accessor(primitive, "NORMAL"));
-				for (auto& normal : normals)
-					normal = glm::normalize(GltfImport::to_krisp_basis(normal));
-			}
 			else if (options.generate_missing_normals)
 			{
 				add_warning(result, options, "ResourceLoader: generated missing normals");
-				normals = GltfImport::generate_normals(positions, indices);
+				normals = AssetProcessing::generate_normals(positions, indices);
 			}
 			else
 				throw ResourceLoadError("ResourceLoader: primitive is missing NORMAL");
 			if (positions.size() != normals.size())
 				throw ResourceLoadError("ResourceLoader: POSITION and NORMAL counts differ");
+			// Generated normals are normalised like authored ones, so a model whose
+			// generated normals were baked offline loads identically.
+			for (auto& normal : normals)
+				normal = glm::normalize(normal);
 
 			std::vector<MaterialHandle> material_owners;
 			const auto loaded_material = scratch.load_material(
@@ -590,7 +589,7 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 			const bool normal_mapped = pbr_material->textures.normal.has_value();
 			std::vector<glm::vec2> texcoords;
 			std::vector<glm::vec4> tangents;
-			std::optional<GltfImport::TangentRemap> generated_tangents;
+			std::optional<AssetProcessing::TangentRemap> generated_tangents;
 			if (textured)
 			{
 				if (!GltfImport::has_attribute(primitive, "TEXCOORD_0"))
@@ -611,15 +610,9 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 					for (size_t tangent_index = 0; tangent_index < tangents.size(); ++tangent_index)
 					{
 						auto& tangent = tangents[tangent_index];
-						tangent = GltfImport::tangent_to_krisp_basis(tangent);
-						const float length = glm::length(glm::vec3(tangent));
-						if (!std::isfinite(tangent.x) || !std::isfinite(tangent.y)
-							|| !std::isfinite(tangent.z) || !std::isfinite(tangent.w)
-							|| std::abs(length - 1.0f) > 0.001f
-							|| glm::length(glm::cross(glm::vec3(tangent), normals[tangent_index]))
-								< 0.00001f
-							|| std::abs(std::abs(tangent.w) - 1.0f) > 0.001f)
+						if (!AssetProcessing::is_valid_tangent(tangent, normals[tangent_index]))
 							throw ResourceLoadError("ResourceLoader: TANGENT contains invalid values");
+						tangent = GltfImport::tangent_to_krisp_basis(tangent);
 					}
 				}
 				else if (normal_mapped)
@@ -628,14 +621,22 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 						throw ResourceLoadError(
 							"ResourceLoader: normal-mapped primitive is missing TANGENT");
 					add_warning(result, options, "ResourceLoader: generated missing tangents");
-					generated_tangents = GltfImport::generate_tangents(
+					generated_tangents = AssetProcessing::generate_tangents(
 						positions, normals, texcoords, indices);
+					for (auto& tangent : generated_tangents->tangents)
+						tangent = GltfImport::tangent_to_krisp_basis(tangent);
+					GltfImport::reverse_triangle_winding(generated_tangents->indices);
 				}
 				else
 				{
 					tangents.assign(positions.size(), glm::vec4(0.0f));
 				}
 			}
+			for (auto& position : positions)
+				position = GltfImport::to_krisp_basis(position);
+			for (auto& normal : normals)
+				normal = GltfImport::to_krisp_basis(normal);
+			GltfImport::reverse_triangle_winding(indices);
 			Renderable renderable;
 			renderable.name = loaded_mesh.name;
 			MeshPtr mesh;
@@ -740,6 +741,10 @@ ResourceLoader::DecodedModel ResourceLoader::decode_model(
 	{
 		throw ResourceLoadError(fmt::format(
 			"ResourceLoader: resource contains an invalid index: {}", error.what()));
+	}
+	catch (const AssetProcessingError& error)
+	{
+		throw ResourceLoadError(fmt::format("ResourceLoader: {}", error.what()));
 	}
 }
 

@@ -1017,7 +1017,7 @@ def run(args: argparse.Namespace) -> int:
 	try:
 		if benchmark_assets.needs_preparation(cache):
 			print(f"Preparing missing or outdated asset cache: {cache} (downloads may take several minutes)", flush=True)
-			benchmark_assets.prepare_assets(cache, source_directory=args.source_directory)
+			benchmark_assets.prepare_assets(cache, optimizer=args.asset_optimizer, source_directory=args.source_directory)
 	except (benchmark_assets.AssetPreparationError, OSError) as exc:
 		manifest["errors"].append(f"asset preparation failed: {exc}")
 		return _preflight_failure(manifest, output)
@@ -1125,6 +1125,7 @@ def _parser() -> argparse.ArgumentParser:
 	parser.add_argument("--build-manifest", required=True, help=argparse.SUPPRESS)
 	parser.add_argument("--environment-lighting", required=True, help=argparse.SUPPRESS)
 	parser.add_argument("--shader-directory", required=True, help=argparse.SUPPRESS)
+	parser.add_argument("--asset-optimizer", type=Path, required=True, help=argparse.SUPPRESS)
 	subparsers = parser.add_subparsers(dest="command", required=True)
 	run_parser = subparsers.add_parser("run", help="run the routine benchmark (default) or smoke checks")
 	run_parser.add_argument("--suite", choices=("standard", "smoke", "asset-loading"), default="standard")

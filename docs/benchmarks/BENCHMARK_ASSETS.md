@@ -27,7 +27,10 @@ the lock file.
 
 ## Preparation recipe
 
-Profile `engine-pbr-opaque-bc3-normal-mips-v1`, converter `krisp-benchmark-assets/4`:
+Profile `engine-pbr-opaque-bc3-bc5n-mips-v1`, converter `krisp-benchmark-assets/5`.
+`benchmark_assets.py` applies the material recipe and writes a staged glTF; the
+engine's `asset_optimizer` (see [ASSETS.md](../ASSETS.md#asset-optimizer))
+then derives the runtime tangents and textures, one run per model.
 
 - **Materials.** Flight Helmet loses its ambient-occlusion bindings, and
   `LensesMat` becomes opaque (dropping `KHR_materials_transmission` if present).
@@ -36,18 +39,24 @@ Profile `engine-pbr-opaque-bc3-normal-mips-v1`, converter `krisp-benchmark-asset
   non-triangle primitive, unexpected attribute, or alpha material fails
   preparation. Sponza's unbound `TEXCOORD_1` and all-white `COLOR_0` are left in
   place but verified.
-- **Tangents.** 39 invalid source tangents parallel to their normals (37 in
-  `decals_1st_floor`, two in `lamps_2ndfloor_02`, pinned in the lock file) are
-  replaced by the least-aligned axis projected onto the normal plane, preserving
-  handedness.
-- **Textures.** The 87 source PNGs become lossy BC3/DXT5 DDS. Normal maps get
-  complete chains (area-filtered, renormalised vectors, positive-Z fallback)
-  compressed per level; other maps keep a base level only. Images shared between
-  normal and other slots get separate variants. Derived glTF uses
-  `MSFT_texture_dds` marked used and required, with no PNG fallback.
-  Reading PNGs requires Pillow 11.3.0:
-  `python3 -m pip install -r applications/benchmarks/performance/requirements-assets.txt`
-  (only needed when deriving new assets).
+- **Tangents.** The optimiser repairs every invalid source tangent. For the
+  pinned Sponza that is 39 tangents parallel to their normals (37 in
+  `decals_1st_floor`, two in `lamps_2ndfloor_02`), each replaced by the
+  orthogonalised tangent or a perpendicular axis, preserving handedness.
+  `prepared.json` records the repair count per mesh.
+- **Textures.** The 87 source PNGs become lossy DDS with complete mip chains:
+  normal maps BC5 (renormalised vectors), base colour BC3 (sRGB-aware
+  downsampling), metallic-roughness BC3 (linear). Images shared between normal
+  and other slots get separate variants. Derived glTF uses `MSFT_texture_dds`
+  marked used and required, with no PNG fallback. `prepared.json` records each
+  normal map's BC5 angular error against its PNG source (Z rebuilt from X and Y,
+  as shading does); across the 28 normal maps the median is at most 3.2° and
+  the 95th percentile at most 7.3°.
+- **Tools.** Preparation needs only the Python standard library and a built
+  `asset_optimizer` (the runner passes the one from its own build; direct use
+  takes `--optimizer`, defaulting to the Release then the Debug build). Debug
+  and Release optimisers produce identical files. Neither is needed to reuse a
+  valid cache.
 
 `prepared.json` records the profile, converter version, source identities and
 licence hashes, material changes, per-file SHA256, expected

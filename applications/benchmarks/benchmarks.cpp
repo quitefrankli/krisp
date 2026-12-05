@@ -71,7 +71,8 @@ int main(int argc, char** argv)
 		if (performance)
 		{
 			const auto asset_cache = std::filesystem::path(KRISP_SOURCE_DIR) / "build" / "benchmark-assets";
-			arguments.insert(arguments.end(), {"--default-asset-cache", asset_cache.string()});
+			arguments.insert(arguments.end(), {"--default-asset-cache", asset_cache.string(),
+				prepare_assets ? "--optimizer" : "--asset-optimizer", KRISP_ASSET_OPTIMIZER});
 			if (!prepare_assets)
 			{
 				const auto paths = ResourcePaths::paths_for_executable("benchmarks").engine;

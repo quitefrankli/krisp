@@ -82,6 +82,27 @@ sources = files('runtime_performance.cpp',
 
 all_sources = sources + graphics_sources + ecs_sources + audio_sources
 
+# Shared by the engine loader and offline tools (tools/asset_optimizer). Always
+# optimized; FP contraction is disabled so Debug and Release builds produce
+# byte-identical processed assets.
+asset_processing_objects = static_library(
+	'asset_processing_objects',
+	'asset_processing/tangents.cpp',
+	'asset_processing/meshopt.cpp',
+	'asset_processing/normal_maps.cpp',
+	'asset_processing/block_compression.cpp',
+	'asset_processing/dds.cpp',
+	build_by_default: false,
+	include_directories: additional_include_directories,
+	dependencies: [dependency('glm'), dependency('stb'), dependency('meshoptimizer'), third_party_libs_dep],
+	cpp_args: ['-ffp-contract=off'],
+	override_options: ['optimization=3'])
+
+asset_processing_dep = declare_dependency(
+	include_directories: include_directories('.'),
+	dependencies: [dependency('glm'), dependency('meshoptimizer'), third_party_resource_loading_dep],
+	link_with: asset_processing_objects)
+
 resource_loader_objects = static_library(
 	'resource_loader_objects',
 	'resource_loader/resource_loader.cpp',
@@ -90,12 +111,15 @@ resource_loader_objects = static_library(
 	build_by_default: false,
 	include_directories: additional_include_directories,
 	dependencies: conan_dependencies + [third_party_libs_dep, shader_artifacts_dep],
+	# Matches asset_processing so runtime tangent generation equals offline baking.
+	cpp_args: ['-ffp-contract=off'],
 	override_options: ['optimization=3'])
 
 krisp_libs = static_library(
 	'krisp_libs', 
 	all_sources,
-	objects: resource_loader_objects.extract_all_objects(recursive: false),
+	objects: [resource_loader_objects.extract_all_objects(recursive: false),
+		asset_processing_objects.extract_all_objects(recursive: false)],
 	install: true,
 	install_tag: 'engine',
 	include_directories: additional_include_directories,

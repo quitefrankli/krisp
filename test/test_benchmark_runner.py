@@ -71,7 +71,7 @@ class BenchmarkRunnerTests(unittest.TestCase):
 				self.assertEqual(cases[0].get("environment_lighting", False), workload.endswith("-environment"))
 				self.assertEqual(len(runner.make_schedule("standard", 2, workload=workload)) * 2, 4)
 				args = runner._parser().parse_args(["--executable", "fixture", "--build-manifest", "build.json",
-					"--environment-lighting", "lighting", "--shader-directory", "shaders", "run", "--workload", workload])
+					"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run", "--workload", workload])
 				self.assertEqual(args.suite, "standard")
 		self.assertEqual([case["case_id"] for case in runner.standard_cases()], [
 			"moving-transforms-500", "point-shadows-500", "textured-environment-atrium-shadows",
@@ -131,7 +131,7 @@ class BenchmarkRunnerTests(unittest.TestCase):
 
 	def test_public_cli_rejects_removed_path_overrides(self):
 		base = ["--executable", "fixture", "--build-manifest", "build.json",
-			"--environment-lighting", "lighting", "--shader-directory", "shaders", "run"]
+			"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run"]
 		for option in ("--output", "--asset-cache"):
 			with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
 				runner._parser().parse_args([*base, option, "fixture"])
@@ -183,11 +183,11 @@ class BenchmarkRunnerTests(unittest.TestCase):
 		self.assertEqual({case["case_id"] for case in runner.standard_cases()}, {
 			"moving-transforms-500", "point-shadows-500", "textured-environment-atrium-shadows"})
 		args = runner._parser().parse_args(["--executable", "fixture", "--build-manifest", "build.json",
-			"--environment-lighting", "lighting", "--shader-directory", "shaders", "run"])
+			"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run"])
 		self.assertEqual(args.suite, "standard")
 		with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
 			runner._parser().parse_args(["--executable", "fixture", "--build-manifest", "build.json",
-				"--environment-lighting", "lighting", "--shader-directory", "shaders", "run", "--suite", "extended"])
+				"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run", "--suite", "extended"])
 		self.assertEqual(error.exception.code, 2)
 
 	def test_standard_modes_keep_pacing_only_for_environment_workloads(self):
@@ -206,14 +206,14 @@ class BenchmarkRunnerTests(unittest.TestCase):
 		for case in cases:
 			self.assertEqual(runner.suite_cases("asset-loading", case["case_id"]), [case])
 		args = runner._parser().parse_args(["--executable", "fixture", "--build-manifest", "build.json",
-			"--environment-lighting", "lighting", "--shader-directory", "shaders", "run",
+			"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run",
 			"--suite", "asset-loading", "--workload", "textured-objects-1"])
 		self.assertEqual(args.suite, "asset-loading")
 
 	def test_asset_loading_rejects_explicit_timing_options_before_preflight(self):
 		for option in ("--warmup", "--measure"):
 			args = runner._parser().parse_args(["--executable", "fixture", "--build-manifest", "build.json",
-				"--environment-lighting", "lighting", "--shader-directory", "shaders", "run",
+				"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer", "run",
 				"--suite", "asset-loading", option, "0"])
 			with self.subTest(option=option), patch.object(runner, "_new_output_dir") as new_output, redirect_stderr(io.StringIO()):
 				self.assertEqual(runner.run(args), 2)
@@ -362,7 +362,7 @@ class BenchmarkRunnerTests(unittest.TestCase):
 			args = runner._parser().parse_args([
 				"--executable", os.fspath(Path(os.sys.executable)), "--build-manifest", os.fspath(build),
 				"--default-asset-cache", os.fspath(cache), "--environment-lighting", os.fspath(lighting),
-				"--shader-directory", os.fspath(shaders), "run", "--suite", "asset-loading", "--repetitions", "1",
+				"--shader-directory", os.fspath(shaders), "--asset-optimizer", "optimizer", "run", "--suite", "asset-loading", "--repetitions", "1",
 			])
 			loading = {
 				"schema_version": runner.ASSET_LOADING_SCHEMA_VERSION, "units": "nanoseconds",
@@ -564,7 +564,7 @@ time.sleep(0.2)
 			args = runner._parser().parse_args([
 				"--executable", os.fspath(Path(os.sys.executable)), "--build-manifest", os.fspath(build),
 				"--default-asset-cache", os.fspath(root / "cache"),
-				"--environment-lighting", os.fspath(lighting), "--shader-directory", os.fspath(shaders),
+				"--environment-lighting", os.fspath(lighting), "--shader-directory", os.fspath(shaders), "--asset-optimizer", "optimizer",
 				"run", "--suite", "standard", "--workload", "textured-environment-material-closeup",
 				"--interactive", "--warmup", "99", "--measure", "99", "--repetitions", "8",
 			])
@@ -603,7 +603,7 @@ time.sleep(0.2)
 	def test_interactive_requires_a_workload(self):
 		args = runner._parser().parse_args([
 			"--executable", "worker", "--build-manifest", "build.json",
-			"--environment-lighting", "lighting", "--shader-directory", "shaders",
+			"--environment-lighting", "lighting", "--shader-directory", "shaders", "--asset-optimizer", "optimizer",
 			"run", "--interactive",
 		])
 		stderr = io.StringIO()
@@ -699,7 +699,7 @@ time.sleep(5)
 				"--executable", os.fspath(Path(os.sys.executable)),
 				"--build-manifest", os.fspath(build),
 				"--default-asset-cache", os.fspath(root / "missing-cache"),
-				"--environment-lighting", os.fspath(lighting), "--shader-directory", os.fspath(shaders),
+				"--environment-lighting", os.fspath(lighting), "--shader-directory", os.fspath(shaders), "--asset-optimizer", "optimizer",
 				"run", "--suite", "smoke",
 
 			])
@@ -757,7 +757,7 @@ time.sleep(5)
 				"profile": "engine-pbr-opaque-bc3-v1",
 				"converter_version": "krisp-benchmark-assets/3",
 			}))
-			def prepare_missing(cache, *, source_directory):
+			def prepare_missing(cache, *, optimizer, source_directory):
 				self.assertEqual(source_directory, args.source_directory)
 				prepared_path.write_text(json.dumps({
 					"profile": benchmark_assets.PROFILE,
@@ -774,7 +774,8 @@ time.sleep(5)
 				patch.object(runner, "verify_asset_cache", side_effect=verify_existing) as verify, \
 				patch.object(runner, "make_schedule", return_value=[]):
 				self.assertEqual(invoke(), 0)
-				prepare.assert_called_once_with(args.default_asset_cache, source_directory=args.source_directory)
+				prepare.assert_called_once_with(args.default_asset_cache, optimizer=Path("optimizer"),
+					source_directory=args.source_directory)
 				verify.assert_called_once_with(args.default_asset_cache)
 			output = root / "reuse-current"
 			with patch.object(benchmark_assets, "prepare_assets") as prepare, \

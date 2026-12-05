@@ -130,6 +130,8 @@ std::string format_name(const ETextureFormat format)
 		return "rgba8";
 	case ETextureFormat::BC3:
 		return "bc3";
+	case ETextureFormat::BC5:
+		return "bc5";
 	}
 	throw SerializationError("Unsupported texture format");
 }
@@ -141,6 +143,8 @@ ETextureFormat read_format(const Deserializer &in)
 		return ETextureFormat::RGBA8;
 	if (value == "bc3")
 		return ETextureFormat::BC3;
+	if (value == "bc5")
+		return ETextureFormat::BC5;
 	throw SerializationError("Unsupported texture format at " + in.path());
 }
 
@@ -272,9 +276,9 @@ void validate_texture(const TextureMaterial &texture, const std::string &path)
 		    (texture.mip_sizes.empty() && pixels * texture.channels != texture.data_len))
 			throw SerializationError("Invalid RGBA8 texture payload size at " + path);
 	}
-	else if (texture.format == ETextureFormat::BC3 && texture.mip_sizes.empty())
+	else if (texture.mip_sizes.empty())
 	{
-		throw SerializationError("BC3 texture has no mip metadata at " + path);
+		throw SerializationError("Block-compressed texture has no mip metadata at " + path);
 	}
 }
 

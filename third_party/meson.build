@@ -20,6 +20,11 @@ third_party_libs = static_library(
 	install_tag: 'engine',
 	dependencies: conan_dependencies)
 
+# Image decoding and MikkTSpace alone, for tools that do not link the engine.
+third_party_resource_loading_dep = declare_dependency(
+	include_directories: include_directories('.'),
+	link_with: resource_loading_objects)
+
 third_party_libs_dep = declare_dependency(
 	include_directories: include_directories('.'),
 	link_with: third_party_libs)

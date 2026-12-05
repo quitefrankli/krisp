@@ -75,98 +75,98 @@
   },
   "expected_runtime_files": {
     "meshes/flight_helmet/glTF/FlightHelmet.bin": "9e623a27f837e1cc995d1380da5fd3becf4d29586fefba882fc0ba76b49f94bf",
-    "meshes/flight_helmet/glTF/FlightHelmet.gltf": "16ef87ecf5eb779b98b71414a3c1da6388a9ec0f66fc0a4582a6320fbe9be7ee",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_GlassPlasticMat_BaseColor.dds": "3704814449620cc072062a4d7671b47ce34640eafd240b616b3b014da1d036b8",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_GlassPlasticMat_Normal.normal-3.dds": "43faf28f8a3b46a7e497a1df11c478dbc65a4ea25442f68a87781ad3f3702c12",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_GlassPlasticMat_OcclusionRoughMetal.dds": "9246590a9a97e7f51c93c4a2fa08c0953f5e7367f0b6d49d9a2d660887c69aea",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LeatherPartsMat_BaseColor.dds": "3d5bd6acd6e5d6771a401d2c2952d110f8cd48fe6d0c4ae44b51bf2b5c38c64d",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LeatherPartsMat_Normal.normal-9.dds": "4e6e765e271f1cda192241c00df2a11a1a43a08f8d670e983c73fd504da70963",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LeatherPartsMat_OcclusionRoughMetal.dds": "3644703dde46643b8543fbf620294eebed352d26347ab32e5ea92e92b3b6a0ff",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LensesMat_BaseColor.dds": "07f07653812d73b2fe85af64490e36664f26933e3af9dd5232cd698982f02175",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LensesMat_Normal.normal-12.dds": "05c88df832c3f727cadd83728cd98fd548edfbb828033e4b6a108903cb1150b7",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_LensesMat_OcclusionRoughMetal.dds": "1cd68c7e2de9651fb2c3539b5753527d8c174826c66bb37d6e6b206ac92250a0",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_MetalPartsMat_BaseColor.dds": "837bc92a43721d9240c2849e1f51eb5c8c367b63b5e71779909c92296b8f396c",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_MetalPartsMat_Normal.normal-6.dds": "4c02501e4d16a91132313108f8ba577858f4e83f71bea7916ae9b8280e4f73b4",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_MetalPartsMat_OcclusionRoughMetal.dds": "51f9eb6a39f54e02f8ca97e09fd1bf825cc236e70f0da13c103920dc3ba50fcd",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_RubberWoodMat_BaseColor.dds": "944a6928af9e11beff26373a31eb99085c1b5897f3b3269ad120a2f222d0a572",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_RubberWoodMat_Normal.normal-0.dds": "1a0eb4cffd1c5b160e8641f4cfe48d0e73a6150d7f4697f6f2e58e4fb64570cc",
-    "meshes/flight_helmet/glTF/FlightHelmet_Materials_RubberWoodMat_OcclusionRoughMetal.dds": "a077366410a1f1afb46cec80741c2806fe2419ce72808061ae3e4226d859a33a",
-    "meshes/sponza/NewSponza_Main_glTF_003.bin": "c49ee8074665554f61648cb98e64d6c354edf1a57e8ce96bed422914e3e8b0c4",
-    "meshes/sponza/NewSponza_Main_glTF_003.gltf": "50efda72811af8ae0b81d5708965eb140efdfbff5e66e97c673473cdb15ce586",
-    "meshes/sponza/textures/arch_stone_wall_01_BaseColor.dds": "0d7f2ccf503c9713928bd5ac6cb637bae2033ce1115ab57a9e09eaaa161f521a",
-    "meshes/sponza/textures/arch_stone_wall_01_Normal.normal-0.dds": "8e79696bfc650ac9fef5f79a571ae1d5d4b2fddc4636b68bc134aecb070e8d2c",
-    "meshes/sponza/textures/arch_stone_wall_01_Roughnessarch_stone_wall_01_Metalness.dds": "b398494719817968783941aa0659bdfaf26af26f8f95d3f3ef3d2a4088b1a3db",
-    "meshes/sponza/textures/brickwall_01_BaseColor.dds": "51b3cfbd6f8392856915ae2047a9939e196e147f883ae02932ffb4068f3fd6df",
-    "meshes/sponza/textures/brickwall_01_Normal.normal-39.dds": "3c67ccd3957c826679a9a944627c2c8aa222e06c379e63851420ed651e1bc1fe",
-    "meshes/sponza/textures/brickwall_01_Roughnessbrickwall_01_Metalness.dds": "73b59f9e421600db6847025dab10760b6a36e3d698b8665c7332de3ccc109bf3",
-    "meshes/sponza/textures/brickwall_02_BaseColor.dds": "53ce55fbc2ee45b2179fb65a7035c9cf86a1af1bdabdfd5683627b1ea1b30498",
-    "meshes/sponza/textures/brickwall_02_Normal.normal-9.dds": "23df74bee284136433c3b984fb27dbf33d35510da5c709fa27c160ba24faa421",
-    "meshes/sponza/textures/brickwall_02_Roughnessbrickwall_02_Metalness.dds": "84e38c89a61c870b21a4e1c5e76ce47f638e24c0f174de32ad1b80b78d1cdc0f",
-    "meshes/sponza/textures/ceiling_plaster_01_BaseColor.dds": "59bacad037a1bfb83620c25ed9a50a508cf8b18d25d394f3efba0700e5872269",
-    "meshes/sponza/textures/ceiling_plaster_01_Normal.normal-18.dds": "c3740e96c5e91e0c7423bd9c31945f77d3c39db54d8c795586e0c89592d15b05",
-    "meshes/sponza/textures/ceiling_plaster_01_Roughnessceiling_plaster_01_Metalness.dds": "66e82789e535c956c2c64954860224ae0a176935b18ac040090f81dcfa19d78b",
-    "meshes/sponza/textures/ceiling_plaster_02_BaseColor.dds": "d5b84012d73860b51a48189d3e0424f24fd93cf1b7d9b4f47f918aee8eb0307b",
-    "meshes/sponza/textures/ceiling_plaster_02_Roughnessceiling_plaster_01_Metalness.dds": "3668d27e1c985db517bd2b91e92391e3fc115ce24c8d90bed31ba9f482a1285d",
-    "meshes/sponza/textures/col_1stfloor_BaseColor.dds": "a2de2d01061f0b3aeb7699bb613116390c88a8453e3257dc2cc4fd042288f3d4",
-    "meshes/sponza/textures/col_1stfloor_Normal.normal-27.dds": "fe87fe222b934f6648a181ea15a91889fa12666f5bba73df17e91248045351b7",
-    "meshes/sponza/textures/col_1stfloor_Roughnesscol_1stfloor_Metalness.dds": "9a8fe22e5e06273ec32b43df8a9ca7abd28667b3d1a2e76e00d13ac0cf92e726",
-    "meshes/sponza/textures/col_brickwall_01_BaseColor.dds": "700c41d5fe21fea8a02cd21955cfcec47d42259626dc6b781fa77b6894d40e9c",
-    "meshes/sponza/textures/col_brickwall_01_Normal.normal-58.dds": "599c21af79d4b45f32853e1aa962c6c6500ba7e87f6edec6c6a8a345705d0b45",
-    "meshes/sponza/textures/col_brickwall_01_Roughnesscol_brickwall_01_Metalness.dds": "1846c43394e907b8e226de77ad1ca1e9c6c3eeeacc9a7214948e8a9788031574",
-    "meshes/sponza/textures/col_head_1stfloor_BaseColor.dds": "2069eece6cfc8d4aedee42eecb74ae436827fa312a332bed7cdcc196b75cb713",
-    "meshes/sponza/textures/col_head_1stfloor_Normal.normal-30.dds": "f0a54d9892440391f748470619ee94feba267dfb2e469ac3e025057d39c70887",
-    "meshes/sponza/textures/col_head_1stfloor_Roughnesscol_head_1stfloor_Metalness.dds": "e5e58f671a350a72d9ae716ea67c921789d6d3d3197e4f6bb0a2a961283b5a68",
-    "meshes/sponza/textures/col_head_2ndfloor_02_BaseColor.dds": "bfe511e689a4b8b736b0c011b1527e55597ff60562ac82936fac9453faea472a",
-    "meshes/sponza/textures/col_head_2ndfloor_02_Normal.normal-55.dds": "32bb83d564d910ec37e484ae19cb735dd4998ba566500d1361705e4e3f60d275",
-    "meshes/sponza/textures/col_head_2ndfloor_02_Roughnesscol_head_2ndfloor_02_Metalness.dds": "39c6d61a8257107eb6ef24c680fcee23aeb0dc222e8cf87ae94bf77dcc8b27cf",
-    "meshes/sponza/textures/col_head_2ndfloor_03_BaseColor.dds": "8954bd4b7a31658ecdb1c2d168c706409db289448ab83af3fd9232e23e9949c6",
-    "meshes/sponza/textures/col_head_2ndfloor_03_Normal.normal-61.dds": "ae0ab8d017f36ad6f4e01ed683acdbdee7e6e4a5ce5270b3041e7d93b83bd205",
-    "meshes/sponza/textures/col_head_2ndfloor_03_Roughnesscol_head_2ndfloor_03_Metalness.dds": "f33a7502106146152fc1486ce364560cbd78af4824f5521194a5d09e01899938",
-    "meshes/sponza/textures/dirt_decal_01_dirt_decal_01_mask_gltf_alpha_dirt_decal_Opacity.dds": "611b6b16a538e3e1f48384b0e33c41439c0d0796292b5f16c4eb562f137284af",
-    "meshes/sponza/textures/door_stoneframe_01_BaseColor.dds": "1958105181ecd0123c80d506167c1316283013a097ece869fe3750d2d946ed2f",
-    "meshes/sponza/textures/door_stoneframe_01_Normal.normal-36.dds": "8807b149298d5a1ee7c6500cd4788ffd23c6fe1c33298c0f3da42de88a89da12",
-    "meshes/sponza/textures/door_stoneframe_01_Roughnessdoor_stoneframe_01_Metalness.dds": "71b771bdede6d9d3815caac7640b64675fd92e245af20b5e045630d2f6f61671",
-    "meshes/sponza/textures/door_stoneframe_02_BaseColor.dds": "22f1a86964ca39673583b01ac8d6066482d7d84e155ec3ebf722bbeba9c9701c",
-    "meshes/sponza/textures/door_stoneframe_02_Normal.normal-33.dds": "10be38df49be1f508d9c8e005d5fa75c18ca96bed21c2766e805c5d0c685659a",
-    "meshes/sponza/textures/door_stoneframe_02_Roughnessdoor_stoneframe_02_Metalness.dds": "ad6920c1284dffbe4e0f4ea22bdeb5fb7c7b84409dfca19251b6a6f6338ceace",
-    "meshes/sponza/textures/floor_tiles_01_BaseColor.dds": "460ef3b85ea4dac9253cd90c2ee73504fc233e1d2ec3de6835be2e7b07ada344",
-    "meshes/sponza/textures/floor_tiles_01_Normal.normal-48.dds": "ff4e8bbc3809d34b4fc33854a4cc2ad1e206a1a8b4d17c5fc9ac10f533aa330e",
-    "meshes/sponza/textures/floor_tiles_01_Roughnessfloor_tiles_01_Metalness.dds": "ddfdee9599dbe15fab026f55e642b07fa0a52dc6ceb243b28ebedac10b12e2f6",
-    "meshes/sponza/textures/lionhead_01_BaseColor.dds": "99f56f5c6bdb8824b0c6df02ae48f608bd32f0df423201a52a25bdd1e1b9b9db",
-    "meshes/sponza/textures/lionhead_01_Normal.normal-51.dds": "ef2f9251912f2b3427b1484879986f90491a3eb886d1237e83bd985c9012330f",
-    "meshes/sponza/textures/lionhead_01_Roughnesslionhead_01_Metalness.dds": "700b2f8fff94fd42d677cc59c870a4da7a36da58787ea48c44916b20798576a6",
-    "meshes/sponza/textures/metal_door_01_BaseColor.dds": "ab768d08b90919864362402a5349867583f0debf7038a5bf038cb6e94fb129f7",
-    "meshes/sponza/textures/metal_door_01_Normal.normal-6.dds": "38cdc28f8e242392aff35bcac9212e9436ac90035bab9eb980b6f86d45e99311",
-    "meshes/sponza/textures/metal_door_01_Roughnessmetal_door_01_Metalness.dds": "aea2b6bfab45b6adbba718b78c6fc6a4f5b12afd9ac3853ca4ee7f4dcea65c5f",
-    "meshes/sponza/textures/ornament_01_BaseColor.dds": "2699ffc6ad36ebada808486a13de5586a5e2c45cd4bedb0b3c5498884ca33176",
-    "meshes/sponza/textures/ornament_01_Normal.normal-69.dds": "c183720dd3344d4782eb012652e81ff924a4b9dee58997b06504ce070b69b06a",
-    "meshes/sponza/textures/ornament_01_Roughnessornament_01_Metalness.dds": "d18486907f6f7bd3d8f0ee9cfaee36e2694aed33948335bfa3e55732a8c2864c",
-    "meshes/sponza/textures/roof_tiles_01_BaseColor.dds": "7bcf3fa1152cb3e2abef2ca79e90355a06089fd8abbaa391755cd722f75eea01",
-    "meshes/sponza/textures/roof_tiles_01_Normal.normal-66.dds": "1902a311bf3f50bfcb07409b5a690cdb1d2af73abbf98f88d655c176ab0b67d4",
-    "meshes/sponza/textures/roof_tiles_01_Roughnessroof_tiles_01_Metalness.dds": "e597852f2dfbc0bf8ecf7e3b27f6a2040e6471c1df70e4f90914e5c47481cba3",
-    "meshes/sponza/textures/stone_01_tile_BaseColor.dds": "bfa104b530c94c6a676952464a4c8baef428b14390571c81d356e0f681b79bf2",
-    "meshes/sponza/textures/stone_01_tile_Normal.normal-24.dds": "ae26873e452299e949df25075ed5dfda7973b5b626d9feb97076f52fb4cd9e44",
-    "meshes/sponza/textures/stone_01_tile_Roughnessstone_01_tile_Metalness.dds": "d35dec71eccf3bf6bcb95939c27d589d4860aa11087cbb91ffe0be8b8b3a4e92",
-    "meshes/sponza/textures/stone_trims_01_BaseColor.dds": "537acb12e1c836987ac3bdb3eb3f3f4d7b05a0c4d1f4ba787f119f03a5dc311e",
-    "meshes/sponza/textures/stone_trims_01_Normal.normal-3.dds": "31c99e9d44b70bdf676a432defd886cc7bf46d7a1676ac8a279d9d065ec1cb60",
-    "meshes/sponza/textures/stone_trims_01_Roughnessstone_trims_01_Metalness.dds": "33df41c81c0d7b51a13d105311e8e3294481485f78dc673adc5d776bde5a6dfd",
-    "meshes/sponza/textures/stone_trims_02_BaseColor.dds": "7f1d4c29da13d9d507de24610e76cb5cf5df197bf4ece14587e709b6d2ff7a97",
-    "meshes/sponza/textures/stone_trims_02_Normal.normal-15.dds": "87c396181b7026cc8fec96505273f9793fb48335babf3a8a5d6cc1877351be27",
-    "meshes/sponza/textures/stone_trims_02_Roughnessstone_trims_02_Metalness.dds": "e6cbbb4898876bd496600532d69bc204752cb81f7d8905d17c6cabeecce66e33",
-    "meshes/sponza/textures/stones_2ndfloor_01_BaseColor.dds": "5743d73a7883ada70711a1f24f7a97b87b6677ae64b4bb36bd6aa82ecd014e65",
-    "meshes/sponza/textures/stones_2ndfloor_01_Normal.normal-12.dds": "f08a33f6e587b79803c29a2c806bdc5e4c1dfb34c7d699ae4b3c719c4e1099e5",
-    "meshes/sponza/textures/stones_2ndfloor_01_Roughnessstones_2ndfloor_01_Metalness.dds": "a0ee85f42e0e3aa058e066c25ae38211a952b16da006dabf4785db213f7f9931",
-    "meshes/sponza/textures/window_frame_01_BaseColor.dds": "df52c58e705df6bd801a959fc8b7202ee58a9b6f55fab9d362fbbec8901e236a",
-    "meshes/sponza/textures/window_frame_01_Normal.normal-21.dds": "a530945e5529e06fab7424635cd84fbf5146c65f83d229c6b95b409501ac10d8",
-    "meshes/sponza/textures/window_frame_01_Roughnesswindow_frame_01_Metalness.dds": "a0865b504d38027875fca587bf0c974d7da8ac64199c30eaa7375fd44f80529d",
-    "meshes/sponza/textures/wood_door_01_BaseColor.dds": "2790947b363d304819ceb11af7ed75245196f65169bea47f763cdcce52d54a7a",
-    "meshes/sponza/textures/wood_door_01_Normal.normal-42.dds": "7fab720e4fc228b864dd9b8bc21556dac5062504edd51659fc7432f838a714a1",
-    "meshes/sponza/textures/wood_door_01_Roughnesswood_door_01_Metalness.dds": "5f9b5582aba1c977853dac3a72b733ef92d67ae46617aa9d1e35b6597d6707c0",
-    "meshes/sponza/textures/wood_tile_01_BaseColor.dds": "be9a2e11b81665b0e80714f2081663a76ec6c45f27dbc84f8fde7d0a77a95e01",
-    "meshes/sponza/textures/wood_tile_01_Normal.normal-45.dds": "0a723e750e1b20e852628ebe4d8e23cf7a410e98d8e6421fe808a3825c4d5565",
-    "meshes/sponza/textures/wood_tile_01_Roughnesswood_tile_01_Metalness.dds": "d18fbc889b6c6c4716c51a4938f2c09bd63b88d638b3b83c5b7d985856ba7879"
+    "meshes/flight_helmet/glTF/FlightHelmet.gltf": "d2a4ba7bf369d975bce325d8d39e21e0610fc7dc1948f8a8eef9785f7a34951c",
+    "meshes/flight_helmet/glTF/FlightHelmet_image0.dds": "8449bea41c238f70938440727531b59a153b3e4fbfdc75314be10d4de02ff5bd",
+    "meshes/flight_helmet/glTF/FlightHelmet_image1.dds": "5e78c38b48aa2ff4b53b99c6f95c5513cfa3b0bd6dd0d8a9dac5005bec1418f7",
+    "meshes/flight_helmet/glTF/FlightHelmet_image10.dds": "b2c36e4604cdd5f0243c1751c8f1eee77fd01558996a4b26883d38131f32efd3",
+    "meshes/flight_helmet/glTF/FlightHelmet_image11.dds": "b0e0ba92fb368215be4f02624d08b4bba12972a39e2199b92bd11ffabe117c2d",
+    "meshes/flight_helmet/glTF/FlightHelmet_image12.dds": "5e1e414413c69697d487324b187ea375cae6c99bc78f3a5cc7065d5addedde21",
+    "meshes/flight_helmet/glTF/FlightHelmet_image13.dds": "c296df20168940dad3509d317ae9ab922ef59a17d1a0d55f6cc874bfb5232b79",
+    "meshes/flight_helmet/glTF/FlightHelmet_image14.dds": "819c9e217fd11541ff32f4541f9e76b9530e137b2d50540af0a264b899a7a715",
+    "meshes/flight_helmet/glTF/FlightHelmet_image2.dds": "1f321d0c7115a89ad8c3fe4a3e59c7de7238c7c040d5a18fa50b19c5f6c5701f",
+    "meshes/flight_helmet/glTF/FlightHelmet_image3.dds": "e02246b0957700b96ede862806133ba110654dd008dd2c5d7c98fcc2ba2b72da",
+    "meshes/flight_helmet/glTF/FlightHelmet_image4.dds": "0f12cc64c1cc9a87698ae4518156124df1b51fbbaba9cf889a8a8b25dd67059d",
+    "meshes/flight_helmet/glTF/FlightHelmet_image5.dds": "bc02b0d05daaad37a208dc6c4535e6959177a75b452d4e14eddaad68696fdefa",
+    "meshes/flight_helmet/glTF/FlightHelmet_image6.dds": "7a8df13064c34d105cffb86a1f163ed364f9b3b225fa929c348f1cadfb90fe68",
+    "meshes/flight_helmet/glTF/FlightHelmet_image7.dds": "d33328d2e6efb98ce91427cc9bdf84008f142716c6679dcbe7d367500c553bd7",
+    "meshes/flight_helmet/glTF/FlightHelmet_image8.dds": "9840d51cdde0fe2ff6c20555dcb714b80fcd9a1b6a49d6616d89b85b0dadf6d1",
+    "meshes/flight_helmet/glTF/FlightHelmet_image9.dds": "abeab07d8d66967ba154ba3eaa609b8a412b577b14fc4e303dfafa11b64154f5",
+    "meshes/sponza/NewSponza_Main_glTF_003.bin": "1ccf5071493b6f95042e24e39e48815b1ba3227bdcd1ba7c56568c8c0889c249",
+    "meshes/sponza/NewSponza_Main_glTF_003.gltf": "bfe6e3397d525d5d960b441ce98745b4d12965f08afdd1348ab12c5147935543",
+    "meshes/sponza/NewSponza_Main_glTF_003_image0.dds": "e6ba3b806fe043ace9707a20e02a00a4f8535e1d115c15dfc55cbb094ba49c99",
+    "meshes/sponza/NewSponza_Main_glTF_003_image1.dds": "4a9c42c1ec15c3c49fa3d381cf66f529217c17f63517fb13743aedd3ab4311c8",
+    "meshes/sponza/NewSponza_Main_glTF_003_image10.dds": "960b1f3d12bc4f0fd53cb5c8b4477ed1587ada58f6bae35b0d6b3c5f58607443",
+    "meshes/sponza/NewSponza_Main_glTF_003_image11.dds": "b8b4e31d1c62de9cc79bff34655337f20b19a8959b5019f7f90e495db32e9b1d",
+    "meshes/sponza/NewSponza_Main_glTF_003_image12.dds": "e9574821ad7476fca5dfbe7970638e2e1f3fc296124e7421fd50a85bb1b76eda",
+    "meshes/sponza/NewSponza_Main_glTF_003_image13.dds": "37cb4487a2a051cdfdd6ea39b072e3d831e1a9b7cc1a39b7e8841b248d7e4ed1",
+    "meshes/sponza/NewSponza_Main_glTF_003_image14.dds": "c65b9dc36cbbe27a5eb1deee881b616cb934c8c8342041e700dde50ee9b0eb51",
+    "meshes/sponza/NewSponza_Main_glTF_003_image15.dds": "b028dd64a5e14159adb3f9b7451b7fb373b09a5d772dbe83251bc102b0ce158f",
+    "meshes/sponza/NewSponza_Main_glTF_003_image16.dds": "5b02f664a2f37f33013e8b61649a9430244716ffb6c3349a2d3b309af56d110f",
+    "meshes/sponza/NewSponza_Main_glTF_003_image17.dds": "2108efcd2f70e7811e728196c055418a91c05e95b90017573785e48fc129e96e",
+    "meshes/sponza/NewSponza_Main_glTF_003_image18.dds": "b19441d32016d0679bced0174e8d02e2d4b3e8aa81d86d44d51e297922d69449",
+    "meshes/sponza/NewSponza_Main_glTF_003_image19.dds": "a545af9d6aea26bf4782d8bcfd9857222f2c400e6d7977ff47e34ea658e9fb28",
+    "meshes/sponza/NewSponza_Main_glTF_003_image2.dds": "b3d21463607b87d30944ab22fcb1557626135a124b015b1bcd61abfd701a7d3c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image20.dds": "3304c7b9987c21c0c63ebab0265e4a16ed06fef0eabd800eab54cc7019de6729",
+    "meshes/sponza/NewSponza_Main_glTF_003_image21.dds": "8f33f0b3ac4eac4f3cc23ed66ce3509c50170ee4d69a15363816ba6a041f15a9",
+    "meshes/sponza/NewSponza_Main_glTF_003_image22.dds": "fedaee9e03a4de326fb865496ea4b7f8f053e319c8e870ecda51e3091ecf73f0",
+    "meshes/sponza/NewSponza_Main_glTF_003_image23.dds": "45ebf0dbf8b3a44f2d54433135f887206cecf62e918583ae163a0e34b88df090",
+    "meshes/sponza/NewSponza_Main_glTF_003_image24.dds": "afee85feb1a931afc6d1b934ec9c31953f604a6bc1a794677a11ced853171544",
+    "meshes/sponza/NewSponza_Main_glTF_003_image25.dds": "5946de8b2b8c75762bc5b7307a2a6f26ca7bbd2c41315953ef142c1e68211e37",
+    "meshes/sponza/NewSponza_Main_glTF_003_image26.dds": "b2713b54b4e7f9eb3cacc2807649916654d3b238f1cb42a9e162942be6d2f680",
+    "meshes/sponza/NewSponza_Main_glTF_003_image27.dds": "6ad13b8f820cdfbe61226206e7cb9981623383edaa8181ff528d0af5cf969bf7",
+    "meshes/sponza/NewSponza_Main_glTF_003_image28.dds": "8efd9d1d718119f1a833c64243d49272c3d0e1b44a4be3ee4f194c8eaa6ad815",
+    "meshes/sponza/NewSponza_Main_glTF_003_image29.dds": "47afd4b359f172a89b6cc877b5572c1e3325c5c59f4c603fc5c608292698172c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image3.dds": "a4ee89b25eb6a5dff0403e80e0e25a4c6c3bc16a82ddd4197c6dcbff2af52a96",
+    "meshes/sponza/NewSponza_Main_glTF_003_image30.dds": "a38d90bfd2bc757dc4605c0141c851d40f33ea0ac52382eef8f62c8f1d08912b",
+    "meshes/sponza/NewSponza_Main_glTF_003_image31.dds": "e1211c36f12db4f4a64d4df795574dfc11aae931f9e71eb38b45c0aabb09d798",
+    "meshes/sponza/NewSponza_Main_glTF_003_image32.dds": "3b9e8ee6527129a2eb364c40ca8a010193ca4d15710bb22e9e4f7306c6eb206a",
+    "meshes/sponza/NewSponza_Main_glTF_003_image33.dds": "5626da71054d39edd68423b7aa3e74e2f0aa07dd60b3742c923bce09ab2fddd4",
+    "meshes/sponza/NewSponza_Main_glTF_003_image34.dds": "7a1bf8adc56e7d3839bfc391f69751ff74d985af39458fc613335f1dfd56dc6a",
+    "meshes/sponza/NewSponza_Main_glTF_003_image35.dds": "d88e53bd69dc54c092ee2f8b65ee6d044bc98703f425493f2e19a0ad27095e2f",
+    "meshes/sponza/NewSponza_Main_glTF_003_image36.dds": "f3d1f91bb48e29081e883456dada6f8fbe92d4a2b4d1cb6fb86cedd9bbeecbe3",
+    "meshes/sponza/NewSponza_Main_glTF_003_image37.dds": "e9d9459c2d3b96237aef2dd1e5d44f56847f2b012357792f4acb66e63163bffd",
+    "meshes/sponza/NewSponza_Main_glTF_003_image38.dds": "11e08c77eac703e04f8b831ae09689eb59c1b8e82db569f4f852f15f135e5c5c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image39.dds": "345fd5c6c5da4f63404e8e9162c04cff8e94927bc0ea61dede39044c6dff1fd9",
+    "meshes/sponza/NewSponza_Main_glTF_003_image4.dds": "3c51c0e65fd85a790545ed6d81011f969634fc44e9617d291d67611220d8ea95",
+    "meshes/sponza/NewSponza_Main_glTF_003_image40.dds": "a90fc5bee9879c98b8e295f8246c362b9dd0232b9d647a42875dde17c7db9373",
+    "meshes/sponza/NewSponza_Main_glTF_003_image41.dds": "b887d8cd32d594fa136d107f10bf22bc639ee56cdce2e6b4e340cac17f778477",
+    "meshes/sponza/NewSponza_Main_glTF_003_image42.dds": "09bbd49ab91407904b49e1098557258781d468cc82723b496cc34221a78cd084",
+    "meshes/sponza/NewSponza_Main_glTF_003_image43.dds": "48672e8ea50163e1b89b58503a303cb4466f792d818ef52619e2cbc9d58420c1",
+    "meshes/sponza/NewSponza_Main_glTF_003_image44.dds": "24e3de1c9ce86aa2eeb86b45e6a4d80c16b40011ac79e77090fff65d00e7d94d",
+    "meshes/sponza/NewSponza_Main_glTF_003_image45.dds": "ad09d2b7957bb1a93695226b8d8bf8acee065f486a5ba905b4991ce9bd18a9c3",
+    "meshes/sponza/NewSponza_Main_glTF_003_image46.dds": "e99fc895e72a0a090a5f30a5f1b2f23846967eda650070998f63fff66942613c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image47.dds": "8b4286b40f3ab590c3815f77ddc5758e23cf4bbef5530aa6be6b7208925ef2e4",
+    "meshes/sponza/NewSponza_Main_glTF_003_image48.dds": "5aecf70233b709cfa52c62ebc0529aa8f73c5e97054f86a0b112d79f6d3750c0",
+    "meshes/sponza/NewSponza_Main_glTF_003_image49.dds": "8bfc5742947fa549992efc6cbbb9acbef9d826b21250c3c31f64a1b50e3e29db",
+    "meshes/sponza/NewSponza_Main_glTF_003_image5.dds": "32e215c66c32944cedb8a00706d29239e85d15e541b5b2ed89c8db4aaa9247c3",
+    "meshes/sponza/NewSponza_Main_glTF_003_image50.dds": "6243e0c8394b649382efb49872898defffab10c20fa58df234af3dd0f494df5c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image51.dds": "ba204ecbc2be0d87336126eefff14fdaf9ee025496ff475a81001e79f4618c5d",
+    "meshes/sponza/NewSponza_Main_glTF_003_image52.dds": "cb7f3aaafa0b8c05d56c9d4858c240aff49934254194bb288fd3d9ebe22d0af9",
+    "meshes/sponza/NewSponza_Main_glTF_003_image53.dds": "f5a3bd5106fe0eff4648627189a0b4bfaaa3eeb2cc7b40f8790f33d9b0f0eff4",
+    "meshes/sponza/NewSponza_Main_glTF_003_image54.dds": "acc0e2c6ea9454448acc4c32b309c1f6b805bb65ace614a157a32525bb23c719",
+    "meshes/sponza/NewSponza_Main_glTF_003_image55.dds": "a1f6e6f35a56941872b9e9944b1d3ac0297ff2be50a4a40bf70c144be5e82d03",
+    "meshes/sponza/NewSponza_Main_glTF_003_image56.dds": "61a7e9867d8037eae326c782883c354120e591252692119dd861ee6344a90395",
+    "meshes/sponza/NewSponza_Main_glTF_003_image57.dds": "5652fc3ecc9f049b6ef00878a859920cf5d3956d4d17cce5e0ce2eaedeb8437b",
+    "meshes/sponza/NewSponza_Main_glTF_003_image58.dds": "db4fbfbe3013d0039fc3b6f86617557a22d12b7e2fae5ef0313b8ce01930c361",
+    "meshes/sponza/NewSponza_Main_glTF_003_image59.dds": "b8028f96736d111909d4cb22d68a05e1629c191b03d9c7cec43d15ef66b8438e",
+    "meshes/sponza/NewSponza_Main_glTF_003_image6.dds": "521bbfda16d37c663532b3312974cc16ad5e665b80087e0442a8d929c3df88d1",
+    "meshes/sponza/NewSponza_Main_glTF_003_image60.dds": "0e171893e13d803e31299c34b640f268e1cdba1143825b19f7f370afc77f609d",
+    "meshes/sponza/NewSponza_Main_glTF_003_image61.dds": "e33dba6e81668f24b59f2c3d31f74f685b7c3e9ce8825faa400db7c2d2cf72a5",
+    "meshes/sponza/NewSponza_Main_glTF_003_image62.dds": "c4cf72e502cca7b1d3d0e9cf26b695633ce53aa2cbd0b635757adc7309a1d500",
+    "meshes/sponza/NewSponza_Main_glTF_003_image63.dds": "25c812a7e38fdc65212545659caccdb2ab82e59cb97e3b64f6e46e31bc7fcc23",
+    "meshes/sponza/NewSponza_Main_glTF_003_image64.dds": "f1043881407ed051fcc8463d1b59d1200252f62d4c409cca26d858a23032a03c",
+    "meshes/sponza/NewSponza_Main_glTF_003_image65.dds": "72898aacd19d712d388cc6047f09cacf4b266798c5934edd91267c2709dbf303",
+    "meshes/sponza/NewSponza_Main_glTF_003_image66.dds": "a75363b4980e40093694fb1aa223b7e15f9cd81ddbe160ae7c730774d58adf3e",
+    "meshes/sponza/NewSponza_Main_glTF_003_image67.dds": "f653647185a60f1cb5e78c7794c03916b1574a0a65ad4a91f08de0ad43f89cd5",
+    "meshes/sponza/NewSponza_Main_glTF_003_image68.dds": "46e081f33cea07b181241e09dc8eb4b80515c024306dcbe736f0ee3c7f1ee514",
+    "meshes/sponza/NewSponza_Main_glTF_003_image69.dds": "e101eddc89cda3b2f2fbd4826a5b4e5eab431fabda9665591592f73d13a8ce2f",
+    "meshes/sponza/NewSponza_Main_glTF_003_image7.dds": "0809634068fac46847c2fbc4006b6e797f35ce42f513daaf2416143249010400",
+    "meshes/sponza/NewSponza_Main_glTF_003_image70.dds": "0923311bb8dbead7ca16c191c2cf21e30b4d67637016bc6c6176828ca02e6acc",
+    "meshes/sponza/NewSponza_Main_glTF_003_image71.dds": "b4710badfd355310c9f0052c91c26befc3afeb111ce8f9076bd586a79dd030d5",
+    "meshes/sponza/NewSponza_Main_glTF_003_image8.dds": "437352d7c9a5183f2369163335fa0207defc1a4357437d42aaf7bd103a1cdc95",
+    "meshes/sponza/NewSponza_Main_glTF_003_image9.dds": "549bc3b463bf1f48821180c8050c0226c85d4f114506aa0373a3cdb1d6de04bc"
   },
-  "profile": "engine-pbr-opaque-bc3-normal-mips-v1",
+  "profile": "engine-pbr-opaque-bc3-bc5n-mips-v1",
   "schema_version": 1,
   "sources": {
     "flight_helmet": {
@@ -255,673 +255,5 @@
       "size_bytes": 3987608266,
       "url": "https://cdrdv2.intel.com/v1/dl/getContent/830833"
     }
-  },
-  "sponza_tangent_repairs": {
-    "changes": [
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.2819532457797322e-07,
-          -5.268713607620157e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 470
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          9.381394505680873e-08,
-          -5.268713607620157e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 471
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.2819532457797322e-07,
-          -5.268713607620157e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 472
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.625767254154198e-07,
-          -5.268713607620157e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 473
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          8.873586665458788e-08,
-          -3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 474
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          3.779458523922585e-08,
-          -3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 475
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          8.873586665458788e-08,
-          -3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 476
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.3967715517537727e-07,
-          -3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 477
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          1.0
-        ],
-        "before": [
-          0.7071120738983154,
-          -2.708657802941161e-06,
-          -0.7071014642715454,
-          1.0
-        ],
-        "mesh": 43,
-        "vertex": 1649
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.1417276358279688e-13,
-          8.037885264413963e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          -3.1158916158346983e-07,
-          -1.0417768407933181e-06,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2354
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.1417276358279688e-13,
-          8.037885264413963e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          4.92042431687878e-07,
-          -1.0417763860459672e-06,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2357
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.2588951962041323e-13,
-          -7.511868188194421e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          2.030157475019223e-06,
-          1.9263673323166586e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2374
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.748982767424065e-13,
-          -9.081960388396637e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.7673618231128785e-06,
-          3.2523766435588186e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2375
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          5.444529165288259e-07,
-          4.5783824020873e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2384
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          -8.320988058585499e-07,
-          4.5783824020873e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2385
-      },
-      {
-        "accessor": 818,
-        "after": [
-          1.6900641242045822e-07,
-          1.2698629853809956e-13,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.371138828673793e-08,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2417
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.371138828673793e-08,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2423
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.2389386938593816e-07,
-          -4.4067268551665345e-14,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          7.441648790518229e-07,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2433
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.128771113719564e-13,
-          9.768064055009038e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          -1.9394356343127583e-08,
-          2.556492972871638e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2436
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.128771113719564e-13,
-          9.768064055009038e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          1.2158515971805173e-08,
-          2.556495815042581e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2437
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.128771113719564e-13,
-          9.768064055009038e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          -1.9394356343127583e-08,
-          2.556492972871638e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2438
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.128771113719564e-13,
-          9.768065347478746e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          -5.094722865806034e-08,
-          2.556490130700695e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2439
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.371138828673793e-08,
-          -7.670474815313355e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2443
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          9.872891268969397e-07,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2453
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          0.0,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          9.347881473331654e-07,
-          -3.224945430702064e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2455
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.8119908418157138e-07,
-          1.0,
-          -3.720170059593603e-14,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          1.8140121937904041e-06,
-          -7.320068107219413e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2456
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -1.4627659083998878e-07,
-          -6.053863736265458e-14,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          9.22935441849404e-07,
-          2.569296100318752e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2457
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          -1.7843248656390642e-08,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2458
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          7.075867074490816e-07,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2459
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.843306555812887e-07,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2460
-      },
-      {
-        "accessor": 818,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.371138828673793e-08,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2461
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -2.1179782550007076e-07,
-          -4.699802626608775e-14,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          -1.0,
-          4.371138828673793e-08,
-          3.3776623808989825e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2469
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.0048974918560345e-13,
-          7.890082952352368e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          3.694772487961018e-08,
-          -7.519216183027311e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2476
-      },
-      {
-        "accessor": 818,
-        "after": [
-          -2.075576865934181e-08,
-          1.0,
-          1.1889790892696773e-15,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          -4.371138828673793e-08,
-          -4.275416358723305e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2477
-      },
-      {
-        "accessor": 818,
-        "after": [
-          1.7394283347016426e-08,
-          1.0,
-          -1.1536163107547575e-15,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          -3.3818317035638756e-09,
-          -3.1701046054877224e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2478
-      },
-      {
-        "accessor": 818,
-        "after": [
-          3.0048972208054914e-13,
-          7.890081659882661e-20,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          1.1760683804595828e-07,
-          -7.519227551711083e-08,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2479
-      },
-      {
-        "accessor": 818,
-        "after": [
-          1.3996823611250875e-07,
-          2.042501875910898e-14,
-          1.0,
-          -1.0
-        ],
-        "before": [
-          1.0,
-          4.5834411821488175e-07,
-          -1.7535401752866164e-07,
-          -1.0
-        ],
-        "mesh": 43,
-        "vertex": 2483
-      },
-      {
-        "accessor": 1848,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          0.8660253882408142,
-          0.0,
-          -0.5,
-          -1.0
-        ],
-        "mesh": 89,
-        "vertex": 4147
-      },
-      {
-        "accessor": 1848,
-        "after": [
-          0.0,
-          1.0,
-          0.0,
-          -1.0
-        ],
-        "before": [
-          0.8660253882408142,
-          -4.50396555988497e-15,
-          -0.5000000596046448,
-          -1.0
-        ],
-        "mesh": 89,
-        "vertex": 4148
-      }
-    ],
-    "recipe": "For each pinned invalid tangent, project the least-aligned positive coordinate axis onto the normalized source normal plane, normalize in float64, round to float32, preserve handedness. Tie order X Y Z. Change only the 39 pinned tangent VEC4 entries."
   }
 }

@@ -1,6 +1,9 @@
 #include "test_helper.hpp"
 #include "asset_test_helper.hpp"
+#include "gltf_test_writer.hpp"
 
+#include <asset_processing/dds.hpp>
+#include <asset_processing/tangents.hpp>
 #include <resource_loader/resource_loader.hpp>
 #include <resource_paths.hpp>
 #include <utility.hpp>
@@ -88,6 +91,9 @@ TEST(ResourceLoaderOwnership, texture_loading_registers_with_the_supplied_materi
 
 namespace
 {
+using GltfTestWriter::GlbAsset;
+using GltfTestWriter::load_glb_template;
+
 std::string encode_base64(const std::vector<unsigned char>& bytes)
 {
 	constexpr std::string_view ALPHABET =
@@ -239,81 +245,6 @@ void add_msft_texture_dds(
 	}
 }
 
-std::vector<unsigned char> decode_base64(const std::string_view encoded)
-{
-	constexpr std::string_view ALPHABET =
-		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	std::vector<unsigned char> bytes;
-	uint32_t value = 0;
-	int bits = 0;
-	for (const char character : encoded)
-	{
-		const auto digit = ALPHABET.find(character);
-		if (digit == std::string_view::npos)
-			break;
-		value = (value << 6) | static_cast<uint32_t>(digit);
-		bits += 6;
-		if (bits >= 8)
-		{
-			bits -= 8;
-			bytes.push_back(static_cast<unsigned char>(value >> bits));
-		}
-	}
-	return bytes;
-}
-
-// A glTF document whose buffers are merged into one GLB binary chunk (buffer 0).
-struct GlbAsset
-{
-	nlohmann::json document;
-	std::vector<unsigned char> bin;
-
-	size_t append(const void* data, const size_t size)
-	{
-		bin.resize((bin.size() + 3) & ~size_t(3), 0);
-		const size_t offset = bin.size();
-		const auto* bytes = static_cast<const unsigned char*>(data);
-		bin.insert(bin.end(), bytes, bytes + size);
-		return offset;
-	}
-
-	unsigned char* accessor_data(const size_t accessor_index)
-	{
-		const auto& accessor = document["accessors"].at(accessor_index);
-		const auto& view = document["bufferViews"].at(accessor["bufferView"].get<size_t>());
-		return bin.data() + view.value("byteOffset", size_t(0)) + accessor.value("byteOffset", size_t(0));
-	}
-};
-
-GlbAsset load_glb_template(const std::string_view filename)
-{
-	const auto template_path = ResourcePaths::get_model(filename);
-	GlbAsset asset;
-	std::ifstream(template_path) >> asset.document;
-	std::vector<size_t> buffer_offsets;
-	for (const auto& buffer : asset.document["buffers"])
-	{
-		const auto uri = buffer.at("uri").get<std::string>();
-		std::vector<unsigned char> bytes;
-		if (uri.starts_with("data:"))
-			bytes = decode_base64(std::string_view(uri).substr(uri.find(',') + 1));
-		else
-		{
-			std::ifstream input(template_path.parent_path() / uri, std::ios::binary);
-			bytes.assign(std::istreambuf_iterator<char>(input), {});
-		}
-		buffer_offsets.push_back(asset.append(bytes.data(), bytes.size()));
-	}
-	for (auto& view : asset.document["bufferViews"])
-	{
-		view["byteOffset"] = view.value("byteOffset", size_t(0))
-			+ buffer_offsets.at(view["buffer"].get<size_t>());
-		view["buffer"] = 0;
-	}
-	asset.document["buffers"] = nlohmann::json::array({ nlohmann::json::object() });
-	return asset;
-}
-
 class GeneratedGlb
 {
 public:
@@ -322,26 +253,7 @@ public:
 		static uint32_t sequence = 0;
 		path = ResourcePaths::get_test_data_path()
 			/ fmt::format("krisp_test_{}_{}.glb", prefix, sequence++);
-		asset.bin.resize((asset.bin.size() + 3) & ~size_t(3), 0);
-		asset.document["buffers"][0]["byteLength"] = asset.bin.size();
-		std::string json = asset.document.dump();
-		json.resize((json.size() + 3) & ~size_t(3), ' ');
-
-		std::ofstream output(path, std::ios::binary);
-		const auto write_u32 = [&output](const uint32_t value)
-		{
-			output.write(reinterpret_cast<const char*>(&value), sizeof(value));
-		};
-		write_u32(0x46546C67); // "glTF"
-		write_u32(2);
-		write_u32(static_cast<uint32_t>(12 + 8 + json.size() + 8 + asset.bin.size()));
-		write_u32(static_cast<uint32_t>(json.size()));
-		write_u32(0x4E4F534A); // "JSON"
-		output.write(json.data(), static_cast<std::streamsize>(json.size()));
-		write_u32(static_cast<uint32_t>(asset.bin.size()));
-		write_u32(0x004E4942); // "BIN\0"
-		output.write(reinterpret_cast<const char*>(asset.bin.data()),
-			static_cast<std::streamsize>(asset.bin.size()));
+		GltfTestWriter::write_glb(path, std::move(asset));
 	}
 
 	GeneratedGlb(const GeneratedGlb&) = delete;
@@ -357,19 +269,26 @@ public:
 	std::string filename() const { return path.filename().string(); }
 };
 
-GeneratedGlb generate_glb_dds(const GeneratedDDS& dds)
+// The DDS image is the base colour texture, or the normal map when normal_map is set.
+GeneratedGlb generate_glb_dds(const std::span<const std::byte> dds, const bool normal_map = false)
 {
 	auto asset = load_glb_template("static_mesh_textured.gltf");
 	auto& document = asset.document;
 	document["bufferViews"].push_back({
 		{ "buffer", 0 },
-		{ "byteOffset", asset.append(dds.contents.data(), dds.contents.size()) },
-		{ "byteLength", dds.contents.size() },
+		{ "byteOffset", asset.append(dds.data(), dds.size()) },
+		{ "byteLength", dds.size() },
 	});
 	add_msft_texture_dds(document, {
 		{ "bufferView", document["bufferViews"].size() - 1 },
 		{ "mimeType", "image/vnd-ms.dds" },
 	});
+	if (normal_map)
+	{
+		auto& material = document["materials"][0];
+		material["normalTexture"] = material["pbrMetallicRoughness"]["baseColorTexture"];
+		material["pbrMetallicRoughness"].erase("baseColorTexture");
+	}
 	return GeneratedGlb("dds", std::move(asset));
 }
 
@@ -1300,7 +1219,7 @@ TEST(ResourceLoaderTexturedPbr, imports_glb_buffer_view_msft_texture_dds)
 {
 	constexpr uint32_t DXT5 = 0x35545844;
 	GeneratedDDS dds(4, 4, 3, DXT5);
-	const auto resource = generate_glb_dds(dds);
+	const auto resource = generate_glb_dds(std::as_bytes(std::span(dds.contents)));
 
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
@@ -1309,6 +1228,43 @@ TEST(ResourceLoaderTexturedPbr, imports_glb_buffer_view_msft_texture_dds)
 	ASSERT_NE(texture, nullptr);
 	EXPECT_EQ(texture->format, ETextureFormat::BC3);
 	EXPECT_EQ(texture->mip_sizes, (std::vector<size_t>{ 16, 16, 16 }));
+}
+
+TEST(ResourceLoaderTexturedPbr, imports_dx10_and_ati2_bc5_normal_maps)
+{
+	const std::vector<std::vector<std::byte>> levels(3, std::vector<std::byte>(16));
+	const auto dx10 = AssetProcessing::write_dds(AssetProcessing::DdsFormat::BC5, 4, 4, levels);
+	const GeneratedDDS ati2(4, 4, 3, 0x32495441); // "ATI2"
+	for (const auto dds : { std::span<const std::byte>(dx10), std::as_bytes(std::span(ati2.contents)) })
+	{
+		const auto resource = generate_glb_dds(dds, true);
+		ECS ecs;
+		const auto model = TestAssets::load_model(ecs, resource.filename());
+		const auto* texture = find_texture_material(
+			model.meshes[0].renderables[0], ETextureSemantic::NORMAL);
+		ASSERT_NE(texture, nullptr);
+		EXPECT_EQ(texture->format, ETextureFormat::BC5);
+		EXPECT_EQ(texture->mip_sizes, (std::vector<size_t>{ 16, 16, 16 }));
+	}
+}
+
+TEST(ResourceLoaderTexturedPbr, rejects_bc5_base_color_naming_material_and_slot)
+{
+	const GeneratedDDS ati2(4, 4, 1, 0x32495441); // "ATI2"
+	const auto resource = generate_glb_dds(std::as_bytes(std::span(ati2.contents)));
+	try
+	{
+		ECS ecs;
+		(void)TestAssets::load_model(ecs, resource.filename());
+		FAIL() << "Expected ResourceLoadError";
+	}
+	catch (const ResourceLoadError& error)
+	{
+		const std::string message(error.what());
+		EXPECT_NE(message.find("BC5"), std::string::npos) << message;
+		EXPECT_NE(message.find("material 0"), std::string::npos) << message;
+		EXPECT_NE(message.find("baseColorTexture"), std::string::npos) << message;
+	}
 }
 
 TEST(ResourceLoaderGeometry, imports_meshopt_compressed_and_quantized_geometry)
@@ -1953,4 +1909,46 @@ TEST(ResourceLoaderVariants, strict_mode_turns_import_warnings_into_errors)
 	EXPECT_THROW(
 		TestAssets::load_model_document(general_loader_ecs, "import_variants.gltf", options),
 		ResourceLoadError);
+}
+
+TEST(ResourceLoaderTexturedPbr, generates_frames_in_gltf_space_before_basis_conversion)
+{
+	const auto [positions, texcoords, indices] = GltfTestWriter::mirrored_grid();
+	auto asset = load_glb_template("normal_mapped_missing_tangents.gltf");
+	asset.replace_accessor(0, positions, 5126);
+	asset.replace_accessor(2, texcoords, 5126);
+	asset.replace_accessor(3, indices, 5125);
+	asset.document["meshes"][0]["primitives"][0]["attributes"].erase("NORMAL");
+	const GeneratedGlb resource("gltf_space_frames", std::move(asset));
+
+	ECS ecs;
+	const auto model = TestAssets::load_model(ecs, resource.filename());
+	const auto& mesh = dynamic_cast<const TexMesh&>(
+		ecs.get_mesh_system().get(model.meshes[0].renderables[0].mesh_owner->get_id()));
+
+	auto normals = AssetProcessing::generate_normals(positions, indices);
+	for (auto& normal : normals)
+		normal = glm::normalize(normal);
+	const auto expected = AssetProcessing::generate_tangents(positions, normals, texcoords, indices);
+	ASSERT_GT(expected.source_vertices.size(), positions.size());
+	const auto& vertices = mesh.get_vertices();
+	ASSERT_EQ(vertices.size(), expected.source_vertices.size());
+	const auto reflect_x = [](auto value)
+	{
+		value.x = -value.x;
+		return value;
+	};
+	for (size_t vertex = 0; vertex < vertices.size(); ++vertex)
+	{
+		const auto source = expected.source_vertices[vertex];
+		const auto& tangent = expected.tangents[vertex];
+		EXPECT_EQ(vertices[vertex].pos, reflect_x(positions[source]));
+		EXPECT_EQ(vertices[vertex].normal, reflect_x(normals[source]));
+		EXPECT_EQ(vertices[vertex].texCoord, texcoords[source]);
+		EXPECT_EQ(vertices[vertex].tangent, glm::vec4(-tangent.x, tangent.y, tangent.z, -tangent.w));
+	}
+	auto expected_indices = expected.indices;
+	for (size_t corner = 0; corner < expected_indices.size(); corner += 3)
+		std::swap(expected_indices[corner + 1], expected_indices[corner + 2]);
+	EXPECT_EQ(mesh.get_indices(), expected_indices);
 }

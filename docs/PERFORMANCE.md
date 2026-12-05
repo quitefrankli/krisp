@@ -108,7 +108,7 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 - Decoded RGBA8 images cost `4 × w × h` bytes per level; normal-map chains add
   ~⅓ (up to ~2× for very thin images) and CPU filtering at load. Images without
   mips alias under minification.
-- BC3 DDS stays compressed (~1 byte/pixel) on upload and sampling.
+- BC3 and BC5 DDS stay compressed (~1 byte/pixel) on upload and sampling.
 - Decoded images, GPU images, and samplers are shared across users with
   compatible semantics; each distinct material binding still uses descriptors.
 - MikkTSpace can split vertices at tangent seams.
@@ -178,7 +178,14 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 - Resource-loading translation units, including stb image decoding and
   MikkTSpace, always compile at `-O3`, including Debug.
 - Generating missing tangents runs MikkTSpace over every triangle (about 1 s
-  per million triangles); assets that ship TANGENT avoid it.
+  per million triangles) plus vertex deduplication; assets that ship TANGENT
+  avoid it.
+- `asset_optimizer` output removes both dominant costs: tangents are baked and
+  textures are BC3/BC5 DDS uploaded without decoding. For a 5M-triangle model
+  with three 4K-8K textures, CPU import falls from about 6.3 s to 0.25 s. The
+  trade-off is file size: views are stored uncompressed and DDS mip chains
+  are larger than JPEG/PNG (45 MB meshopt GLB to 300 MB), so first-touch file
+  reads grow accordingly.
 
 ### Observation
 

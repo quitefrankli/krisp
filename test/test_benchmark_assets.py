@@ -2,16 +2,47 @@ import hashlib
 import json
 import stat
 import struct
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import PIL
-from PIL import Image
-
 from applications.benchmarks.performance import benchmark_assets as assets
+
+
+def _write_png_header(path: Path, width: int, height: int) -> None:
+	path.write_bytes(assets.PNG_SIGNATURE + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height))
+
+
+def _write_dds(path: Path, width: int, height: int, *, bc5: bool = False, levels: int | None = None) -> None:
+	levels = levels or max(width, height).bit_length()
+	sizes = [max(1, (max(1, width >> level) + 3) // 4) * max(1, (max(1, height >> level) + 3) // 4) * 16
+		for level in range(levels)]
+	header = bytearray(assets.DDS_HEADER_SIZE)
+	header[:4] = assets.DDS_MAGIC
+	struct.pack_into("<7I", header, 4, 124, 0x81007 | (0x20000 if levels > 1 else 0), height, width, sizes[0], 0, levels)
+	struct.pack_into("<II4s", header, 76, 32, 0x4, b"DX10" if bc5 else b"DXT5")
+	struct.pack_into("<I", header, 108, 0x1000 | (0x400008 if levels > 1 else 0))
+	if bc5:
+		header += struct.pack("<5I", assets.DXGI_FORMAT_BC5_UNORM, 3, 0, 1, 0)
+	path.write_bytes(bytes(header) + bytes(sum(sizes)))
+
+
+def _stub_optimizer(root: Path, *, fail: bool = False) -> Path:
+	"""Write an executable stand-in for asset_optimizer that copies its input and writes a report."""
+	path = root / ("failing_optimizer" if fail else "stub_optimizer")
+	path.write_text(f"""#!{sys.executable}
+import shutil, sys
+if {fail!r}:
+	sys.exit("fixture failure")
+source, output, _, report = sys.argv[1:5]
+shutil.copyfile(source, output)
+open(report, "w").write('{{"schema_version": 1, "primitives": [], "images": []}}')
+""")
+	path.chmod(0o755)
+	return path
 
 
 class BenchmarkAssetPreparationTests(unittest.TestCase):
@@ -19,24 +50,6 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 		expected = Path(assets.__file__).resolve().parents[3] / "build" / "benchmark-assets"
 		self.assertEqual(assets.default_cache_path(), expected)
 		self.assertEqual(assets.build_parser().parse_args([]).default_asset_cache, expected)
-
-	def test_tangent_repair_changes_only_pinned_bytes_and_rejects_other_sources(self):
-		before = [1.0, 0.0, 0.0, -1.0]
-		after = [0.0, 1.0, 0.0, -1.0]
-		buffer = b"prefix!!" + struct.pack("<4f", *before) + b"suffix"
-		model = {
-			"buffers": [{"uri": "fixture.bin"}],
-			"bufferViews": [{"byteOffset": 8, "byteLength": 16}],
-			"accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC4", "count": 1}],
-			"meshes": [{"primitives": [{"attributes": {"TANGENT": 0}}]}],
-		}
-		repairs = [{"mesh": 0, "accessor": 0, "vertex": 0, "before": before, "after": after}]
-		with tempfile.TemporaryDirectory() as temporary:
-			out = Path(temporary)
-			self.assertEqual(assets._repair_pinned_tangents(model, [buffer], out, repairs), 1)
-			self.assertEqual((out / "fixture.bin").read_bytes(), b"prefix!!" + struct.pack("<4f", *after) + b"suffix")
-			with self.assertRaisesRegex(assets.AssetPreparationError, "approved source value"):
-				assets._repair_pinned_tangents(model, [b"prefix!!" + struct.pack("<4f", *after) + b"suffix"], out, repairs)
 
 	def test_source_hash_mismatch_fails_closed(self):
 		with tempfile.TemporaryDirectory() as temporary:
@@ -51,184 +64,61 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 				assets._safe_relative_path(path)
 		self.assertEqual(assets._safe_relative_path("textures/base.png"), Path("textures/base.png"))
 
-	def test_png_conversion_writes_deterministic_single_level_bc3_and_preserves_source(self):
+	def _texture_fixture(self, root: Path) -> tuple[dict, Path, dict, Path]:
+		source_gltf = root / "source" / "model.gltf"
+		runtime_gltf = root / "runtime" / "model.gltf"
+		source_gltf.parent.mkdir()
+		runtime_gltf.parent.mkdir()
+		_write_png_header(source_gltf.parent / "base.png", 8, 4)
+		_write_png_header(source_gltf.parent / "normal.png", 8, 4)
+		_write_dds(runtime_gltf.parent / "base.dds", 8, 4)
+		_write_dds(runtime_gltf.parent / "normal.dds", 8, 4, bc5=True)
+		materials = [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "normalTexture": {"index": 1}}]
+		source = {"materials": materials, "textures": [{"source": 0}, {"source": 1}],
+			"images": [{"uri": "base.png"}, {"uri": "normal.png"}]}
+		runtime = {"materials": json.loads(json.dumps(materials)),
+			"textures": [{"extensions": {"MSFT_texture_dds": {"source": index}}} for index in (0, 1)],
+			"images": [{"uri": "base.dds", "mimeType": "image/vnd-ms.dds"},
+				{"uri": "normal.dds", "mimeType": "image/vnd-ms.dds"}]}
+		return source, source_gltf, runtime, runtime_gltf
+
+	def test_texture_audit_records_bc3_and_bc5_full_chains(self):
 		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source = root / "source.png"
-			Image.new("RGBA", (8, 8), (40, 80, 120, 160)).save(source)
-			original = source.read_bytes()
-			first = root / "first.dds"
-			second = root / "second.dds"
-			self.assertEqual(assets._convert_png_to_dds(source, first), (8, 8, 64))
-			assets._convert_png_to_dds(source, second)
-			self.assertEqual(first.read_bytes(), second.read_bytes())
-			self.assertEqual(source.read_bytes(), original)
-			with Image.open(first) as decoded:
-				self.assertEqual(decoded.size, (8, 8))
-				self.assertEqual(decoded.mode, "RGBA")
-				for actual, expected in zip(decoded.getpixel((2, 1)), (40, 80, 120, 160)):
-					self.assertLessEqual(abs(actual - expected), 8)
-			self.assertEqual(struct.unpack_from("<I", first.read_bytes(), 20)[0], 64)
-			self.assertEqual(assets._dds_info(first), (8, 8, 64))
-
-	def test_normal_png_conversion_writes_full_normalized_mip_chain(self):
-		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source = root / "normal.png"
-			Image.new("RGBA", (5, 3), (200, 128, 128, 255)).save(source)
-			output = root / "normal.dds"
-			assets._convert_png_to_dds(source, output, normal_map=True)
-			info = assets._dds_chain_info(output)
-			self.assertEqual((info["width"], info["height"], info["mip_levels"]), (5, 3, 3))
-			self.assertEqual(info["level_dimensions"], [(5, 3), (2, 1), (1, 1)])
-			self.assertEqual(info["payload_bytes"], output.stat().st_size - assets.DDS_HEADER_SIZE)
-			header = output.read_bytes()
-			self.assertNotEqual(struct.unpack_from("<I", header, 8)[0] & 0x20000, 0)
-			self.assertEqual(struct.unpack_from("<I", header, 108)[0] & 0x400008, 0x400008)
-			with Image.open(output) as decoded:
-				self.assertEqual(decoded.size, (5, 3))
-				self.assertEqual(decoded.mode, "RGBA")
-				red, _, blue, _ = decoded.getpixel((2, 1))
-				self.assertGreater(red, 190)
-				self.assertLess(abs(blue - 128), 10)
-
-	def test_one_pixel_normal_dds_has_no_mipmap_header_flags(self):
-		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source = root / "normal.png"
-			Image.new("RGBA", (1, 1), (128, 128, 255, 90)).save(source)
-			output = root / "normal.dds"
-			assets._convert_png_to_dds(source, output, normal_map=True)
-			info = assets._dds_chain_info(output)
-			header = output.read_bytes()
-			self.assertEqual(info["mip_levels"], 1)
-			self.assertEqual(struct.unpack_from("<I", header, 28)[0], 0)
-			self.assertEqual(struct.unpack_from("<I", header, 8)[0] & 0x20000, 0)
-			self.assertEqual(struct.unpack_from("<I", header, 108)[0] & 0x400008, 0)
-
-	def test_opposing_normal_vectors_cancel_to_positive_z(self):
-		base = Image.new("RGBA", (2, 1))
-		base.putdata([(255, 128, 128, 0), (0, 127, 127, 100)])
-		levels = assets._normal_mip_chain(base)
-		self.assertEqual(levels[-1].getpixel((0, 0)), (128, 128, 255, 50))
-		for level in levels:
-			level.close()
-
-	def test_odd_normal_mip_uses_pillow_box_filtering(self):
-		base = Image.new("RGBA", (5, 1))
-		base.putdata([
-			(128, 128, 255, 0), (128, 128, 255, 20), (255, 128, 128, 40),
-			(128, 128, 255, 60), (128, 128, 255, 80),
-		])
-		levels = assets._normal_mip_chain(base)
-		self.assertEqual(list(levels[1].getdata()), [(185, 128, 241, 20), (128, 128, 255, 70)])
-		for level in levels:
-			level.close()
-
-	def test_shared_normal_and_color_image_is_split_by_semantic_use(self):
-		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source_root = root / "source"
-			output_root = root / "runtime"
-			source_root.mkdir()
-			Image.new("RGBA", (4, 4), (128, 128, 255, 255)).save(source_root / "shared.png")
-			model = {
-				"materials": [
-					{
-						"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-						"normalTexture": {"index": 0},
-					},
-					{"normalTexture": {"index": 1}},
-				],
-				"textures": [{"source": 0}, {"source": 0}],
-				"images": [{"uri": "shared.png", "mimeType": "image/png"}],
-			}
-			assets._convert_model_images_to_dds(model, source_root, output_root)
-			base_info = assets._validate_texture_sampler(model, model["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"], "base")
-			normal_info = assets._validate_texture_sampler(model, model["materials"][0]["normalTexture"], "normal")
-			normal_info_2 = assets._validate_texture_sampler(model, model["materials"][1]["normalTexture"], "second normal")
-			self.assertNotEqual(base_info, normal_info)
-			self.assertEqual(normal_info, normal_info_2)
-			self.assertEqual(len(model["images"]), 2)
-			self.assertEqual(assets._dds_chain_info(output_root / model["images"][base_info]["uri"])["mip_levels"], 1)
-			self.assertEqual(assets._dds_chain_info(output_root / model["images"][normal_info]["uri"])["mip_levels"], 3)
+			source, source_gltf, runtime, runtime_gltf = self._texture_fixture(Path(temporary))
 			metadata = {}
-			assets._add_texture_memory(metadata, model, output_root / "fixture.gltf")
+			assets._add_texture_memory(metadata, source, source_gltf, runtime, runtime_gltf)
 			memory = metadata["texture_memory"]
-			self.assertEqual(memory["runtime_mip_levels"], 3)
-			self.assertEqual(memory["bc3_runtime_bytes"], sum(item["bc3_runtime_bytes"] for item in memory["images"]))
-			self.assertEqual([item["mip_levels"] for item in memory["images"]], [1, 3])
+			self.assertEqual([(image["format"], image["mip_levels"]) for image in memory["images"]], [("BC3", 4), ("BC5", 4)])
+			# Each 8x4 chain stores 8x4, 4x2, 2x1 and 1x1 levels: 2 + 1 + 1 + 1 blocks of 16 bytes.
+			self.assertEqual(memory["runtime_payload_bytes_by_format"], {"BC3": 80, "BC5": 80})
+			self.assertEqual(memory["images"][1]["runtime_file_bytes"], assets.DDS_DX10_HEADER_SIZE + 80)
 
-	def test_normal_output_names_avoid_existing_color_paths(self):
-		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source_root = root / "source"
-			output_root = root / "runtime"
-			source_root.mkdir()
-			for name in ("shared.png", "shared.normal-2.png"):
-				Image.new("RGBA", (4, 4), (128, 128, 255, 255)).save(source_root / name)
-			model = {
-				"materials": [{
-					"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-					"normalTexture": {"index": 0},
-					"emissiveTexture": {"index": 1},
-				}],
-				"textures": [{"source": 0}, {"source": 1}],
-				"images": [
-					{"uri": "shared.png", "mimeType": "image/png"},
-					{"uri": "shared.normal-2.png", "mimeType": "image/png"},
-				],
-			}
-			assets._convert_model_images_to_dds(model, source_root, output_root)
-			uris = [image["uri"] for image in model["images"]]
-			self.assertEqual(len(uris), len(set(uris)))
-			self.assertTrue(all((output_root / uri).is_file() for uri in uris))
-
-	def test_gltf_conversion_uses_required_dds_extension_and_texture_metadata(self):
-		with tempfile.TemporaryDirectory() as temporary:
-			root = Path(temporary)
-			source_root = root / "source"
-			output_root = root / "runtime"
-			source_root.mkdir()
-			png = source_root / "base.png"
-			Image.new("RGBA", (4, 4), (10, 20, 30, 40)).save(png)
-			original = png.read_bytes()
-			model = {
-				"asset": {"version": "2.0"},
-				"materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
-				"textures": [{"source": 0}], "images": [{"uri": "base.png", "mimeType": "image/png"}],
-				"meshes": [],
-			}
-			assets._convert_model_images_to_dds(model, source_root, output_root)
-			assets._validate_gltf_basics(model, "converted fixture")
-			self.assertEqual(model["extensionsUsed"], ["MSFT_texture_dds"])
-			self.assertEqual(model["extensionsRequired"], ["MSFT_texture_dds"])
-			self.assertEqual(model["textures"], [{"extensions": {"MSFT_texture_dds": {"source": 0}}}])
-			self.assertEqual(model["images"], [{"uri": "base.dds", "mimeType": "image/vnd-ms.dds"}])
-			self.assertEqual(assets._validate_texture_sampler(model, {"index": 0}, "fixture"), 0)
-			self.assertEqual(png.read_bytes(), original)
-			self.assertFalse((output_root / "base.png").exists())
-			metadata = {}
-			assets._add_texture_memory(metadata, model, output_root / "fixture.gltf")
-			texture_memory = metadata["texture_memory"]
-			self.assertEqual(texture_memory["runtime_texture_format"], "BC3/DXT5")
-			self.assertEqual(texture_memory["compression_encoder"], "Pillow 11.3.0 DDS pixel_format=DXT5 default encoder")
-			self.assertEqual(texture_memory["runtime_mip_levels"], 1)
-			self.assertEqual(texture_memory["bc3_base_level_bytes"], 16)
-			self.assertEqual(texture_memory["rgba8_base_level_bytes"], 64)
-			self.assertEqual(texture_memory["images"][0]["format"], "BC3/DXT5")
-			self.assertEqual(texture_memory["images"][0]["mip_levels"], 1)
+	def test_texture_audit_rejects_wrong_format_size_chain_or_shared_slots(self):
+		for damage, message in (
+			(lambda root, runtime: _write_dds(root / "normal.dds", 8, 4), "expected BC5"),
+			(lambda root, runtime: _write_dds(root / "base.dds", 4, 4), "dimensions differ"),
+			(lambda root, runtime: _write_dds(root / "base.dds", 8, 4, levels=1), "incomplete mip chain"),
+			(lambda root, runtime: runtime["materials"][0]["normalTexture"].update(index=0), "incompatible texture slots"),
+			(lambda root, runtime: runtime["materials"][0].pop("normalTexture"), "bindings differ"),
+		):
+			with self.subTest(message=message), tempfile.TemporaryDirectory() as temporary:
+				source, source_gltf, runtime, runtime_gltf = self._texture_fixture(Path(temporary))
+				damage(runtime_gltf.parent, runtime)
+				with self.assertRaisesRegex(assets.AssetPreparationError, message):
+					assets._add_texture_memory({}, source, source_gltf, runtime, runtime_gltf)
 
 	def test_corrupt_dds_header_format_and_mip_chain_are_rejected(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)
 			valid = root / "valid.dds"
-			Image.new("RGBA", (4, 4), (10, 20, 30, 40)).save(valid, format="DDS", pixel_format="DXT5")
+			_write_dds(valid, 4, 4, bc5=True)
 			original = valid.read_bytes()
+			self.assertEqual(assets._dds_chain_info(valid)["format"], "BC5")
 			for name, damaged in (
 				("header", b"bad!" + original[4:]),
 				("format", original[:84] + b"DXT1" + original[88:]),
-				("mips", original[:28] + struct.pack("<I", 2) + original[32:]),
+				("dxgi", original[:128] + struct.pack("<I", 84) + original[132:]),
+				("mips", original[:28] + struct.pack("<I", 4) + original[32:]),
 				("cubemap", original[:112] + struct.pack("<I", 0x200) + original[116:]),
 				("payload", original[:-1]),
 			):
@@ -236,12 +126,74 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 					path = root / f"{name}.dds"
 					path.write_bytes(damaged)
 					with self.assertRaises(assets.AssetPreparationError):
-						assets._dds_info(path)
+						assets._dds_chain_info(path)
 
-	def test_converter_requires_exact_pillow_version_only_when_converting(self):
-		with patch.object(PIL, "__version__", "11.2.0"):
-			with self.assertRaisesRegex(assets.AssetPreparationError, "Pillow 11.3.0.*pip install Pillow==11.3.0"):
-				assets._convert_png_to_dds(Path("unused.png"), Path("unused.dds"))
+	def test_optimizer_receives_recipe_model_and_returns_its_report(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source_gltf = root / "source" / "model.gltf"
+			source_gltf.parent.mkdir()
+			runtime_gltf = root / "runtime" / "model.gltf"
+			model = {"asset": {"version": "2.0"}, "materials": [{"name": "recipe-adjusted"}]}
+			report = assets._run_optimizer(_stub_optimizer(root), model, source_gltf, runtime_gltf)
+			self.assertEqual(json.loads(runtime_gltf.read_text()), model)
+			self.assertEqual(report["schema_version"], 1)
+			self.assertEqual(list(source_gltf.parent.iterdir()), [], "recipe input and report are removed")
+			with self.assertRaisesRegex(assets.AssetPreparationError, "exit code 1: fixture failure"):
+				assets._run_optimizer(_stub_optimizer(root, fail=True), model, source_gltf, runtime_gltf)
+
+	def test_optimizer_summary_records_mesh_repairs_and_normal_map_error(self):
+		primitive = {"mesh_name": "wall", "vertices_before": 4, "vertices_after": 4, "generated_normals": False}
+		summary = assets._optimizer_summary({"schema_version": 1, "primitives": [
+			{**primitive, "mesh": 3, "primitive": 0, "tangents": "repaired", "repaired_tangents": 2},
+			{**primitive, "mesh": 3, "primitive": 1, "tangents": "repaired", "repaired_tangents": 1},
+			{**primitive, "mesh": 1, "primitive": 0, "tangents": "generated", "repaired_tangents": 0},
+		], "images": [
+			{"name": "image 1 (normal)", "format": "bc5", "angular_error": {"median_degrees": 1.5, "p95_degrees": 4.0}},
+			{"name": "wall (color)", "format": "bc3"},
+		]}, {"images": [{"name": "wall", "uri": "wall.png"}, {"uri": "wall_normal.png"}]})
+		self.assertEqual(summary, {
+			"repaired_tangents": 3,
+			"tangent_repairs_by_mesh": [{"mesh": 3, "mesh_name": "wall", "repaired_tangents": 3}],
+			"generated_tangent_primitives": 1,
+			"generated_normal_primitives": 0,
+			"normal_map_angular_error": [{"source_image": "wall_normal.png", "median_degrees": 1.5, "p95_degrees": 4.0}],
+		})
+
+	def test_missing_optimizer_fails_before_staging_with_build_command(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			lock = root / "assets.lock.json"
+			lock.write_text(json.dumps({"schema_version": 1, "profile": assets.PROFILE}))
+			missing = root / "build" / "release" / "tools" / "asset_optimizer"
+			with patch.object(assets, "_copy_pinned_sources", side_effect=AssertionError("must not stage")), \
+				self.assertRaisesRegex(assets.AssetPreparationError, f"meson compile -C {root / 'build' / 'release'} asset_optimizer"):
+				assets.prepare_assets(root / "cache", optimizer=missing, lock_path=lock)
+			self.assertEqual(sorted(path.name for path in root.iterdir()), ["assets.lock.json"])
+
+	def test_default_optimizer_prefers_release_then_debug_build(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			release, debug = (root / "build" / mode / "tools" / "asset_optimizer" for mode in ("release", "debug"))
+			with patch.object(assets, "REPOSITORY_ROOT", root):
+				self.assertEqual(assets.default_optimizer_path(), release)
+				debug.parent.mkdir(parents=True)
+				debug.touch()
+				self.assertEqual(assets.default_optimizer_path(), debug)
+				release.parent.mkdir(parents=True)
+				release.touch()
+				self.assertEqual(assets.default_optimizer_path(), release)
+				self.assertEqual(assets.build_parser().parse_args([]).optimizer, release)
+
+	def test_sponza_zero_lights_are_removed_with_their_declarations(self):
+		model = {
+			"extensionsUsed": ["KHR_lights_punctual"],
+			"extensions": {"KHR_lights_punctual": {"lights": [{"type": "point", "intensity": 0.0}]}},
+			"nodes": [{"extensions": {"KHR_lights_punctual": {"light": 0}}}, {"mesh": 0}],
+		}
+		assets._validate_zero_lights(model, "fixture")
+		self.assertEqual(assets._remove_zero_lights(model), 1)
+		self.assertEqual(model, {"nodes": [{}, {"mesh": 0}]})
 
 	def test_zip_index_rejects_traversal_and_symlinks(self):
 		for member in ("../../outside", "linked-file"):
@@ -353,16 +305,15 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 				"files": {"meshes/model.gltf": expected},
 			}
 			(cache / "prepared.json").write_text(json.dumps(manifest), encoding="utf-8")
-			with patch.object(assets, "_require_pillow", side_effect=AssertionError("verification must stay Pillow-free")):
-				_, errors = assets.verify_prepared_cache(cache, lock_path=lock)
+			_, errors = assets.verify_prepared_cache(cache, lock_path=lock)
 			self.assertEqual(errors, [])
 			manifest["files"] = {"meshes/model.gltf": hashlib.sha256(b"forged").hexdigest()}
 			(cache / "prepared.json").write_text(json.dumps(manifest), encoding="utf-8")
-			with patch.object(assets, "_require_pillow", side_effect=AssertionError("verification must stay Pillow-free")):
-				_, errors = assets.verify_prepared_cache(cache, lock_path=lock)
+			_, errors = assets.verify_prepared_cache(cache, lock_path=lock)
 			self.assertIn("prepared asset file map does not match pinned runtime file hashes", errors)
 
-	def _legacy_cache_fixture(self, root: Path) -> tuple[Path, Path]:
+	def _legacy_cache_fixture(self, root: Path, profile: str = "engine-pbr-opaque-bc3-normal-mips-v1",
+		converter: str = "krisp-benchmark-assets/4") -> tuple[Path, Path]:
 		cache = root / "benchmark-assets"
 		(cache / "source" / "flight_helmet").mkdir(parents=True)
 		(cache / "source" / "sponza").mkdir(parents=True)
@@ -370,12 +321,12 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 		(cache / "user-data.txt").write_text("preserve me")
 		(cache / "prepared.json").write_text(json.dumps({
 			"schema_version": 1,
-			"profile": "engine-pbr-opaque-bc3-v1",
-			"converter_version": "krisp-benchmark-assets/3",
+			"profile": profile,
+			"converter_version": converter,
 		}))
 		lock = root / "assets.lock.json"
 		lock.write_text(json.dumps({"schema_version": 1, "profile": assets.PROFILE,
-			"expected": {"sponza_views": []}, "sources": {}, "sponza_tangent_repairs": {"changes": []}}))
+			"expected": {"sponza_views": []}, "sources": {}}))
 		return cache, lock
 
 	def _mock_preparation_pipeline(self, cache: Path, lock: Path):
@@ -400,7 +351,7 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 			self.assertTrue(assets.needs_preparation(cache))
 			pipeline = self._mock_preparation_pipeline(cache, lock)
 			with pipeline[0], pipeline[1], pipeline[2], pipeline[3], pipeline[4], pipeline[5]:
-				assets.prepare_assets(cache, lock_path=lock)
+				assets.prepare_assets(cache, optimizer=_stub_optimizer(root), lock_path=lock)
 			self.assertEqual(assets.needs_preparation(cache), False)
 			manifest = json.loads((cache / "prepared.json").read_text())
 			self.assertEqual(manifest["profile"], assets.PROFILE)
@@ -425,8 +376,8 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 			with pipeline[0], pipeline[1], pipeline[2], pipeline[3], pipeline[4], pipeline[5], \
 				patch.object(assets.os, "replace", side_effect=fail_stage_publish):
 				with self.assertRaisesRegex(OSError, "fixture publish failure"):
-					assets.prepare_assets(cache, lock_path=lock)
-			self.assertEqual(json.loads((cache / "prepared.json").read_text())["profile"], "engine-pbr-opaque-bc3-v1")
+					assets.prepare_assets(cache, optimizer=_stub_optimizer(root), lock_path=lock)
+			self.assertEqual(json.loads((cache / "prepared.json").read_text())["profile"], "engine-pbr-opaque-bc3-normal-mips-v1")
 			self.assertEqual((cache / "user-data.txt").read_text(), "preserve me")
 			self.assertEqual(list(root.glob(".benchmark-assets.backup-*")), [])
 

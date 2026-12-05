@@ -402,3 +402,36 @@ TEST_F(SceneResourcesTests, rejects_truncated_mesh_data)
 
 	EXPECT_THROW(reader.prepare(saved), SerializationError);
 }
+
+TEST_F(SceneResourcesTests, round_trips_bc5_texture_with_mip_metadata)
+{
+	ECS source;
+	auto texture = std::make_unique<TextureMaterial>();
+	texture->width = 4;
+	texture->height = 4;
+	texture->format = ETextureFormat::BC5;
+	texture->semantic = ETextureSemantic::NORMAL;
+	texture->mip_sizes = { 16, 16, 16 };
+	texture->data_len = 48;
+	std::vector<std::byte> blocks(texture->data_len);
+	for (std::size_t index = 0; index < blocks.size(); ++index)
+		blocks[index] = static_cast<std::byte>(index);
+	texture->data = std::make_unique<OwnedTextureData>(blocks);
+	auto texture_owner = source.get_material_system().add(std::move(texture));
+
+	Serializer document;
+	SceneResourceWriter writer(document, source, directory);
+	writer.write_material_reference(document.map("texture"), texture_owner->get_id());
+	const auto saved = Deserializer::parse(document.emit());
+	ECS restored;
+	SceneResourceReader reader(restored, directory);
+	reader.prepare(saved);
+	const auto restored_owner = reader.read_material_reference(saved.child("texture"));
+	const auto& restored_texture = dynamic_cast<const TextureMaterial&>(restored_owner->get());
+
+	EXPECT_EQ(restored_texture.format, ETextureFormat::BC5);
+	EXPECT_EQ(restored_texture.semantic, ETextureSemantic::NORMAL);
+	EXPECT_EQ(restored_texture.mip_sizes, (std::vector<std::size_t>{ 16, 16, 16 }));
+	ASSERT_EQ(restored_texture.data_len, blocks.size());
+	EXPECT_EQ(std::memcmp(restored_texture.data->get(), blocks.data(), blocks.size()), 0);
+}

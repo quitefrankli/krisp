@@ -115,6 +115,41 @@ export every importable part. The packer gathers external buffer and image
 dependencies, writes deterministic output, and replaces the target only on
 success. Its checks run as the `pack_kasset` Meson test.
 
+## Asset optimizer
+
+`tools/asset_optimizer` writes a load-optimised copy of a source asset, doing
+offline the preparation work the loader would otherwise repeat on every load. It
+never modifies the source and replaces the output only on success. Package the
+result with `pack_kasset.py` if needed.
+
+```sh
+build/<mode>/tools/asset_optimizer INPUT OUTPUT [--only PASS[,PASS...]] [--report PATH] [--quiet]
+```
+
+Inputs are glTF, GLB, PNG or JPEG. A `.glb` output embeds everything; a `.gltf`
+output writes `<stem>.bin` and `<stem>_image<N>.<ext>` beside the document; an
+image becomes a `.dds`. Exit status is 0 on success, 1 on a processing error and
+2 on a usage error. All applicable passes run by default:
+
+- **`tangents`** keeps valid authored tangents, repairs invalid ones in place,
+  and generates missing ones for normal-mapped primitives with the loader's own
+  MikkTSpace path, so baked and runtime tangents are bit-identical. Generation
+  splits vertices and remaps every attribute; primitives with morph targets are
+  rejected.
+- **`textures`** converts PNG/JPEG images to DDS with complete mip chains: base
+  colour and emissive to BC3 (sRGB-aware downsampling), metallic-roughness to
+  BC3 (linear), normal maps to BC5 (renormalised). An image used in several
+  roles gets one variant per role. Textures reference the DDS through
+  `MSFT_texture_dds`, marked required, and the PNG/JPEG sources are dropped.
+
+Meshopt-compressed views are written uncompressed; documents using any other
+extension than `KHR_mesh_quantization` or `MSFT_texture_dds` are rejected,
+because the writer would drop them. Re-optimising an output changes nothing.
+The report lists tangent results and vertex counts per primitive, and format,
+mip count and BC5 angular error (median and 95th percentile) per image;
+`--report` writes it as JSON (`schema_version` 1). Debug and Release builds
+produce byte-identical output. Tests run as the `asset_optimizer` Meson test.
+
 ## glTF models
 
 Models must be `.gltf` or `.glb` (`.glb` preferred). An assembly selects one
@@ -141,15 +176,20 @@ non-zero `texCoord`, and all material/texture extensions except
 `MSFT_texture_dds` (including `KHR_materials_emissive_strength`).
 
 **Images.** PNG or JPEG via URI, data URI, or GLB buffer view, decoded to RGBA8.
-`MSFT_texture_dds` may select a DXT5/BC3 DDS image; it must be in
+`MSFT_texture_dds` may select a 2D BC3 or BC5 DDS image; it must be in
 `extensionsUsed`, and a PNG/JPEG fallback is required unless it is also in
-`extensionsRequired`. Other DDS formats, cubemaps, and volumes are rejected.
-Standalone textures resolve from `textures/` under the same rules.
+`extensionsRequired`. Accepted DDS headers: legacy `DXT5` (BC3), `ATI2` and
+`BC5U` (BC5), and DX10 `BC3_UNORM`, `BC3_UNORM_SRGB` (both BC3; colour space
+follows the slot) and `BC5_UNORM`. Other formats, cubemaps, volumes, and arrays
+are rejected, naming the format. BC5 is accepted only as a normal map; elsewhere
+import fails naming the material and slot. Standalone textures resolve from
+`textures/` under the same rules.
 
 **Mipmaps.** DDS files keep their supplied (possibly partial) chain. PNG/JPEG
-images loaded with the `NORMAL` semantic get a full CPU-generated chain
-(area-filtered vectors, renormalised, positive-Z fallback when vectors cancel).
-All other decoded images are single-level.
+images loaded with the `NORMAL` semantic get a full CPU-generated chain: vectors
+are read as shading reads them (X and Y, Z rebuilt), area-filtered and
+renormalised, with a positive-Z fallback when they cancel. All other decoded
+images are single-level.
 
 **Samplers.** Linear texel filtering only; repeat or clamp-to-edge, identical on
 both axes. `LINEAR`, `LINEAR_MIPMAP_NEAREST`, and `LINEAR_MIPMAP_LINEAR`

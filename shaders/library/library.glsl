@@ -68,6 +68,15 @@ vec3 orient_pbr_normal(
 	return double_sided != 0 && !front_facing ? -normal : normal;
 }
 
+// Tangent-space normal from a normal map's red and green channels. Z is rebuilt
+// so every format shades alike; stored Z is ignored.
+vec3 decode_normal_map(const vec2 rg)
+{
+	const vec2 xy = rg * 2.0 - 1.0;
+	const float z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+	return normalize(vec3(xy, z));
+}
+
 vec3 get_pbr_emissive(
 	const MaterialData material,
 	sampler2D emissive_sampler,

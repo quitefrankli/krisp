@@ -866,7 +866,7 @@ private:
 			if (!input)
 				throw std::runtime_error("Missing verified prepared asset manifest: " + prepared_path.string());
 			const auto prepared = Json::parse(input);
-			if (prepared.value("profile", std::string{}) != "engine-pbr-opaque-bc3-normal-mips-v1")
+			if (prepared.value("profile", std::string{}) != "engine-pbr-opaque-bc3-bc5n-mips-v1")
 				throw std::runtime_error("Prepared Sponza profile does not match the pinned fidelity profile");
 			fixture_files.push_back(prepared_path.string());
 			for (auto it = prepared.at("files").begin(); it != prepared.at("files").end(); ++it)

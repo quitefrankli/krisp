@@ -37,8 +37,10 @@ visibility), summing:
   objects and has no bloom.
 
 Textures modulate their factors: base colour (sRGB), metallic-roughness (linear,
-roughness in G, metallic in B), tangent-space normal (linear, `scale` applies to
-XY), and emissive (sRGB). Missing maps bind shared neutral images and are
+roughness in G, metallic in B), tangent-space normal (linear), and emissive
+(sRGB). Normal maps of every format supply only X and Y (R and G); Z is rebuilt
+as `sqrt(max(1 - dot(xy, xy), 0))` and the result normalised, so stored Z is
+ignored. `scale` then applies to XY. Missing maps bind shared neutral images and are
 skipped by flags. Factor-only and textured meshes use separate pipelines, so
 factor-only meshes keep a compact vertex layout.
 

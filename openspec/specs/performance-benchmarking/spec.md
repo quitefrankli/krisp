@@ -225,8 +225,6 @@ Preflight SHALL check graphics availability, output writability, requested setti
 - **WHEN** no usable graphics device or window system is available
 - **THEN** the run exits nonzero with a diagnostic result rather than requiring interactive recovery
 
-Approved tangent correction: the pinned Sponza source contains 39 tangents parallel to their normals (37 in decals_1st_floor, two in lamps_2ndfloor_02). Preparation replaces only these exact pinned tangent vectors with the approved deterministic perpendicular unit vectors, preserving handedness and all positions, normals, indices and textures. The lock records every before/after value and derived buffer checksum; any source mismatch fails preparation.
-
 ### Requirement: Release benchmark configuration
 Standard performance benchmark runs SHALL require an optimized Release build with assertions disabled and SHALL reject unsupported or unknown build configurations before launching any worker. Debug builds MAY run smoke correctness checks, which SHALL NOT be interpreted as performance benchmarks.
 
@@ -283,8 +281,8 @@ Asset preparation and checksum verification SHALL finish before any loading timi
 - **AND** when the cache is present it verifies checksums before worker launch
 
 #### Scenario: Previous valid PNG cache is migrated
-- **WHEN** preparation finds a valid cache for the known previous PNG profile
-- **THEN** it verifies the cached sources and builds the DDS-profile result in a sibling staging directory
+- **WHEN** preparation finds a valid cache for a known previous profile: the PNG profile or an earlier BC3 DDS profile
+- **THEN** it verifies the cached sources and builds the current-profile result in a sibling staging directory
 - **AND** it retains the old cache until the complete new cache has validated
 - **AND** publication preserves a backup of the old cache
 
@@ -307,20 +305,21 @@ The benchmark SHALL identify prepared DDS texture assets by profile, converter, 
 
 #### Scenario: Current DDS profile is prepared
 - **WHEN** the asset preparer converts the pinned PNG inputs for the benchmark
-- **THEN** it writes one base-level-only BC3/DXT5 DDS for each of the 87 images using profile `engine-pbr-opaque-bc3-v1` and converter `krisp-benchmark-assets/3`
+- **THEN** it writes BC5 DDS images with complete renormalised mip chains for normal-map uses, and BC3 DDS images with complete mip chains for all other uses, using profile `engine-pbr-opaque-bc3-bc5n-mips-v1` and converter `krisp-benchmark-assets/5`
+- **AND** images shared between normal and other slots get separate variants
 - **AND** it preserves image dimensions, material bindings, geometry, and the original PNG source files
 - **AND** runtime glTF uses a required `MSFT_texture_dds` source without a PNG fallback
-- **AND** `prepared.json` records the profile, converter version, and exact hashes of the derived runtime files
+- **AND** `prepared.json` records the profile, converter version, exact hashes of the derived runtime files, and the median and 95th-percentile angular error of each normal map
 
 #### Scenario: Lossy preparation is described accurately
 - **WHEN** the benchmark profile or its results are documented
-- **THEN** the documentation identifies BC3 as lossy, including for normal maps
+- **THEN** the documentation identifies BC3 and BC5 as lossy and reports the recorded normal-map angular error
 - **AND** it makes no asset-loading speed claim without profiling evidence
 
 #### Scenario: New DDS assets are prepared offline
 - **WHEN** local pinned source files are used to prepare derived DDS assets without downloading
-- **THEN** Pillow 11.3.0 is the pinned conversion dependency
-- **AND** that dependency is required only when deriving new runtime files, not when reusing a valid current cache
+- **THEN** preparation needs only the Python standard library and a built asset optimiser
+- **AND** the optimiser is required only when deriving new runtime files, not when reusing a valid current cache
 
 ### Requirement: Bounded loading worker failures
 Loading workers SHALL have workload-specific startup timeouts and a shutdown margin. A failed or cancelled load SHALL remain an explicit failure and SHALL NOT produce fabricated timing values.
@@ -344,3 +343,19 @@ Loading workers SHALL record exclusive wall-clock durations for dependency reads
 #### Scenario: Loading instrumentation changes
 - **WHEN** an instrumented loading result is compared with a prior uninstrumented result
 - **THEN** schema version 2 and instrumentation version 2 cause baseline compatibility to fail closed
+
+### Requirement: Benchmark preparation uses the asset optimiser
+Benchmark asset preparation SHALL apply its pinned material recipe, then derive runtime tangents and textures with the engine's asset optimiser. It SHALL NOT use a separate encoder or pinned tangent corrections. Prepared output SHALL be byte-identical whether the optimiser comes from a Debug or a Release build.
+
+#### Scenario: Optimiser is unavailable
+- **WHEN** preparation is needed and no built asset optimiser is found for the selected build
+- **THEN** preparation fails before writing to the cache and gives the build command that produces the optimiser
+
+#### Scenario: Invalid source tangents are repaired generally
+- **WHEN** Sponza is prepared from its pinned sources
+- **THEN** the prepared assets contain no tangent parallel to its normal
+- **AND** `prepared.json` records how many tangents were repaired per mesh
+
+#### Scenario: Debug and Release builds agree
+- **WHEN** the same pinned sources are prepared with a Debug-built and a Release-built optimiser
+- **THEN** the prepared runtime files have identical hashes

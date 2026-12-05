@@ -192,6 +192,8 @@ enum class ETextureFormat
 {
 	RGBA8,
 	BC3,
+	// Two-channel normal maps only.
+	BC5,
 };
 
 struct SampledMaterial : public Material

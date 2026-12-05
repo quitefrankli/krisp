@@ -17,13 +17,16 @@ VkFormat texture_format(const TextureMaterial& material)
 {
 	const bool linear = material.semantic == ETextureSemantic::NORMAL
 		|| material.semantic == ETextureSemantic::METALLIC_ROUGHNESS;
-	if (material.format == ETextureFormat::BC3)
+	switch (material.format)
 	{
-		return linear
-			? VK_FORMAT_BC3_UNORM_BLOCK : VK_FORMAT_BC3_SRGB_BLOCK;
+	case ETextureFormat::RGBA8:
+		return linear ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
+	case ETextureFormat::BC3:
+		return linear ? VK_FORMAT_BC3_UNORM_BLOCK : VK_FORMAT_BC3_SRGB_BLOCK;
+	case ETextureFormat::BC5:
+		return VK_FORMAT_BC5_UNORM_BLOCK;
 	}
-	return linear
-		? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
+	throw std::runtime_error("GraphicsEngineTextureManager: unknown texture format");
 }
 
 const TextureMaterial& require_texture_material(const MaterialHandle& owner)

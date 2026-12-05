@@ -2,6 +2,9 @@
 #include "resource_loader.hpp"
 #include "renderable/material.hpp"
 #include "entity_component_system/material_system.hpp"
+#include "asset_processing/asset_processing_error.hpp"
+#include "asset_processing/dds.hpp"
+#include "asset_processing/normal_maps.hpp"
 
 #include <stb_image.h>
 #include <fmt/core.h>
@@ -9,7 +12,6 @@
 
 #include <array>
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -46,114 +48,28 @@ private:
 
 namespace
 {
-std::vector<std::byte> build_normal_mip_chain(
-	const uint32_t base_width,
-	const uint32_t base_height,
-	std::vector<std::byte> base_rgba,
-	std::vector<size_t>& mip_sizes)
+// Runs a shared asset-processing step, reporting its failures against source.
+template <typename Process>
+auto process_texture_asset(const std::string_view source, Process process)
 {
-	std::vector<std::byte> data = std::move(base_rgba);
-	mip_sizes = { data.size() };
-	uint32_t source_width = base_width;
-	uint32_t source_height = base_height;
-	size_t source_offset = 0;
-	while (source_width > 1 || source_height > 1)
+	try
 	{
-		const uint32_t destination_width = std::max(1u, source_width / 2);
-		const uint32_t destination_height = std::max(1u, source_height / 2);
-		const size_t destination_pixels = static_cast<size_t>(destination_width)
-			* static_cast<size_t>(destination_height);
-		if (destination_pixels > std::numeric_limits<size_t>::max() / 4
-			|| data.size() > std::numeric_limits<size_t>::max() - destination_pixels * 4)
-			throw ResourceLoadError("ResourceLoader: normal texture mip data overflows address space");
-		const size_t destination_offset = data.size();
-		const size_t destination_size = destination_pixels * 4;
-		data.resize(destination_offset + destination_size);
-		mip_sizes.push_back(destination_size);
-
-		const double scale_x = static_cast<double>(source_width) / destination_width;
-		const double scale_y = static_cast<double>(source_height) / destination_height;
-		const auto* source = data.data() + source_offset;
-		auto* destination = data.data() + destination_offset;
-		for (uint32_t y = 0; y < destination_height; ++y)
-		{
-			const double top = static_cast<double>(y) * scale_y;
-			const double bottom = static_cast<double>(y + 1) * scale_y;
-			const uint32_t first_source_y = static_cast<uint32_t>(std::floor(top));
-			const uint32_t last_source_y = std::min(source_height,
-				static_cast<uint32_t>(std::ceil(bottom)));
-			for (uint32_t x = 0; x < destination_width; ++x)
-			{
-				const double left = static_cast<double>(x) * scale_x;
-				const double right = static_cast<double>(x + 1) * scale_x;
-				const uint32_t first_source_x = static_cast<uint32_t>(std::floor(left));
-				const uint32_t last_source_x = std::min(source_width,
-					static_cast<uint32_t>(std::ceil(right)));
-				double normal_x = 0.0;
-				double normal_y = 0.0;
-				double normal_z = 0.0;
-				double alpha = 0.0;
-				double total_weight = 0.0;
-				for (uint32_t source_y = first_source_y; source_y < last_source_y; ++source_y)
-				{
-					const double weight_y = std::max(0.0,
-						std::min(bottom, static_cast<double>(source_y + 1))
-						- std::max(top, static_cast<double>(source_y)));
-					for (uint32_t source_x = first_source_x; source_x < last_source_x; ++source_x)
-					{
-						const double weight_x = std::max(0.0,
-							std::min(right, static_cast<double>(source_x + 1))
-							- std::max(left, static_cast<double>(source_x)));
-						const double weight = weight_x * weight_y;
-						const auto* pixel = source
-							+ (static_cast<size_t>(source_y) * source_width + source_x) * 4;
-						normal_x += (std::to_integer<unsigned char>(pixel[0]) / 127.5 - 1.0) * weight;
-						normal_y += (std::to_integer<unsigned char>(pixel[1]) / 127.5 - 1.0) * weight;
-						normal_z += (std::to_integer<unsigned char>(pixel[2]) / 127.5 - 1.0) * weight;
-						alpha += std::to_integer<unsigned char>(pixel[3]) * weight;
-						total_weight += weight;
-					}
-				}
-
-				const double length_squared = normal_x * normal_x
-					+ normal_y * normal_y + normal_z * normal_z;
-				if (length_squared <= 1e-12)
-				{
-					normal_x = 0.0;
-					normal_y = 0.0;
-					normal_z = 1.0;
-				}
-				else
-				{
-					const double inverse_length = 1.0 / std::sqrt(length_squared);
-					normal_x *= inverse_length;
-					normal_y *= inverse_length;
-					normal_z *= inverse_length;
-				}
-				const auto encode_normal_component = [](const double component)
-				{
-					return static_cast<unsigned char>(std::clamp(
-						std::lround((component + 1.0) * 127.5), 0l, 255l));
-				};
-				auto* pixel = destination + (static_cast<size_t>(y) * destination_width + x) * 4;
-				pixel[0] = static_cast<std::byte>(encode_normal_component(normal_x));
-				pixel[1] = static_cast<std::byte>(encode_normal_component(normal_y));
-				pixel[2] = static_cast<std::byte>(encode_normal_component(normal_z));
-				pixel[3] = static_cast<std::byte>(std::clamp(
-					std::lround(alpha / total_weight), 0l, 255l));
-			}
-		}
-		source_width = destination_width;
-		source_height = destination_height;
-		source_offset = destination_offset;
+		return process();
 	}
-	return data;
+	catch (const AssetProcessingError& error)
+	{
+		throw ResourceLoadError(fmt::format("ResourceLoader: {}: {}", error.what(), source));
+	}
 }
 
 void store_rgba8_texture_data(TextureMaterial& material, std::vector<std::byte> rgba)
 {
 	if (material.semantic == ETextureSemantic::NORMAL)
-		rgba = build_normal_mip_chain(material.width, material.height, std::move(rgba), material.mip_sizes);
+		rgba = process_texture_asset(material.source, [&]
+		{
+			return AssetProcessing::build_normal_mip_chain(
+				material.width, material.height, std::move(rgba), material.mip_sizes);
+		});
 	else
 		material.mip_sizes = { rgba.size() };
 	material.data_len = rgba.size();
@@ -208,66 +124,22 @@ bool is_png_or_jpeg(const ImageFormat format)
 
 TextureMaterial load_dds_texture_data(const std::span<const std::byte> bytes, const std::string_view source)
 {
-	constexpr uint32_t DDS_MAGIC = 0x20534444;
-	constexpr uint32_t FOURCC_DXT5 = 0x35545844;
-	constexpr uint32_t DDSCAPS2_CUBEMAP = 0x00000200;
-	constexpr uint32_t DDSCAPS2_VOLUME = 0x00200000;
-
-	if (bytes.size() < 128)
-		throw ResourceLoadError(fmt::format("ResourceLoader: DDS header is truncated: {}", source));
-	const auto read_u32 = [bytes](const size_t offset)
-	{
-		return std::to_integer<uint32_t>(bytes[offset])
-			| std::to_integer<uint32_t>(bytes[offset + 1]) << 8
-			| std::to_integer<uint32_t>(bytes[offset + 2]) << 16
-			| std::to_integer<uint32_t>(bytes[offset + 3]) << 24;
-	};
-	if (read_u32(0) != DDS_MAGIC || read_u32(4) != 124 || read_u32(76) != 32)
-		throw ResourceLoadError(fmt::format("ResourceLoader: invalid DDS header: {}", source));
-	if (read_u32(84) != FOURCC_DXT5)
-		throw ResourceLoadError("ResourceLoader: only DXT5/BC3 DDS textures are supported");
-	if (read_u32(112) & (DDSCAPS2_CUBEMAP | DDSCAPS2_VOLUME))
-		throw ResourceLoadError("ResourceLoader: DDS cubemaps and volume textures are not supported");
+	auto image = process_texture_asset(source, [bytes] { return AssetProcessing::read_dds(bytes); });
 
 	TextureMaterial material;
-	material.width = read_u32(16);
-	material.height = read_u32(12);
+	material.width = image.width;
+	material.height = image.height;
 	material.channels = 4;
-	material.format = ETextureFormat::BC3;
+	material.format = image.format == AssetProcessing::DdsFormat::BC5 ? ETextureFormat::BC5 : ETextureFormat::BC3;
 	material.source = std::string(source);
-	if (material.width == 0 || material.height == 0)
-		throw ResourceLoadError("ResourceLoader: DDS texture has invalid dimensions");
-
-	const uint32_t maximum_mips = 1 + static_cast<uint32_t>(std::floor(
-		std::log2(static_cast<double>(std::max(material.width, material.height)))));
-	const uint32_t mip_levels = read_u32(28) == 0 ? 1 : read_u32(28);
-	if (mip_levels > maximum_mips)
-		throw ResourceLoadError("ResourceLoader: DDS texture has an invalid mip count");
-
-	material.mip_sizes.reserve(mip_levels);
-	uint32_t mip_width = material.width;
-	uint32_t mip_height = material.height;
-	for (uint32_t mip = 0; mip < mip_levels; ++mip)
-	{
-		const size_t blocks_wide = (static_cast<size_t>(mip_width) + 3) / 4;
-		const size_t blocks_high = (static_cast<size_t>(mip_height) + 3) / 4;
-		if (blocks_wide > std::numeric_limits<size_t>::max() / blocks_high / 16)
-			throw ResourceLoadError("ResourceLoader: DDS texture data size overflows address space");
-		const size_t size = blocks_wide * blocks_high * 16;
-		if (size > bytes.size() - 128 - material.data_len)
-			throw ResourceLoadError(fmt::format("ResourceLoader: DDS mip data is truncated: {}", source));
-		material.mip_sizes.push_back(size);
-		material.data_len += size;
-		mip_width = std::max(1u, mip_width / 2);
-		mip_height = std::max(1u, mip_height / 2);
-	}
-
-	const auto payload = bytes.subspan(128, material.data_len);
-	material.data = std::make_unique<RawTextureDataDDS>(std::vector<std::byte>(payload.begin(), payload.end()));
+	material.mip_sizes = std::move(image.mip_sizes);
+	material.data_len = image.payload.size();
+	material.data = std::make_unique<RawTextureDataDDS>(
+		std::vector<std::byte>(image.payload.begin(), image.payload.end()));
 	return material;
 }
 
-// Decodes DDS (BC3) or any stb_image-supported file into a texture.
+// Decodes DDS (BC3 or BC5) or any stb_image-supported file into a texture.
 TextureMaterial decode_texture_bytes(
 	const std::span<const std::byte> bytes,
 	const ETextureSemantic semantic,
@@ -276,6 +148,9 @@ TextureMaterial decode_texture_bytes(
 	if (sniff_image_format(bytes) == ImageFormat::Dds)
 	{
 		auto material = load_dds_texture_data(bytes, source);
+		if (material.format == ETextureFormat::BC5 && semantic != ETextureSemantic::NORMAL)
+			throw ResourceLoadError(fmt::format(
+				"ResourceLoader: BC5 image is only supported as a normal map: {}", source));
 		material.semantic = semantic;
 		return material;
 	}
@@ -707,7 +582,8 @@ ResourceLoader::LoadedMaterial ResourceLoader::load_material(
 	PbrMaterial::TextureSlots slots;
 	std::vector<MaterialHandle> texture_owners;
 	std::vector<std::pair<MaterialID, int>> image_sources;
-	const auto load_gltf_texture = [&](const fastgltf::TextureInfo& texture_info, const ETextureSemantic semantic)
+	const auto load_gltf_texture = [&](
+		const fastgltf::TextureInfo& texture_info, const ETextureSemantic semantic, const std::string_view slot)
 	{
 		const auto resolved = resolve_gltf_texture(document, texture_info.textureIndex, label);
 		const uint64_t cache_key =
@@ -722,7 +598,17 @@ ResourceLoader::LoadedMaterial ResourceLoader::load_material(
 		{
 			const auto& uri = document.image_uris.at(resolved.image_index);
 			const auto source = uri.empty() ? fmt::format("glTF image {}", resolved.image_index) : uri;
-			auto loaded = make_gltf_image_texture(document, resolved.image_index, semantic, source);
+			auto loaded = [&]
+			{
+				try
+				{
+					return make_gltf_image_texture(document, resolved.image_index, semantic, source);
+				}
+				catch (const ResourceLoadError& error)
+				{
+					throw ResourceLoadError(fmt::format("{} (material {}, {})", error.what(), label, slot));
+				}
+			}();
 			owner = materials.add(std::make_unique<TextureMaterial>(std::move(loaded)));
 			gltf_image_to_material.emplace(cache_key, owner->get_id());
 		}
@@ -732,14 +618,14 @@ ResourceLoader::LoadedMaterial ResourceLoader::load_material(
 	};
 
 	if (pbr.baseColorTexture)
-		slots.base_color = load_gltf_texture(*pbr.baseColorTexture, ETextureSemantic::BASE_COLOR);
+		slots.base_color = load_gltf_texture(*pbr.baseColorTexture, ETextureSemantic::BASE_COLOR, "baseColorTexture");
 	if (pbr.metallicRoughnessTexture)
 		slots.metallic_roughness = load_gltf_texture(
-			*pbr.metallicRoughnessTexture, ETextureSemantic::METALLIC_ROUGHNESS);
+			*pbr.metallicRoughnessTexture, ETextureSemantic::METALLIC_ROUGHNESS, "metallicRoughnessTexture");
 	if (mat.normalTexture)
-		slots.normal = load_gltf_texture(*mat.normalTexture, ETextureSemantic::NORMAL);
+		slots.normal = load_gltf_texture(*mat.normalTexture, ETextureSemantic::NORMAL, "normalTexture");
 	if (mat.emissiveTexture)
-		slots.emissive = load_gltf_texture(*mat.emissiveTexture, ETextureSemantic::EMISSIVE);
+		slots.emissive = load_gltf_texture(*mat.emissiveTexture, ETextureSemantic::EMISSIVE, "emissiveTexture");
 
 	auto material = std::make_unique<PbrMaterial>(
 		glm::vec4(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]),

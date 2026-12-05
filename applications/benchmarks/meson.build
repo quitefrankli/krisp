@@ -15,10 +15,11 @@ benchmarks_app = executable('benchmarks', 'benchmarks.cpp',
     'performance/benchmark_worker.cpp',
     '../rendering_fidelity/rendering_fidelity_worker.cpp',
     dependencies: krisp_core,
-    link_depends: [krisp_runtime, benchmark_provenance],
+    link_depends: [krisp_runtime, benchmark_provenance, asset_optimizer],
     install: true,
     install_dir: install_dir,
-    cpp_args: internal_app_args + ['-DKRISP_PYTHON="@0@"'.format(benchmark_python.full_path())])
+    cpp_args: internal_app_args + ['-DKRISP_PYTHON="@0@"'.format(benchmark_python.full_path()),
+        '-DKRISP_ASSET_OPTIMIZER="@0@"'.format(asset_optimizer.full_path())])
 
 install_data('performance/benchmark_runner.py', 'performance/benchmark_statistics.py',
     'performance/build_provenance.py', 'performance/benchmark_assets.py',

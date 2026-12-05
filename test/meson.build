@@ -18,6 +18,8 @@ sources = [
 	'save_file_store_tests.cpp',
 	'graphics_settings_tests.cpp',
 	'resource_loader_tests.cpp',
+	'asset_processing_tangent_tests.cpp',
+	'asset_processing_texture_tests.cpp',
 	'asset_registry_tests.cpp',
 	'asset_package_tests.cpp',
 	'kasset_tests.cpp',
@@ -80,3 +82,15 @@ endforeach
 
 executable('window_lifecycle_integration', 'window_lifecycle_integration.cpp',
     dependencies: krisp_core, link_depends: krisp_runtime)
+
+asset_optimizer_tests = executable(
+	'asset_optimizer_tests',
+	'asset_optimizer_tests.cpp',
+	'test_main.cpp',
+	dependencies: [krisp_core, asset_optimizer_dep, dependency('gtest')],
+	link_depends: krisp_runtime,
+	cpp_args: [
+		'-DTEST_SOURCE_DIR="@0@"'.format(meson.project_source_root()),
+		'-DTEST_BUILD_DIR="@0@"'.format(meson.project_build_root())])
+# The command-line cases run the asset_optimizer executable.
+test('asset_optimizer', asset_optimizer_tests, args: ['--gtest_brief=1'], depends: [asset_optimizer])
