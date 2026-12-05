@@ -10,6 +10,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <iostream>
 #include <set>
 #include <string_view>
@@ -197,6 +198,20 @@ void GraphicsEngineDevice::pick_physical_device()
 
 		return true;
 	};
+
+	// Prefer discrete over integrated over other device types; enumeration order breaks ties.
+	auto type_rank = [](VkPhysicalDevice device)
+	{
+		VkPhysicalDeviceProperties properties;
+		vkGetPhysicalDeviceProperties(device, &properties);
+		switch (properties.deviceType)
+		{
+		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 0;
+		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 1;
+		default: return 2;
+		}
+	};
+	std::ranges::stable_sort(devices, {}, type_rank);
 
 	physicalDevice = VK_NULL_HANDLE;
 	for (const auto& device : devices) {
