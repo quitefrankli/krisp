@@ -15,6 +15,7 @@ layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_A
 layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_NORMAL_TEXTURE_DATA_BINDING) uniform sampler2D normal_sampler;
 layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_METALLIC_ROUGHNESS_TEXTURE_DATA_BINDING) uniform sampler2D metallic_roughness_sampler;
 layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_EMISSIVE_TEXTURE_DATA_BINDING) uniform sampler2D emissive_sampler;
+layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_OCCLUSION_TEXTURE_DATA_BINDING) uniform sampler2D occlusion_sampler;
 
 layout(set=RASTERIZATION_HIGH_FREQ_PER_SHAPE_SET_OFFSET, binding=RASTERIZATION_MATERIAL_DATA_BINDING) readonly buffer MaterialDataBuffer
 {
@@ -91,7 +92,8 @@ void main()
 		view_dir,
 		irradiance_map,
 		prefiltered_environment_map,
-		brdf_lut);
+		brdf_lut,
+		get_pbr_occlusion(material, occlusion_sampler, frag_tex_coord));
 	out_color = vec4(
 		direct_light + environment_light + emissive,
 		alpha);

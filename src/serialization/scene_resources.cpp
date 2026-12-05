@@ -94,14 +94,12 @@ std::string semantic_name(const ETextureSemantic semantic)
 {
 	switch (semantic)
 	{
-	case ETextureSemantic::BASE_COLOR:
-		return "base_color";
-	case ETextureSemantic::METALLIC_ROUGHNESS:
-		return "metallic_roughness";
+	case ETextureSemantic::COLOR:
+		return "color";
+	case ETextureSemantic::LINEAR:
+		return "linear";
 	case ETextureSemantic::NORMAL:
 		return "normal";
-	case ETextureSemantic::EMISSIVE:
-		return "emissive";
 	case ETextureSemantic::COUNT:
 		break;
 	}
@@ -111,14 +109,12 @@ std::string semantic_name(const ETextureSemantic semantic)
 ETextureSemantic read_semantic(const Deserializer &in)
 {
 	const auto value = in.as<std::string>();
-	if (value == "base_color")
-		return ETextureSemantic::BASE_COLOR;
-	if (value == "metallic_roughness")
-		return ETextureSemantic::METALLIC_ROUGHNESS;
+	if (value == "color")
+		return ETextureSemantic::COLOR;
+	if (value == "linear")
+		return ETextureSemantic::LINEAR;
 	if (value == "normal")
 		return ETextureSemantic::NORMAL;
-	if (value == "emissive")
-		return ETextureSemantic::EMISSIVE;
 	throw SerializationError("Unsupported texture semantic at " + in.path());
 }
 
@@ -130,6 +126,8 @@ std::string format_name(const ETextureFormat format)
 		return "rgba8";
 	case ETextureFormat::BC3:
 		return "bc3";
+	case ETextureFormat::BC4:
+		return "bc4";
 	case ETextureFormat::BC5:
 		return "bc5";
 	}
@@ -143,6 +141,8 @@ ETextureFormat read_format(const Deserializer &in)
 		return ETextureFormat::RGBA8;
 	if (value == "bc3")
 		return ETextureFormat::BC3;
+	if (value == "bc4")
+		return ETextureFormat::BC4;
 	if (value == "bc5")
 		return ETextureFormat::BC5;
 	throw SerializationError("Unsupported texture format at " + in.path());
@@ -627,6 +627,8 @@ void SceneResourceWriter::write_material_reference(Serializer out, const Materia
 		if (material_override->emissive_factor)
 			Serialization::write_vec3(
 				saved_override, "emissive_factor", *material_override->emissive_factor);
+		if (material_override->occlusion_strength)
+			saved_override.write("occlusion_strength", *material_override->occlusion_strength);
 		auto textures = saved_override.map("textures");
 		const auto write_texture_override = [this, &textures](
 			const std::string_view name,
@@ -649,6 +651,7 @@ void SceneResourceWriter::write_material_reference(Serializer out, const Materia
 			"metallic_roughness", material_override->metallic_roughness_texture);
 		write_texture_override("normal", material_override->normal_texture);
 		write_texture_override("emissive", material_override->emissive_texture);
+		write_texture_override("occlusion", material_override->occlusion_texture);
 		return;
 	}
 	if (const auto *source = ResourceProvenance::material(id))
@@ -721,6 +724,7 @@ void SceneResourceWriter::write_generated_material(const MaterialID id)
 		parameters.write("double_sided", pbr->properties.double_sided);
 		Serialization::write_vec3(
 			parameters, "emissive_factor", pbr->properties.emissive_factor);
+		parameters.write("occlusion_strength", pbr->properties.occlusion_strength);
 		auto textures = entry.map("textures");
 		const auto write_binding = [this, &textures](
 			const std::string_view name,
@@ -736,6 +740,7 @@ void SceneResourceWriter::write_generated_material(const MaterialID id)
 		write_binding("metallic_roughness", pbr->textures.metallic_roughness);
 		write_binding("normal", pbr->textures.normal);
 		write_binding("emissive", pbr->textures.emissive);
+		write_binding("occlusion", pbr->textures.occlusion);
 		return;
 	}
 	const auto *texture = dynamic_cast<const TextureMaterial *>(&material);
@@ -949,6 +954,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 			.metallic_roughness = read_binding("metallic_roughness"),
 			.normal = read_binding("normal"),
 			.emissive = read_binding("emissive"),
+			.occlusion = read_binding("occlusion"),
 		};
 		try
 		{
@@ -964,6 +970,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 					.double_sided = parameters.read<bool>("double_sided"),
 					.emissive_factor = Serialization::read_vec3(
 						parameters, "emissive_factor"),
+					.occlusion_strength = parameters.read<float>("occlusion_strength"),
 				});
 			if (!materials.emplace(id, ecs.get_material_system().add(std::move(material))).second)
 				throw SerializationError("Duplicate generated material resource at " + entry.path());
@@ -1057,6 +1064,9 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 		if (has_key(saved_override, "emissive_factor"))
 			material_override.emissive_factor = properties.emissive_factor
 				= Serialization::read_vec3(saved_override, "emissive_factor");
+		if (has_key(saved_override, "occlusion_strength"))
+			material_override.occlusion_strength = properties.occlusion_strength
+				= saved_override.read<float>("occlusion_strength");
 
 		auto slots = base->textures;
 		const auto textures = saved_override.child("textures");
@@ -1094,6 +1104,8 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 		read_texture_override("normal", slots.normal, material_override.normal_texture);
 		read_texture_override("emissive", slots.emissive,
 			material_override.emissive_texture);
+		read_texture_override("occlusion", slots.occlusion,
+			material_override.occlusion_texture);
 		try
 		{
 			auto owner = ecs.get_material_system().add(std::make_unique<PbrMaterial>(
@@ -1112,7 +1124,7 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 	if (source.kind == EExternalResourceKind::Texture)
 	{
 		const auto semantic = static_cast<ETextureSemantic>(source.texture_semantic);
-		if (semantic < ETextureSemantic::BASE_COLOR || semantic >= ETextureSemantic::COUNT)
+		if (semantic < ETextureSemantic::COLOR || semantic >= ETextureSemantic::COUNT)
 			throw SerializationError("Invalid external texture semantic at " + in.path());
 		const auto source_entry = in.child("source");
 		const auto key = texture_source_key(

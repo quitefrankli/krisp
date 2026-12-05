@@ -34,12 +34,21 @@ missing or corrupt assets fail the affected case rather than being skipped:
 
 ```sh
 ./run benchmarks -- performance prepare-assets   # Sponza
-./run benchmarks -- fidelity prepare-assets      # imported Khronos glTF cases
+./run benchmarks -- fidelity prepare-assets      # imported Khronos glTF cases (needs asset_optimizer)
 ```
 
 ## Independent renderer references
 
-The `reference-*` cases import official Khronos assets. Avocado
+The `reference-*` cases import official Khronos assets. Preparation keeps each
+pinned source and runs it through `asset_optimizer` (see
+[ASSETS.md](../ASSETS.md#asset-optimizer)) into `meshes/<name>/optimized/`.
+Krisp renders the optimised copy (baked tangents, BC3/BC4/BC5 DDS with mip
+chains); the independent renderers below render the sources. The lock pins the
+optimised file hashes, so a changed optimiser fails preparation. After an
+intentional change, refresh the hashes with `fidelity prepare-assets
+--update-lock` and review the affected baselines. The cases therefore guard
+against regressions in what Krisp ships rather than match the authored source
+exactly. Avocado
 and the textureless metallic/roughness asset use explicit uniform scene
 normalizations to keep their very small source geometry beyond the runtime
 camera near plane; their source geometry is unchanged. The people case contains
@@ -102,11 +111,6 @@ removed by that profile. See [BENCHMARK_ASSETS.md](BENCHMARK_ASSETS.md) for the
 recipe and attribution.
 
 ## Evidence and outcomes
-
-`reference-alpha-blend`, `reference-normal-tangent`, and
-`reference-normal-tangent-mirror` use `occlusionTexture`, which Krisp does not
-support, so they report `error` until occlusion is implemented. Their source
-materials are deliberately not stripped.
 
 Runs create unique evidence directories under
 `$XDG_DATA_HOME/krisp-engine/rendering-fidelity` (falling back to

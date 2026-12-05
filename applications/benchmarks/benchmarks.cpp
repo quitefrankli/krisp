@@ -83,7 +83,8 @@ int main(int argc, char** argv)
 		}
 		else
 		{
-			arguments.insert(arguments.end(), {"--executable", executable.string(), "--source-root", KRISP_SOURCE_DIR});
+			arguments.insert(arguments.end(), {"--executable", executable.string(), "--source-root", KRISP_SOURCE_DIR,
+				"--asset-optimizer", KRISP_ASSET_OPTIMIZER});
 		}
 		for (int index = prepare_assets ? 3 : 2; index < argc; ++index)
 			arguments.emplace_back(argv[index]);

@@ -18,6 +18,9 @@ public:
 	void draw() override;
 
 private:
+	// Base colour, metallic-roughness, normal, emissive, occlusion.
+	static constexpr size_t TEXTURE_SLOT_COUNT = 5;
+
 	struct MaterialChange
 	{
 		struct TextureChange
@@ -35,7 +38,8 @@ private:
 		float alpha_cutoff = 0.5f;
 		bool double_sided = false;
 		glm::vec3 emissive_factor{ 0.0f };
-		std::array<TextureChange, 4> textures;
+		float occlusion_strength = 1.0f;
+		std::array<TextureChange, TEXTURE_SLOT_COUNT> textures;
 	};
 	struct OverlayChange
 	{
@@ -62,9 +66,10 @@ private:
 	float alpha_cutoff = 0.5f;
 	bool double_sided = false;
 	glm::vec3 emissive_factor{ 0.0f };
-	std::array<std::string, 4> texture_names;
-	std::array<std::string, 4> loaded_texture_names;
-	std::array<bool, 4> texture_dropdown_open{};
+	float occlusion_strength = 1.0f;
+	std::array<std::string, TEXTURE_SLOT_COUNT> texture_names;
+	std::array<std::string, TEXTURE_SLOT_COUNT> loaded_texture_names;
+	std::array<bool, TEXTURE_SLOT_COUNT> texture_dropdown_open{};
 	TextureCompositionOverlay overlay_draft;
 	size_t composition_overlay_count = 0;
 	bool overlay_dropdown_open = false;

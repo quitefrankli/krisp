@@ -110,10 +110,12 @@ void GuiMaterialEditor::process(GameEngine& engine)
 					.alpha_cutoff = change.alpha_cutoff,
 					.double_sided = change.double_sided,
 					.emissive_factor = change.emissive_factor,
+					.occlusion_strength = change.occlusion_strength,
 					.base_color_texture = texture_edit(change.textures[0]),
 					.metallic_roughness_texture = texture_edit(change.textures[1]),
 					.normal_texture = texture_edit(change.textures[2]),
 					.emissive_texture = texture_edit(change.textures[3]),
+					.occlusion_texture = texture_edit(change.textures[4]),
 				});
 			std::ranges::replace(renderable_ids, change.renderable_id, replacement_id);
 			if (pending_overlay && pending_overlay->renderable_id == change.renderable_id)
@@ -218,11 +220,13 @@ void GuiMaterialEditor::process(GameEngine& engine)
 		alpha_cutoff = material->properties.alpha_cutoff;
 		double_sided = material->properties.double_sided;
 		emissive_factor = material->properties.emissive_factor;
+		occlusion_strength = material->properties.occlusion_strength;
 		const std::array slots{
 			material->textures.base_color,
 			material->textures.metallic_roughness,
 			material->textures.normal,
 			material->textures.emissive,
+			material->textures.occlusion,
 		};
 		composition_overlay_count = 0;
 		for (size_t index = 0; index < slots.size(); ++index)
@@ -320,10 +324,11 @@ void GuiMaterialEditor::draw()
 		ImGui::EndDisabled();
 		ImGui::Checkbox("Double-sided", &double_sided);
 		ImGui::ColorEdit3("Emissive factor", &emissive_factor.x);
+		ImGui::SliderFloat("Occlusion strength", &occlusion_strength, 0.0f, 1.0f);
 		ImGui::BeginDisabled(!texture_compatible);
 		constexpr std::array labels{
 			"Base-color texture", "Metallic-roughness texture", "Normal texture",
-			"Emissive texture" };
+			"Emissive texture", "Occlusion texture" };
 		for (size_t index = 0; index < texture_names.size(); ++index)
 		{
 			ImGui::PushID(static_cast<int>(index));
@@ -346,6 +351,7 @@ void GuiMaterialEditor::draw()
 				.alpha_cutoff = alpha_cutoff,
 				.double_sided = double_sided,
 				.emissive_factor = emissive_factor,
+				.occlusion_strength = occlusion_strength,
 			};
 			for (size_t index = 0; index < texture_names.size(); ++index)
 			{

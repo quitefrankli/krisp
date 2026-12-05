@@ -212,7 +212,7 @@ void add_reference_environment(GameEngine &engine, const Path &ibl_path, std::ve
 		fixture_files.push_back(repo_path.generic_string());
 		skybox.material_owners.push_back(
 			texture_file(ecs, fixture_root() / "environments" / (std::string(face) + ".png"),
-			             ETextureSemantic::BASE_COLOR));
+			             ETextureSemantic::COLOR));
 	}
 	auto &object = engine.spawn_object<Object>();
 	engine.attach_renderable(object.get_id(), std::move(skybox));
@@ -412,7 +412,8 @@ private:
 		const auto official_name = case_definition.at("asset").get<std::string>();
 		if (!manifest.at("assets").contains(official_name))
 			throw std::runtime_error("Verified asset cache does not contain official model " + official_name);
-		const auto &asset = manifest.at("assets").at(official_name);
+		// Krisp renders the optimised copy; the pinned source is kept for the independent renderers.
+		const auto &asset = manifest.at("assets").at(official_name).at("optimized");
 		const auto gltf_relative = asset.at("gltf").get<std::string>();
 		const Path gltf_path(gltf_relative);
 		if (gltf_path.is_absolute() || gltf_relative.empty() ||
@@ -645,7 +646,7 @@ private:
 				result.exposure = 1.0f;
 			else if (options.capture_id != "exposure_0")
 				throw std::invalid_argument("Unknown colour-presentation capture ID");
-			const auto base = texture(ecs, "base-color.png", ETextureSemantic::BASE_COLOR);
+			const auto base = texture(ecs, "base-color.png", ETextureSemantic::COLOR);
 			const std::array<glm::vec4, 4> colours{{{1.0f, 0.25f, 0.15f, 1.0f},
 			                                        {0.15f, 0.8f, 0.3f, 1.0f},
 			                                        {0.2f, 0.4f, 1.0f, 1.0f},
@@ -694,10 +695,10 @@ private:
 				fixture_files.emplace_back("applications/rendering_fidelity/fixtures/textures/" + std::string(file));
 			if (options.capture_id != "all_maps")
 				throw std::invalid_argument("Unknown textured-normals capture ID");
-			auto base = texture(ecs, "base-color.png", ETextureSemantic::BASE_COLOR);
-			auto mr = texture(ecs, "metallic-roughness.png", ETextureSemantic::METALLIC_ROUGHNESS);
+			auto base = texture(ecs, "base-color.png", ETextureSemantic::COLOR);
+			auto mr = texture(ecs, "metallic-roughness.png", ETextureSemantic::LINEAR);
 			auto normal = texture(ecs, "normal.png", ETextureSemantic::NORMAL);
-			auto emissive = texture(ecs, "emissive.png", ETextureSemantic::EMISSIVE);
+			auto emissive = texture(ecs, "emissive.png", ETextureSemantic::COLOR);
 			PbrMaterial::TextureSlots slots;
 			slots.base_color = PbrMaterial::TextureBinding{base->get_id()};
 			slots.metallic_roughness = PbrMaterial::TextureBinding{mr->get_id()};
@@ -769,7 +770,7 @@ private:
 				throw std::invalid_argument("Unknown visibility-alpha capture ID");
 			const auto opaque = pbr(ecs, {0.15f, 0.35f, 0.8f, 1}, 0, 0.7f);
 			fixture_files.emplace_back("applications/rendering_fidelity/fixtures/textures/alpha-mask.png");
-			auto alpha_texture = texture(ecs, "alpha-mask.png", ETextureSemantic::BASE_COLOR);
+			auto alpha_texture = texture(ecs, "alpha-mask.png", ETextureSemantic::COLOR);
 			PbrMaterial::TextureSlots mask_slots;
 			mask_slots.base_color = PbrMaterial::TextureBinding{alpha_texture->get_id()};
 			PbrMaterial::Properties mask;
@@ -866,7 +867,7 @@ private:
 			if (!input)
 				throw std::runtime_error("Missing verified prepared asset manifest: " + prepared_path.string());
 			const auto prepared = Json::parse(input);
-			if (prepared.value("profile", std::string{}) != "engine-pbr-opaque-bc3-bc5n-mips-v1")
+			if (prepared.value("profile", std::string{}) != "engine-pbr-opaque-orm-bc3-bc5n-mips-v1")
 				throw std::runtime_error("Prepared Sponza profile does not match the pinned fidelity profile");
 			fixture_files.push_back(prepared_path.string());
 			for (auto it = prepared.at("files").begin(); it != prepared.at("files").end(); ++it)

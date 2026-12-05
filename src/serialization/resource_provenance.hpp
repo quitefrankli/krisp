@@ -75,10 +75,12 @@ struct ImportedPbrMaterialOverride
 	std::optional<float> alpha_cutoff;
 	std::optional<bool> double_sided;
 	std::optional<glm::vec3> emissive_factor;
+	std::optional<float> occlusion_strength;
 	std::optional<PbrTextureOverride> base_color_texture;
 	std::optional<PbrTextureOverride> metallic_roughness_texture;
 	std::optional<PbrTextureOverride> normal_texture;
 	std::optional<PbrTextureOverride> emissive_texture;
+	std::optional<PbrTextureOverride> occlusion_texture;
 };
 
 class ResourceProvenance

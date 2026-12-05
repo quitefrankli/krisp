@@ -30,7 +30,7 @@ struct NormalMapError
 struct ImageReport
 {
 	std::string name;
-	// "bc3", "bc5" or "passthrough".
+	// "bc3", "bc4", "bc5" or "passthrough".
 	std::string format;
 	uint32_t width = 0;
 	uint32_t height = 0;

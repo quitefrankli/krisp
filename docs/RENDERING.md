@@ -33,12 +33,14 @@ visibility), summing:
 - **Image-based light** from the active skybox: diffuse irradiance, a
   roughness-prefiltered specular cubemap, and a split-sum BRDF LUT. There is no
   constant ambient term. A scene without an environment cubemap gets black IBL.
+  Ambient occlusion scales both IBL terms by `1 + strength * (occlusion - 1)`;
+  it never affects direct or emitted light, as glTF specifies.
 - **Emission**, which is self-illumination only: it does not light other
   objects and has no bloom.
 
 Textures modulate their factors: base colour (sRGB), metallic-roughness (linear,
-roughness in G, metallic in B), tangent-space normal (linear), and emissive
-(sRGB). Normal maps of every format supply only X and Y (R and G); Z is rebuilt
+roughness in G, metallic in B), tangent-space normal (linear), emissive
+(sRGB), and occlusion (linear, R; often the same image as metallic-roughness). Normal maps of every format supply only X and Y (R and G); Z is rebuilt
 as `sqrt(max(1 - dot(xy, xy), 0))` and the result normalised, so stored Z is
 ignored. `scale` then applies to XY. Missing maps bind shared neutral images and are
 skipped by flags. Factor-only and textured meshes use separate pipelines, so

@@ -28,10 +28,11 @@ struct PbrMatGroup : public MaterialGroup
 		if (owners.empty() || !dynamic_cast<const PbrMaterial*>(&owners.front()->get()))
 			throw std::invalid_argument("PBR material group must begin with a PbrMaterial");
 		const auto& material = pbr();
-		validate(material.textures.base_color, ETextureSemantic::BASE_COLOR);
-		validate(material.textures.metallic_roughness, ETextureSemantic::METALLIC_ROUGHNESS);
+		validate(material.textures.base_color, ETextureSemantic::COLOR, true);
+		validate(material.textures.metallic_roughness, ETextureSemantic::LINEAR);
 		validate(material.textures.normal, ETextureSemantic::NORMAL);
-		validate(material.textures.emissive, ETextureSemantic::EMISSIVE);
+		validate(material.textures.emissive, ETextureSemantic::COLOR);
+		validate(material.textures.occlusion, ETextureSemantic::LINEAR);
 	}
 
 	const PbrMaterial& pbr() const
@@ -53,7 +54,8 @@ struct PbrMatGroup : public MaterialGroup
 private:
 	void validate(
 		const std::optional<PbrMaterial::TextureBinding>& binding,
-		const ETextureSemantic semantic) const
+		const ETextureSemantic semantic,
+		const bool allows_composition = false) const
 	{
 		if (!binding)
 			return;
@@ -61,7 +63,7 @@ private:
 		const auto& material = owner->get();
 		const auto* texture = dynamic_cast<const TextureMaterial*>(&material);
 		const auto* composition = dynamic_cast<const CompositedTextureMaterial*>(&material);
-		const bool valid_type = texture || (semantic == ETextureSemantic::BASE_COLOR && composition);
+		const bool valid_type = texture || (allows_composition && composition);
 		const auto* sampled = dynamic_cast<const SampledMaterial*>(&material);
 		if (!valid_type || !sampled || sampled->semantic != semantic)
 			throw std::invalid_argument("PBR texture binding has the wrong semantic");

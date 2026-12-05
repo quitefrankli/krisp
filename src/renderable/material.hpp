@@ -90,6 +90,7 @@ public:
 		std::optional<TextureBinding> metallic_roughness;
 		std::optional<TextureBinding> normal;
 		std::optional<TextureBinding> emissive;
+		std::optional<TextureBinding> occlusion;
 	};
 
 	struct Properties
@@ -98,6 +99,8 @@ public:
 		float alpha_cutoff = 0.5f;
 		bool double_sided = false;
 		glm::vec3 emissive_factor{ 0.0f };
+		// Fraction of the occlusion texture applied to image-based lighting.
+		float occlusion_strength = 1.0f;
 	};
 
 	PbrMaterial(
@@ -139,16 +142,20 @@ public:
 			|| !valid_factor(properties.emissive_factor.g)
 			|| !valid_factor(properties.emissive_factor.b))
 			throw std::invalid_argument("PbrMaterial emissive factor must be finite and in [0, 1]");
+		if (!valid_factor(properties.occlusion_strength))
+			throw std::invalid_argument("PbrMaterial occlusion strength must be finite and in [0, 1]");
 
 		data.base_color_factor = base_color_factor;
 		data.metallic_factor = metallic_factor;
 		data.roughness_factor = roughness_factor;
 		data.normal_scale = normal_scale;
 		data.emissive_factor = properties.emissive_factor;
+		data.occlusion_strength = properties.occlusion_strength;
 		data.texture_flags = (textures.base_color ? SDS::PBR_BASE_COLOR_TEXTURE : 0)
 			| (textures.metallic_roughness ? SDS::PBR_METALLIC_ROUGHNESS_TEXTURE : 0)
 			| (textures.normal ? SDS::PBR_NORMAL_TEXTURE : 0)
-			| (textures.emissive ? SDS::PBR_EMISSIVE_TEXTURE : 0);
+			| (textures.emissive ? SDS::PBR_EMISSIVE_TEXTURE : 0)
+			| (textures.occlusion ? SDS::PBR_OCCLUSION_TEXTURE : 0);
 		this->textures = std::move(textures);
 		this->properties = properties;
 	}
@@ -156,7 +163,7 @@ public:
 	bool has_textures() const
 	{
 		return textures.base_color || textures.metallic_roughness || textures.normal
-			|| textures.emissive;
+			|| textures.emissive || textures.occlusion;
 	}
 
 	SDS::MaterialData data{};
@@ -179,12 +186,13 @@ private:
 	std::vector<std::byte> bytes;
 };
 
+// How a texture's texels are decoded and sampled. Texture handles are shared per
+// source image and semantic, so slots that read an image the same way share it.
 enum class ETextureSemantic
 {
-	BASE_COLOR,
-	METALLIC_ROUGHNESS,
-	NORMAL,
-	EMISSIVE,
+	COLOR,  // sRGB colour: base colour, emissive
+	LINEAR, // linear data: metallic-roughness, occlusion
+	NORMAL, // tangent-space normal map
 	COUNT
 };
 
@@ -192,13 +200,15 @@ enum class ETextureFormat
 {
 	RGBA8,
 	BC3,
+	// Single-channel occlusion maps only.
+	BC4,
 	// Two-channel normal maps only.
 	BC5,
 };
 
 struct SampledMaterial : public Material
 {
-	ETextureSemantic semantic = ETextureSemantic::BASE_COLOR;
+	ETextureSemantic semantic = ETextureSemantic::COLOR;
 	uint32_t width = 0;
 	uint32_t height = 0;
 	virtual bool is_premultiplied() const { return false; }

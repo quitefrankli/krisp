@@ -114,11 +114,11 @@ Each public run SHALL create a unique result directory under `$XDG_DATA_HOME/kri
 - **THEN** argument parsing rejects the unsupported option before launching workers
 
 ### Requirement: Explicit material compatibility profiles
-Prepared assets SHALL preserve intended geometry and supported base-colour, normal and metallic/roughness textures. Any material adaptation SHALL be explicit, versioned and included in result identity. Unsupported features outside the preparation recipe SHALL fail preparation. Reports SHALL identify the derived profile rather than claim full source-material fidelity.
+Prepared assets SHALL preserve intended geometry and supported base-colour, normal, metallic/roughness, occlusion and emissive textures. Any material adaptation SHALL be explicit, versioned and included in result identity. Unsupported features outside the preparation recipe SHALL fail preparation. Reports SHALL identify the derived profile rather than claim full source-material fidelity.
 
 #### Scenario: Flight Helmet requires unsupported materials
-- **WHEN** its pinned source contains transmission or separate occlusion bindings unsupported by the engine
-- **THEN** a documented opaque PBR profile records the removed bindings and material changes while retaining geometry and supported texture maps
+- **WHEN** its pinned source contains transmission or alpha-blended materials unsupported by the profile
+- **THEN** a documented opaque PBR profile records the removed bindings and material changes while retaining geometry, supported texture maps and occlusion bindings
 - **AND** the importer is not permitted to silently discard features during benchmark loading
 
 #### Scenario: Pinned Sponza emissive rounding is normalised
@@ -305,7 +305,7 @@ The benchmark SHALL identify prepared DDS texture assets by profile, converter, 
 
 #### Scenario: Current DDS profile is prepared
 - **WHEN** the asset preparer converts the pinned PNG inputs for the benchmark
-- **THEN** it writes BC5 DDS images with complete renormalised mip chains for normal-map uses, and BC3 DDS images with complete mip chains for all other uses, using profile `engine-pbr-opaque-bc3-bc5n-mips-v1` and converter `krisp-benchmark-assets/5`
+- **THEN** it writes BC5 DDS images with complete renormalised mip chains for normal-map uses, BC4 DDS images for occlusion-only uses, and BC3 DDS images with complete mip chains for all other uses, including packed occlusion-roughness-metallic images, using profile `engine-pbr-opaque-orm-bc3-bc5n-mips-v1` and converter `krisp-benchmark-assets/6`
 - **AND** images shared between normal and other slots get separate variants
 - **AND** it preserves image dimensions, material bindings, geometry, and the original PNG source files
 - **AND** runtime glTF uses a required `MSFT_texture_dds` source without a PNG fallback
@@ -313,7 +313,7 @@ The benchmark SHALL identify prepared DDS texture assets by profile, converter, 
 
 #### Scenario: Lossy preparation is described accurately
 - **WHEN** the benchmark profile or its results are documented
-- **THEN** the documentation identifies BC3 and BC5 as lossy and reports the recorded normal-map angular error
+- **THEN** the documentation identifies BC3, BC4 and BC5 as lossy and reports the recorded normal-map angular error
 - **AND** it makes no asset-loading speed claim without profiling evidence
 
 #### Scenario: New DDS assets are prepared offline

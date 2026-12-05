@@ -27,13 +27,13 @@ the lock file.
 
 ## Preparation recipe
 
-Profile `engine-pbr-opaque-bc3-bc5n-mips-v1`, converter `krisp-benchmark-assets/5`.
+Profile `engine-pbr-opaque-orm-bc3-bc5n-mips-v1`, converter `krisp-benchmark-assets/6`.
 `benchmark_assets.py` applies the material recipe and writes a staged glTF; the
 engine's `asset_optimizer` (see [ASSETS.md](../ASSETS.md#asset-optimizer))
 then derives the runtime tangents and textures, one run per model.
 
-- **Materials.** Flight Helmet loses its ambient-occlusion bindings, and
-  `LensesMat` becomes opaque (dropping `KHR_materials_transmission` if present).
+- **Materials.** Flight Helmet keeps its six ambient-occlusion bindings, which
+  share its occlusion-roughness-metallic images; `LensesMat` becomes opaque (dropping `KHR_materials_transmission` if present).
   Sponza's `light_bulb` emissive component 2 is normalised from `1.00000012` to
   `1.0`. Any other material extension, unsupported binding or sampler,
   non-triangle primitive, unexpected attribute, or alpha material fails
@@ -46,7 +46,9 @@ then derives the runtime tangents and textures, one run per model.
   `prepared.json` records the repair count per mesh.
 - **Textures.** The 87 source PNGs become lossy DDS with complete mip chains:
   normal maps BC5 (renormalised vectors), base colour BC3 (sRGB-aware
-  downsampling), metallic-roughness BC3 (linear). Images shared between normal
+  downsampling), metallic-roughness BC3 (linear, also sampled for packed
+  occlusion; no source has a standalone occlusion map, so no BC4 is written).
+  Images shared between normal
   and other slots get separate variants. Derived glTF uses `MSFT_texture_dds`
   marked used and required, with no PNG fallback. `prepared.json` records each
   normal map's BC5 angular error against its PNG source (Z rebuilt from X and Y,

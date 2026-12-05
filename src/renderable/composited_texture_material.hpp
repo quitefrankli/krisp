@@ -43,7 +43,7 @@ struct CompositedTextureMaterial final : public SampledMaterial
 	{
 		width = width_;
 		height = height_;
-		semantic = ETextureSemantic::BASE_COLOR;
+		semantic = ETextureSemantic::COLOR;
 		if (width == 0 || height == 0)
 			throw std::invalid_argument("CompositedTextureMaterial: output dimensions must be non-zero");
 		if (layers.empty())
@@ -59,8 +59,8 @@ struct CompositedTextureMaterial final : public SampledMaterial
 			const auto* texture = dynamic_cast<const TextureMaterial*>(&layer.source->get());
 			if (!texture)
 				throw std::invalid_argument("CompositedTextureMaterial: nested compositions are unsupported");
-			if (texture->semantic != ETextureSemantic::BASE_COLOR)
-				throw std::invalid_argument("CompositedTextureMaterial: layer source is not base colour");
+			if (texture->semantic != ETextureSemantic::COLOR)
+				throw std::invalid_argument("CompositedTextureMaterial: layer source is not an sRGB colour texture");
 			const auto finite_vec2 = [](const glm::vec2& value) {
 				return std::isfinite(value.x) && std::isfinite(value.y);
 			};

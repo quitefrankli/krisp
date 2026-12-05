@@ -15,14 +15,15 @@ namespace
 {
 VkFormat texture_format(const TextureMaterial& material)
 {
-	const bool linear = material.semantic == ETextureSemantic::NORMAL
-		|| material.semantic == ETextureSemantic::METALLIC_ROUGHNESS;
+	const bool linear = material.semantic != ETextureSemantic::COLOR;
 	switch (material.format)
 	{
 	case ETextureFormat::RGBA8:
 		return linear ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
 	case ETextureFormat::BC3:
 		return linear ? VK_FORMAT_BC3_UNORM_BLOCK : VK_FORMAT_BC3_SRGB_BLOCK;
+	case ETextureFormat::BC4:
+		return VK_FORMAT_BC4_UNORM_BLOCK;
 	case ETextureFormat::BC5:
 		return VK_FORMAT_BC5_UNORM_BLOCK;
 	}

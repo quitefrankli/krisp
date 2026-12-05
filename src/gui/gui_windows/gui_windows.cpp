@@ -303,7 +303,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 					engine.assets().load_asset("textures/checkerboard.png", options);
 				}
 				auto texture_owner = engine.assets().acquire_texture(
-					ecs.get_material_system(), texture_name, ETextureSemantic::BASE_COLOR);
+					ecs.get_material_system(), texture_name, ETextureSemantic::COLOR);
 				PbrMaterial::TextureSlots slots{
 					.base_color = PbrMaterial::TextureBinding{ texture_owner->get_id() },
 				};

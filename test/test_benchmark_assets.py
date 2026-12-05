@@ -227,12 +227,11 @@ class BenchmarkAssetPreparationTests(unittest.TestCase):
 		assets._validate_gltf_basics(model, "fixture")
 		deltas = assets._apply_flight_recipe(model)
 		self.assertEqual(model["materials"][0]["alphaMode"], "OPAQUE")
-		self.assertNotIn("occlusionTexture", model["materials"][0])
+		self.assertEqual(model["materials"][0]["occlusionTexture"], {"index": 1})
 		self.assertEqual(model["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"], {"index": 0})
 		self.assertNotIn("KHR_materials_transmission", model.get("extensionsUsed", []))
 		self.assertNotIn("KHR_materials_transmission", model.get("extensionsRequired", []))
 		self.assertEqual(deltas, {
-			"removed_occlusion_bindings": 1,
 			"opaque_materials": ["LensesMat"],
 			"removed_transmission_extensions": 1,
 		})

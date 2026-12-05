@@ -37,12 +37,15 @@ constexpr uint32_t four_cc(const char (&code)[5])
 }
 
 constexpr uint32_t FOURCC_DXT5 = four_cc("DXT5");
+constexpr uint32_t FOURCC_ATI1 = four_cc("ATI1");
+constexpr uint32_t FOURCC_BC4U = four_cc("BC4U");
 constexpr uint32_t FOURCC_ATI2 = four_cc("ATI2");
 constexpr uint32_t FOURCC_BC5U = four_cc("BC5U");
 constexpr uint32_t FOURCC_DX10 = four_cc("DX10");
 
 constexpr uint32_t DXGI_FORMAT_BC3_UNORM = 77;
 constexpr uint32_t DXGI_FORMAT_BC3_UNORM_SRGB = 78;
+constexpr uint32_t DXGI_FORMAT_BC4_UNORM = 80;
 constexpr uint32_t DXGI_FORMAT_BC5_UNORM = 83;
 constexpr uint32_t D3D10_RESOURCE_DIMENSION_TEXTURE2D = 3;
 constexpr uint32_t D3D10_RESOURCE_MISC_TEXTURECUBE = 0x4;
@@ -74,6 +77,20 @@ std::string four_cc_name(const uint32_t code)
 	return name + "'";
 }
 
+size_t block_bytes(const DdsFormat format)
+{
+	switch (format)
+	{
+	case DdsFormat::BC3:
+		return BC3_BLOCK_BYTES;
+	case DdsFormat::BC4:
+		return BC4_BLOCK_BYTES;
+	case DdsFormat::BC5:
+		return BC5_BLOCK_BYTES;
+	}
+	throw AssetProcessingError("invalid DDS format");
+}
+
 uint32_t full_mip_count(const uint32_t width, const uint32_t height)
 {
 	return static_cast<uint32_t>(std::bit_width(std::max(width, height)));
@@ -92,11 +109,13 @@ DdsFormat read_dx10_format(const std::span<const std::byte> bytes)
 	case DXGI_FORMAT_BC3_UNORM:
 	case DXGI_FORMAT_BC3_UNORM_SRGB:
 		return DdsFormat::BC3;
+	case DXGI_FORMAT_BC4_UNORM:
+		return DdsFormat::BC4;
 	case DXGI_FORMAT_BC5_UNORM:
 		return DdsFormat::BC5;
 	default:
 		throw AssetProcessingError("unsupported DDS DXGI format " + std::to_string(dxgi_format)
-			+ "; only BC3 and BC5 are supported");
+			+ "; only BC3, BC4 and BC5 are supported");
 	}
 }
 }
@@ -117,6 +136,10 @@ DdsImage read_dds(const std::span<const std::byte> bytes)
 	case FOURCC_DXT5:
 		image.format = DdsFormat::BC3;
 		break;
+	case FOURCC_ATI1:
+	case FOURCC_BC4U:
+		image.format = DdsFormat::BC4;
+		break;
 	case FOURCC_ATI2:
 	case FOURCC_BC5U:
 		image.format = DdsFormat::BC5;
@@ -127,7 +150,7 @@ DdsImage read_dds(const std::span<const std::byte> bytes)
 		break;
 	default:
 		throw AssetProcessingError("unsupported DDS FourCC " + four_cc_name(code)
-			+ "; only BC3 and BC5 are supported");
+			+ "; only BC3, BC4 and BC5 are supported");
 	}
 
 	image.width = read_u32(bytes, 16);
@@ -144,7 +167,7 @@ DdsImage read_dds(const std::span<const std::byte> bytes)
 	for (uint32_t mip = 0; mip < mip_levels; ++mip)
 	{
 		const size_t size = block_compressed_size(
-			std::max(1u, image.width >> mip), std::max(1u, image.height >> mip));
+			std::max(1u, image.width >> mip), std::max(1u, image.height >> mip), block_bytes(image.format));
 		if (size > available - payload_size)
 			throw AssetProcessingError("DDS mip data is truncated");
 		image.mip_sizes.push_back(size);
@@ -167,13 +190,13 @@ std::vector<std::byte> write_dds(
 	if (levels.front().size() > std::numeric_limits<uint32_t>::max())
 		throw AssetProcessingError("DDS base level is too large for its header");
 
-	const bool dx10 = format == DdsFormat::BC5;
+	const bool dx10 = format != DdsFormat::BC3;
 	const size_t header_size = dx10 ? DX10_HEADER_SIZE : HEADER_SIZE;
 	size_t payload_size = 0;
 	for (size_t mip = 0; mip < levels.size(); ++mip)
 	{
 		if (levels[mip].size() != block_compressed_size(
-				std::max(1u, width >> mip), std::max(1u, height >> mip)))
+				std::max(1u, width >> mip), std::max(1u, height >> mip), block_bytes(format)))
 			throw AssetProcessingError("DDS mip " + std::to_string(mip) + " size does not match its dimensions");
 		payload_size += levels[mip].size();
 	}
@@ -195,7 +218,7 @@ std::vector<std::byte> write_dds(
 	write_u32(bytes, 108, DDSCAPS_TEXTURE | (has_mips ? DDSCAPS_COMPLEX | DDSCAPS_MIPMAP : 0));
 	if (dx10)
 	{
-		write_u32(bytes, 128, DXGI_FORMAT_BC5_UNORM);
+		write_u32(bytes, 128, format == DdsFormat::BC4 ? DXGI_FORMAT_BC4_UNORM : DXGI_FORMAT_BC5_UNORM);
 		write_u32(bytes, 132, D3D10_RESOURCE_DIMENSION_TEXTURE2D);
 		write_u32(bytes, 140, 1);
 	}

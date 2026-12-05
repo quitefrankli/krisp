@@ -77,6 +77,19 @@ vec3 decode_normal_map(const vec2 rg)
 	return normalize(vec3(xy, z));
 }
 
+// glTF ambient occlusion: red channel, blended towards 1 by (1 - strength).
+// Exactly 1.0 without an occlusion texture.
+float get_pbr_occlusion(
+	const MaterialData material,
+	sampler2D occlusion_sampler,
+	const vec2 tex_coord)
+{
+	if ((material.texture_flags & PBR_OCCLUSION_TEXTURE) == 0)
+		return 1.0;
+	const float occlusion = texture(occlusion_sampler, tex_coord).r;
+	return 1.0 + material.occlusion_strength * (occlusion - 1.0);
+}
+
 vec3 get_pbr_emissive(
 	const MaterialData material,
 	sampler2D emissive_sampler,
@@ -224,7 +237,8 @@ vec3 evaluate_gltf_image_based_lighting(
 	const vec3 view_dir,
 	samplerCube irradiance_map,
 	samplerCube prefiltered_environment_map,
-	sampler2D brdf_lut)
+	sampler2D brdf_lut,
+	const float occlusion)
 {
 	const float metallic = clamp(material.metallic_factor, 0.0, 1.0);
 	const float perceptual_roughness = clamp(
@@ -248,7 +262,7 @@ vec3 evaluate_gltf_image_based_lighting(
 		perceptual_roughness * max_reflection_lod).rgb;
 	const vec2 brdf = texture(brdf_lut, vec2(n_dot_v, perceptual_roughness)).rg;
 	const vec3 specular = prefiltered_radiance * (f0 * brdf.x + brdf.y);
-	return diffuse + specular;
+	return (diffuse + specular) * occlusion;
 }
 
 

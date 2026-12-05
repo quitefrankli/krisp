@@ -1040,17 +1040,19 @@ void GraphicsEngine::create_renderable_dsets(GraphicsRenderable &graphics_render
 			return info;
 		};
 		const std::array image_infos{
-			image_info(materials.pbr().textures.base_color, ETextureSemantic::BASE_COLOR),
+			image_info(materials.pbr().textures.base_color, ETextureSemantic::COLOR),
 			image_info(materials.pbr().textures.normal, ETextureSemantic::NORMAL),
 			image_info(materials.pbr().textures.metallic_roughness,
-				ETextureSemantic::METALLIC_ROUGHNESS),
-			image_info(materials.pbr().textures.emissive, ETextureSemantic::EMISSIVE),
+				ETextureSemantic::LINEAR),
+			image_info(materials.pbr().textures.emissive, ETextureSemantic::COLOR),
+			image_info(materials.pbr().textures.occlusion, ETextureSemantic::LINEAR),
 		};
-		const std::array<uint32_t, 4> bindings{
+		const std::array<uint32_t, 5> bindings{
 			SDS::RASTERIZATION_ALBEDO_TEXTURE_DATA_BINDING,
 			SDS::RASTERIZATION_NORMAL_TEXTURE_DATA_BINDING,
 			SDS::RASTERIZATION_METALLIC_ROUGHNESS_TEXTURE_DATA_BINDING,
 			SDS::RASTERIZATION_EMISSIVE_TEXTURE_DATA_BINDING,
+			SDS::RASTERIZATION_OCCLUSION_TEXTURE_DATA_BINDING,
 		};
 		for (size_t index = 0; index < image_infos.size(); ++index)
 		{

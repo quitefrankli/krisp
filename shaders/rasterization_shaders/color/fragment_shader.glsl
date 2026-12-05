@@ -58,7 +58,8 @@ void main()
 		view_dir,
 		irradiance_map,
 		prefiltered_environment_map,
-		brdf_lut);
+		brdf_lut,
+		1.0);
 	out_color = vec4(
 		direct_light + environment_light + mat_data.data.emissive_factor,
 		alpha);

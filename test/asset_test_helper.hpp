@@ -174,7 +174,7 @@ inline ResourceLoader::LoadedAnimations load_animations(
 inline MaterialHandle fetch_texture(
 	MaterialSystem& materials,
 	const std::string_view source,
-	const ETextureSemantic semantic = ETextureSemantic::BASE_COLOR)
+	const ETextureSemantic semantic = ETextureSemantic::COLOR)
 {
 	return resource_errors_as_load_errors([&] {
 		AssetRegistry registry;

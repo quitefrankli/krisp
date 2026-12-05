@@ -14,8 +14,6 @@ namespace AssetProcessing
 {
 namespace
 {
-constexpr size_t BLOCK_BYTES = 16;
-
 // RGBA8 texels of one 4x4 block, row-major.
 using BlockTexels = std::array<unsigned char, 64>;
 
@@ -30,13 +28,14 @@ std::vector<std::byte> encode_blocks(
 	const uint32_t width,
 	const uint32_t height,
 	const std::span<const std::byte> rgba,
+	const size_t block_bytes,
 	EncodeBlock encode_block)
 {
 	validate_dimensions(width, height);
 	if (rgba.size() % 4 != 0 || rgba.size() / 4 != static_cast<size_t>(width) * height)
 		throw AssetProcessingError("RGBA8 image size does not match its dimensions");
 
-	std::vector<std::byte> blocks(block_compressed_size(width, height));
+	std::vector<std::byte> blocks(block_compressed_size(width, height, block_bytes));
 	auto* destination = reinterpret_cast<unsigned char*>(blocks.data());
 	BlockTexels texels;
 	for (uint32_t block_y = 0; block_y < height; block_y += 4)
@@ -52,7 +51,7 @@ std::vector<std::byte> encode_blocks(
 						texels[(y * 4 + x) * 4 + channel] = std::to_integer<unsigned char>(texel[channel]);
 				}
 			encode_block(destination, texels);
-			destination += BLOCK_BYTES;
+			destination += block_bytes;
 		}
 	return blocks;
 }
@@ -62,10 +61,11 @@ std::vector<std::byte> decode_blocks(
 	const uint32_t width,
 	const uint32_t height,
 	const std::span<const std::byte> blocks,
+	const size_t block_bytes,
 	DecodeBlock decode_block)
 {
 	validate_dimensions(width, height);
-	if (blocks.size() != block_compressed_size(width, height))
+	if (blocks.size() != block_compressed_size(width, height, block_bytes))
 		throw AssetProcessingError("block-compressed data size does not match its dimensions");
 
 	std::vector<std::byte> rgba(static_cast<size_t>(width) * height * 4);
@@ -75,7 +75,7 @@ std::vector<std::byte> decode_blocks(
 		for (uint32_t block_x = 0; block_x < width; block_x += 4)
 		{
 			decode_block(source, texels);
-			source += BLOCK_BYTES;
+			source += block_bytes;
 			for (uint32_t y = 0; y < 4 && block_y + y < height; ++y)
 				for (uint32_t x = 0; x < 4 && block_x + x < width; ++x)
 				{
@@ -139,26 +139,37 @@ void decode_bc3_colour_block(const unsigned char* block, BlockTexels& texels)
 }
 }
 
-size_t block_compressed_size(const uint32_t width, const uint32_t height)
+size_t block_compressed_size(const uint32_t width, const uint32_t height, const size_t block_bytes)
 {
 	const size_t blocks_wide = (static_cast<size_t>(width) + 3) / 4;
 	const size_t blocks_high = (static_cast<size_t>(height) + 3) / 4;
-	if (blocks_high != 0 && blocks_wide > std::numeric_limits<size_t>::max() / blocks_high / BLOCK_BYTES)
+	if (blocks_high != 0 && blocks_wide > std::numeric_limits<size_t>::max() / blocks_high / block_bytes)
 		throw AssetProcessingError("block-compressed image size overflows address space");
-	return blocks_wide * blocks_high * BLOCK_BYTES;
+	return blocks_wide * blocks_high * block_bytes;
 }
 
 std::vector<std::byte> encode_bc3(const uint32_t width, const uint32_t height, const std::span<const std::byte> rgba)
 {
-	return encode_blocks(width, height, rgba, [](unsigned char* block, const BlockTexels& texels)
+	return encode_blocks(width, height, rgba, BC3_BLOCK_BYTES, [](unsigned char* block, const BlockTexels& texels)
 	{
 		stb_compress_dxt_block(block, texels.data(), 1, STB_DXT_HIGHQUAL);
 	});
 }
 
+std::vector<std::byte> encode_bc4(const uint32_t width, const uint32_t height, const std::span<const std::byte> rgba)
+{
+	return encode_blocks(width, height, rgba, BC4_BLOCK_BYTES, [](unsigned char* block, const BlockTexels& texels)
+	{
+		std::array<unsigned char, 16> red;
+		for (size_t texel = 0; texel < 16; ++texel)
+			red[texel] = texels[texel * 4];
+		stb_compress_bc4_block(block, red.data());
+	});
+}
+
 std::vector<std::byte> encode_bc5(const uint32_t width, const uint32_t height, const std::span<const std::byte> rgba)
 {
-	return encode_blocks(width, height, rgba, [](unsigned char* block, const BlockTexels& texels)
+	return encode_blocks(width, height, rgba, BC5_BLOCK_BYTES, [](unsigned char* block, const BlockTexels& texels)
 	{
 		std::array<unsigned char, 32> red_green;
 		for (size_t texel = 0; texel < 16; ++texel)
@@ -172,16 +183,30 @@ std::vector<std::byte> encode_bc5(const uint32_t width, const uint32_t height, c
 
 std::vector<std::byte> decode_bc3(const uint32_t width, const uint32_t height, const std::span<const std::byte> blocks)
 {
-	return decode_blocks(width, height, blocks, [](const unsigned char* block, BlockTexels& texels)
+	return decode_blocks(width, height, blocks, BC3_BLOCK_BYTES, [](const unsigned char* block, BlockTexels& texels)
 	{
 		decode_bc4_block(block, texels, 3);
 		decode_bc3_colour_block(block + 8, texels);
 	});
 }
 
+std::vector<std::byte> decode_bc4(const uint32_t width, const uint32_t height, const std::span<const std::byte> blocks)
+{
+	return decode_blocks(width, height, blocks, BC4_BLOCK_BYTES, [](const unsigned char* block, BlockTexels& texels)
+	{
+		decode_bc4_block(block, texels, 0);
+		for (size_t texel = 0; texel < 16; ++texel)
+		{
+			texels[texel * 4 + 1] = 0;
+			texels[texel * 4 + 2] = 0;
+			texels[texel * 4 + 3] = 255;
+		}
+	});
+}
+
 std::vector<std::byte> decode_bc5(const uint32_t width, const uint32_t height, const std::span<const std::byte> blocks)
 {
-	return decode_blocks(width, height, blocks, [](const unsigned char* block, BlockTexels& texels)
+	return decode_blocks(width, height, blocks, BC5_BLOCK_BYTES, [](const unsigned char* block, BlockTexels& texels)
 	{
 		decode_bc4_block(block, texels, 0);
 		decode_bc4_block(block + 8, texels, 1);

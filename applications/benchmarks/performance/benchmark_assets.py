@@ -21,12 +21,13 @@ from typing import Any, Iterable
 from urllib.parse import unquote
 
 
-PROFILE = "engine-pbr-opaque-bc3-bc5n-mips-v1"
-CONVERTER_VERSION = "krisp-benchmark-assets/5"
+PROFILE = "engine-pbr-opaque-orm-bc3-bc5n-mips-v1"
+CONVERTER_VERSION = "krisp-benchmark-assets/6"
 PREVIOUS_PROFILES = {
 	("engine-pbr-opaque-v1", "krisp-benchmark-assets/2"),
 	("engine-pbr-opaque-bc3-v1", "krisp-benchmark-assets/3"),
 	("engine-pbr-opaque-bc3-normal-mips-v1", "krisp-benchmark-assets/4"),
+	("engine-pbr-opaque-bc3-bc5n-mips-v1", "krisp-benchmark-assets/5"),
 }
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 LOCK_PATH = Path(__file__).with_name("assets.lock.json")
@@ -755,11 +756,8 @@ def _write_gltf(path: Path, model: dict[str, Any]) -> None:
 
 def _apply_flight_recipe(model: dict[str, Any]) -> dict[str, Any]:
 	"""Apply the only permitted Flight Helmet material changes."""
-	deltas = {"removed_occlusion_bindings": 0, "opaque_materials": [], "removed_transmission_extensions": 0}
+	deltas = {"opaque_materials": [], "removed_transmission_extensions": 0}
 	for material in model.get("materials", []):
-		if "occlusionTexture" in material:
-			del material["occlusionTexture"]
-			deltas["removed_occlusion_bindings"] += 1
 		if material.get("name") == "LensesMat":
 			if material.get("alphaMode", "OPAQUE") != "BLEND":
 				raise AssetPreparationError("pinned Flight Helmet LensesMat alpha mode changed")
@@ -896,7 +894,6 @@ def _prepare_sponza(stage: Path, sponza_source_gltf: Path, original_model: dict[
 		"derived_model_sha256": sha256_file(derived_gltf),
 		"normalized_emissive_factor": emissive_delta,
 		"removed_zero_intensity_lights": removed_lights,
-		"removed_occlusion_bindings": 0,
 		"white_color_vertices_validated": white_vertices,
 	}
 

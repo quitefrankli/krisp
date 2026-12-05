@@ -64,8 +64,11 @@ encoded image resident, plus meshopt-decoded copies of compressed buffer views
 (`KHR_mesh_quantization`) are dequantized when read. Selecting one primitive
 therefore retains the full document's CPU data. Images are decoded into pixels
 only when a texture is first built from them. Decoded meshes and materials are immutable and adopted by shared
-ownership without copying. Texture handles are per source image *and* semantic
-(sRGB vs linear) while sharing the decoded source.
+ownership without copying. Texture handles are per source image *and* semantic,
+which is how texels are read: `COLOR` (sRGB: base colour, emissive), `LINEAR`
+(metallic-roughness, occlusion) or `NORMAL`. A packed occlusion-roughness-metallic
+image is therefore one texture. Slots that read one image the same way share
+one texture; different semantics share the decoded source.
 
 The registry records alias choices and importer settings in one immutable
 registration descriptor, shared by provenance records and saved in scenes (see
@@ -138,8 +141,10 @@ image becomes a `.dds`. Exit status is 0 on success, 1 on a processing error and
   rejected.
 - **`textures`** converts PNG/JPEG images to DDS with complete mip chains: base
   colour and emissive to BC3 (sRGB-aware downsampling), metallic-roughness to
-  BC3 (linear), normal maps to BC5 (renormalised). An image used in several
-  roles gets one variant per role. Textures reference the DDS through
+  BC3 (linear), normal maps to BC5 (renormalised). Occlusion packed into a
+  metallic-roughness image keeps that one linear BC3 image; occlusion-only
+  images become BC4 (red channel, linear). An image used in several roles gets
+  one variant per role. Textures reference the DDS through
   `MSFT_texture_dds`, marked required, and the PNG/JPEG sources are dropped.
 
 Meshopt-compressed views are written uncompressed; documents using any other
@@ -170,19 +175,20 @@ MikkTSpace generates them; invalid authored tangents are rejected.
 
 **Materials.** Core metallic-roughness with glTF defaults for all factors,
 `alphaMode`, `alphaCutoff` (0.5), and `doubleSided`; maps: `baseColorTexture`,
-`metallicRoughnessTexture`, `normalTexture`, `emissiveTexture`. See
-[RENDERING.md](RENDERING.md) for shading behaviour. Rejected: occlusion textures,
-non-zero `texCoord`, and all material/texture extensions except
+`metallicRoughnessTexture`, `normalTexture`, `emissiveTexture`, and
+`occlusionTexture` with `strength` (in [0, 1]). See
+[RENDERING.md](RENDERING.md) for shading behaviour. Rejected: non-zero `texCoord`, and all material/texture extensions except
 `MSFT_texture_dds` (including `KHR_materials_emissive_strength`).
 
 **Images.** PNG or JPEG via URI, data URI, or GLB buffer view, decoded to RGBA8.
-`MSFT_texture_dds` may select a 2D BC3 or BC5 DDS image; it must be in
+`MSFT_texture_dds` may select a 2D BC3, BC4 or BC5 DDS image; it must be in
 `extensionsUsed`, and a PNG/JPEG fallback is required unless it is also in
-`extensionsRequired`. Accepted DDS headers: legacy `DXT5` (BC3), `ATI2` and
-`BC5U` (BC5), and DX10 `BC3_UNORM`, `BC3_UNORM_SRGB` (both BC3; colour space
-follows the slot) and `BC5_UNORM`. Other formats, cubemaps, volumes, and arrays
-are rejected, naming the format. BC5 is accepted only as a normal map; elsewhere
-import fails naming the material and slot. Standalone textures resolve from
+`extensionsRequired`. Accepted DDS headers: legacy `DXT5` (BC3), `ATI1` and
+`BC4U` (BC4), `ATI2` and `BC5U` (BC5), and DX10 `BC3_UNORM`, `BC3_UNORM_SRGB`
+(both BC3; colour space follows the slot), `BC4_UNORM` and `BC5_UNORM`. Other
+formats, cubemaps, volumes, and arrays are rejected, naming the format. BC4 is
+accepted only as an occlusion map and BC5 only as a normal map; elsewhere import
+fails naming the material and slot. Standalone textures resolve from
 `textures/` under the same rules.
 
 **Mipmaps.** DDS files keep their supplied (possibly partial) chain. PNG/JPEG

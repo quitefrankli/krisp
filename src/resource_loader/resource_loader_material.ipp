@@ -130,7 +130,12 @@ TextureMaterial load_dds_texture_data(const std::span<const std::byte> bytes, co
 	material.width = image.width;
 	material.height = image.height;
 	material.channels = 4;
-	material.format = image.format == AssetProcessing::DdsFormat::BC5 ? ETextureFormat::BC5 : ETextureFormat::BC3;
+	switch (image.format)
+	{
+	case AssetProcessing::DdsFormat::BC3: material.format = ETextureFormat::BC3; break;
+	case AssetProcessing::DdsFormat::BC4: material.format = ETextureFormat::BC4; break;
+	case AssetProcessing::DdsFormat::BC5: material.format = ETextureFormat::BC5; break;
+	}
 	material.source = std::string(source);
 	material.mip_sizes = std::move(image.mip_sizes);
 	material.data_len = image.payload.size();
@@ -139,7 +144,7 @@ TextureMaterial load_dds_texture_data(const std::span<const std::byte> bytes, co
 	return material;
 }
 
-// Decodes DDS (BC3 or BC5) or any stb_image-supported file into a texture.
+// Decodes DDS (BC3, BC4 or BC5) or any stb_image-supported file into a texture.
 TextureMaterial decode_texture_bytes(
 	const std::span<const std::byte> bytes,
 	const ETextureSemantic semantic,
@@ -151,6 +156,9 @@ TextureMaterial decode_texture_bytes(
 		if (material.format == ETextureFormat::BC5 && semantic != ETextureSemantic::NORMAL)
 			throw ResourceLoadError(fmt::format(
 				"ResourceLoader: BC5 image is only supported as a normal map: {}", source));
+		if (material.format == ETextureFormat::BC4 && semantic != ETextureSemantic::LINEAR)
+			throw ResourceLoadError(fmt::format(
+				"ResourceLoader: BC4 image is only supported as an occlusion map: {}", source));
 		material.semantic = semantic;
 		return material;
 	}
@@ -413,8 +421,6 @@ void validate_gltf_material(const GltfDocument& document, const size_t index)
 	const auto label = gltf_material_label(material, index);
 	const auto reject = [&label](const std::string_view feature) { reject_material_feature(label, feature); };
 	const auto& pbr = material.pbrData;
-	if (material.occlusionTexture)
-		reject("occlusionTexture");
 	if (const auto extension = unsupported_material_extension(material))
 		reject(fmt::format("extension '{}'", *extension));
 
@@ -441,6 +447,8 @@ void validate_gltf_material(const GltfDocument& document, const size_t index)
 		reject("alphaCutoff must be finite and non-negative");
 	if (material.normalTexture && !std::isfinite(material.normalTexture->scale))
 		reject("non-finite normalTexture.scale");
+	if (material.occlusionTexture && !valid_factor(material.occlusionTexture->strength))
+		reject("occlusionTexture.strength outside [0, 1]");
 
 	if (pbr.baseColorTexture)
 		resolve_gltf_texture_info(document, *pbr.baseColorTexture, "baseColorTexture", label);
@@ -450,6 +458,8 @@ void validate_gltf_material(const GltfDocument& document, const size_t index)
 		resolve_gltf_texture_info(document, *material.normalTexture, "normalTexture", label);
 	if (material.emissiveTexture)
 		resolve_gltf_texture_info(document, *material.emissiveTexture, "emissiveTexture", label);
+	if (material.occlusionTexture)
+		resolve_gltf_texture_info(document, *material.occlusionTexture, "occlusionTexture", label);
 }
 
 bool is_supported_sampler(const fastgltf::Sampler& sampler)
@@ -612,20 +622,34 @@ ResourceLoader::LoadedMaterial ResourceLoader::load_material(
 			owner = materials.add(std::make_unique<TextureMaterial>(std::move(loaded)));
 			gltf_image_to_material.emplace(cache_key, owner->get_id());
 		}
-		image_sources.emplace_back(owner->get_id(), static_cast<int>(resolved.image_index));
-		texture_owners.push_back(owner);
-		return PbrMaterial::TextureBinding{ owner->get_id(), resolved.sampler };
+		// Metallic-roughness shares the linear semantic but needs G and B, which BC4 lacks.
+		if (slot != "occlusionTexture"
+			&& static_cast<const TextureMaterial&>(owner->get()).format == ETextureFormat::BC4)
+			throw ResourceLoadError(fmt::format(
+				"ResourceLoader: BC4 image is only supported as an occlusion map (material {}, {})",
+				label, slot));
+		const auto binding = PbrMaterial::TextureBinding{ owner->get_id(), resolved.sampler };
+		// Slots that read one image the same way (e.g. packed ORM) share one texture.
+		if (std::ranges::none_of(texture_owners, [&](const MaterialHandle& existing)
+			{ return existing->get_id() == owner->get_id(); }))
+		{
+			image_sources.emplace_back(owner->get_id(), static_cast<int>(resolved.image_index));
+			texture_owners.push_back(std::move(owner));
+		}
+		return binding;
 	};
 
 	if (pbr.baseColorTexture)
-		slots.base_color = load_gltf_texture(*pbr.baseColorTexture, ETextureSemantic::BASE_COLOR, "baseColorTexture");
+		slots.base_color = load_gltf_texture(*pbr.baseColorTexture, ETextureSemantic::COLOR, "baseColorTexture");
 	if (pbr.metallicRoughnessTexture)
 		slots.metallic_roughness = load_gltf_texture(
-			*pbr.metallicRoughnessTexture, ETextureSemantic::METALLIC_ROUGHNESS, "metallicRoughnessTexture");
+			*pbr.metallicRoughnessTexture, ETextureSemantic::LINEAR, "metallicRoughnessTexture");
 	if (mat.normalTexture)
 		slots.normal = load_gltf_texture(*mat.normalTexture, ETextureSemantic::NORMAL, "normalTexture");
 	if (mat.emissiveTexture)
-		slots.emissive = load_gltf_texture(*mat.emissiveTexture, ETextureSemantic::EMISSIVE, "emissiveTexture");
+		slots.emissive = load_gltf_texture(*mat.emissiveTexture, ETextureSemantic::COLOR, "emissiveTexture");
+	if (mat.occlusionTexture)
+		slots.occlusion = load_gltf_texture(*mat.occlusionTexture, ETextureSemantic::LINEAR, "occlusionTexture");
 
 	auto material = std::make_unique<PbrMaterial>(
 		glm::vec4(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]),
@@ -638,6 +662,7 @@ ResourceLoader::LoadedMaterial ResourceLoader::load_material(
 			.alpha_cutoff = mat.alphaCutoff,
 			.double_sided = mat.doubleSided,
 			.emissive_factor = glm::vec3(mat.emissiveFactor[0], mat.emissiveFactor[1], mat.emissiveFactor[2]),
+			.occlusion_strength = mat.occlusionTexture ? mat.occlusionTexture->strength : 1.0f,
 		});
 	owners.push_back(materials.add(std::move(material)));
 	LoadedMaterial loaded{

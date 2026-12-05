@@ -1,6 +1,7 @@
 #include "gltf_test_writer.hpp"
 
 #include <gltf_asset.hpp>
+#include <image_asset.hpp>
 #include <optimizer_error.hpp>
 #include <pipeline.hpp>
 
@@ -18,6 +19,11 @@
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <sys/wait.h>
+
+// The engine only reads JPEGs, so the test links its own private JPEG writer.
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -203,7 +209,7 @@ TEST_F(AssetOptimizerTest, converts_standalone_png_to_bc3_dds_texture)
 	ECS ecs;
 	auto& materials = ecs.get_material_system();
 	const auto handle = ResourceLoader::load_texture_bytes(materials,
-		{ reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size() }, "image.dds", ETextureSemantic::BASE_COLOR);
+		{ reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size() }, "image.dds", ETextureSemantic::COLOR);
 	const auto& texture = static_cast<const TextureMaterial&>(materials.get(handle->get_id()));
 	EXPECT_EQ(texture.format, ETextureFormat::BC3);
 	EXPECT_EQ(texture.width, 12);
@@ -378,6 +384,120 @@ TEST_F(AssetOptimizerTest, converts_shared_image_to_bc3_and_bc5_variants)
 	EXPECT_EQ(formats[AssetProcessing::DdsFormat::BC5], 1);
 }
 
+const PbrMaterial& first_pbr(const ResourceLoader::LoadedModel& model)
+{
+	return dynamic_cast<const PbrMaterial&>(
+		model.meshes.at(0).renderables.at(0).material_owners.front()->get());
+}
+
+AssetProcessing::DdsImage texture_dds(const GltfAsset& output, const size_t texture)
+{
+	const auto& image = output.images().at(*output.asset().textures.at(texture).ddsImageIndex);
+	return AssetProcessing::read_dds(image.bytes);
+}
+
+TEST_F(AssetOptimizerTest, packed_occlusion_shares_the_linear_bc3_image)
+{
+	auto asset = textured_grid(true);
+	auto& material = asset.document["materials"][0];
+	material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = { { "index", 0 } };
+	material["occlusionTexture"] = { { "index", 0 }, { "strength", 0.5 } };
+	const auto source = write("source.glb", std::move(asset));
+	(void)optimize({ .input = source, .output = path("packed.glb"), .only = { "textures" } });
+
+	const auto output = GltfAsset::load(path("packed.glb"));
+	const auto& optimized = output.asset().materials.at(0);
+	ASSERT_TRUE(optimized.occlusionTexture.has_value());
+	ASSERT_TRUE(optimized.pbrData.metallicRoughnessTexture.has_value());
+	EXPECT_EQ(optimized.occlusionTexture->textureIndex, optimized.pbrData.metallicRoughnessTexture->textureIndex);
+	const auto dds = texture_dds(output, optimized.occlusionTexture->textureIndex);
+	EXPECT_EQ(dds.format, AssetProcessing::DdsFormat::BC3);
+	EXPECT_EQ(dds.mip_sizes.size(), full_mip_count(dds.width, dds.height));
+	// Colour (BC3), normal (BC5) and the shared linear ORM image (BC3).
+	EXPECT_EQ(output.images().size(), 3);
+
+	ECS ecs;
+	const auto model = import_model(ecs, path("packed.glb"), true);
+	const auto& pbr = first_pbr(model);
+	ASSERT_TRUE(pbr.textures.occlusion.has_value());
+	EXPECT_EQ(pbr.textures.occlusion->texture, pbr.textures.metallic_roughness->texture);
+	EXPECT_FLOAT_EQ(pbr.properties.occlusion_strength, 0.5f);
+}
+
+TEST_F(AssetOptimizerTest, standalone_occlusion_becomes_bc4_idempotently)
+{
+	auto asset = textured_grid(true);
+	asset.document["materials"][0]["occlusionTexture"] = { { "index", 0 } };
+	const auto source = write("source.glb", std::move(asset));
+	(void)optimize({ .input = source, .output = path("first.glb"), .only = { "textures" } });
+
+	const auto output = GltfAsset::load(path("first.glb"));
+	const auto occlusion_texture = output.asset().materials.at(0).occlusionTexture->textureIndex;
+	const auto dds = texture_dds(output, occlusion_texture);
+	ASSERT_EQ(dds.format, AssetProcessing::DdsFormat::BC4);
+	EXPECT_EQ(dds.mip_sizes.size(), full_mip_count(dds.width, dds.height));
+	// The base level holds the source red channel.
+	const auto png = normal_map_png();
+	const auto source_image = decode_image(std::as_bytes(std::span(png)), "source");
+	const auto base = AssetProcessing::decode_bc4(
+		dds.width, dds.height, dds.payload.first(dds.mip_sizes.front()));
+	ASSERT_EQ(base.size(), source_image.rgba.size());
+	for (size_t texel = 0; texel < base.size(); texel += 4)
+		EXPECT_LE(std::abs(std::to_integer<int>(base[texel]) - std::to_integer<int>(source_image.rgba[texel])), 8);
+
+	ECS ecs;
+	const auto model = import_model(ecs, path("first.glb"), true);
+	const auto& pbr = first_pbr(model);
+	ASSERT_TRUE(pbr.textures.occlusion.has_value());
+	const auto& texture = dynamic_cast<const TextureMaterial&>(
+		ecs.get_material_system().get(pbr.textures.occlusion->texture));
+	EXPECT_EQ(texture.format, ETextureFormat::BC4);
+
+	(void)optimize({ .input = path("first.glb"), .output = path("second.glb"), .only = { "textures" } });
+	EXPECT_EQ(read_bytes(path("second.glb")), read_bytes(path("first.glb")));
+}
+
+TEST_F(AssetOptimizerTest, converts_jpeg_base_color_to_bc3)
+{
+	// A smooth 16x16 gradient, which JPEG and BC3 both reproduce closely.
+	constexpr int SIZE = 16;
+	std::vector<uint8_t> rgba;
+	for (int y = 0; y < SIZE; ++y)
+		for (int x = 0; x < SIZE; ++x)
+			rgba.insert(rgba.end(), { static_cast<uint8_t>(64 + 4 * x), static_cast<uint8_t>(96 + 3 * y), 160, 255 });
+	std::vector<unsigned char> jpeg;
+	ASSERT_TRUE(stbi_write_jpg_to_func([](void* context, void* data, const int size)
+		{
+			auto& output = *static_cast<std::vector<unsigned char>*>(context);
+			const auto* bytes = static_cast<const unsigned char*>(data);
+			output.insert(output.end(), bytes, bytes + size);
+		}, &jpeg, SIZE, SIZE, 4, rgba.data(), 95));
+
+	auto asset = textured_grid(true);
+	asset.document["materials"][0].erase("normalTexture");
+	asset.document["textures"].erase(1);
+	asset.document["images"][0] = { { "bufferView", asset.add_view(jpeg.data(), jpeg.size()) }, { "mimeType", "image/jpeg" } };
+	const auto source = write("source.glb", std::move(asset));
+	const auto report = optimize({ .input = source, .output = path("textured.glb"), .only = { "textures" } });
+	ASSERT_EQ(report.images.size(), 1);
+	EXPECT_EQ(report.images[0].format, "bc3");
+	EXPECT_EQ(report.images[0].mip_levels, full_mip_count(SIZE, SIZE));
+
+	// The JPEG is replaced by a single DDS image.
+	const auto output = GltfAsset::load(path("textured.glb"));
+	ASSERT_EQ(output.images().size(), 1);
+	EXPECT_EQ(output.images()[0].mime_type, fastgltf::MimeType::DDS);
+	const auto dds = texture_dds(output, 0);
+	const auto base = AssetProcessing::decode_bc3(dds.width, dds.height, dds.payload.first(dds.mip_sizes.front()));
+	ASSERT_EQ(base.size(), rgba.size());
+	for (size_t channel = 0; channel < base.size(); ++channel)
+		EXPECT_LE(std::abs(std::to_integer<int>(base[channel]) - rgba[channel]), 16) << "channel " << channel;
+
+	ECS ecs;
+	const auto model = import_model(ecs, path("textured.glb"), true);
+	EXPECT_EQ(textures(model).at(ETextureSemantic::COLOR)->format, ETextureFormat::BC3);
+}
+
 // The Meson end-to-end check: every pass, engine import, then idempotence.
 TEST_F(AssetOptimizerTest, optimizes_with_every_pass_idempotently)
 {
@@ -392,11 +512,11 @@ TEST_F(AssetOptimizerTest, optimizes_with_every_pass_idempotently)
 	EXPECT_EQ(first_mesh<TexMesh>(ecs, model).get_vertices(), first_mesh<TexMesh>(ecs, runtime_model).get_vertices());
 	EXPECT_EQ(first_mesh<TexMesh>(ecs, model).get_indices(), first_mesh<TexMesh>(ecs, runtime_model).get_indices());
 	const auto loaded_textures = textures(model);
-	ASSERT_TRUE(loaded_textures.contains(ETextureSemantic::BASE_COLOR));
+	ASSERT_TRUE(loaded_textures.contains(ETextureSemantic::COLOR));
 	ASSERT_TRUE(loaded_textures.contains(ETextureSemantic::NORMAL));
 	for (const auto& [semantic, texture] : loaded_textures)
 		EXPECT_EQ(texture->mip_sizes.size(), full_mip_count(texture->width, texture->height));
-	EXPECT_EQ(loaded_textures.at(ETextureSemantic::BASE_COLOR)->format, ETextureFormat::BC3);
+	EXPECT_EQ(loaded_textures.at(ETextureSemantic::COLOR)->format, ETextureFormat::BC3);
 	EXPECT_EQ(loaded_textures.at(ETextureSemantic::NORMAL)->format, ETextureFormat::BC5);
 
 	const auto second = optimize({ .input = path("first.glb"), .output = path("second.glb") });

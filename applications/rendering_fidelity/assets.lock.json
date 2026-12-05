@@ -39,7 +39,15 @@
         }
       ],
       "gltf": "Models/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf",
-      "license": "CC BY 4.0; \u00a9 2018 Analytical Graphics, Inc.; Ed Mackey for model and textures. Attribution required."
+      "license": "CC BY 4.0; \u00a9 2018 Analytical Graphics, Inc.; Ed Mackey for model and textures. Attribution required.",
+      "optimized_files": {
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest.bin": "bb89ab8d9ac0cfbc168e5d552e3ec2fe1285fd01bacb65c863d838b3db025c85",
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest.gltf": "e69c3c1e868a6acf42cece41af19722044f702c82fb0dea45c8a072c46794741",
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest_image0.dds": "a00360198b34f13084bd751ec0527bd575c551e8f6df9037cca1e96f72c65fb1",
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest_image1.dds": "ccb61ffcb6f72f4f26c54d6f3836cbdd6d553170479159e1bf19c36c4e51ad4c",
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest_image2.dds": "6eeed5879e0ff63a4998284081c613f17c59d895191ce557e8b57f5b5c96dceb",
+        "meshes/AlphaBlendModeTest/optimized/AlphaBlendModeTest_image3.dds": "bcc710d4ada19ed5eb94ef35b375fe8dd82260a8ed864053d1ac24057267fb87"
+      }
     },
     "Avocado": {
       "files": [
@@ -75,7 +83,14 @@
         }
       ],
       "gltf": "Models/Avocado/glTF/Avocado.gltf",
-      "license": "CC0-1.0; upstream README credits Microsoft for the asset."
+      "license": "CC0-1.0; upstream README credits Microsoft for the asset.",
+      "optimized_files": {
+        "meshes/Avocado/optimized/Avocado.bin": "3bf7ce0ec994562eabf0cb72a52bbc7976818d630d62609a966b53a5ff9b9180",
+        "meshes/Avocado/optimized/Avocado.gltf": "41829915e58381defa3e7854407b7ef16f709c80024847f501ca79ae92a1d6d8",
+        "meshes/Avocado/optimized/Avocado_image0.dds": "b35ab9c1cb2692a6514dffcc9c7084b61a856771f312c87f29726b6f483b1000",
+        "meshes/Avocado/optimized/Avocado_image1.dds": "cc7f791190ab4aca59534a3aa0836b6bb8e3e43251e9f444299f90692ee31840",
+        "meshes/Avocado/optimized/Avocado_image2.dds": "c39ee612b5e8b771f286b3f2232153b5eadc5b693edd3b7793858943f181e539"
+      }
     },
     "CesiumMan": {
       "files": [
@@ -106,7 +121,12 @@
         }
       ],
       "gltf": "Models/CesiumMan/glTF/CesiumMan.gltf",
-      "license": "CC BY 4.0; \u00a9 2017 Cesium. Cesium logo also has the separate Cesium Trademark or Logo notice retained at notices/CesiumMan/LicenseRef-LegalMark-Cesium.txt."
+      "license": "CC BY 4.0; \u00a9 2017 Cesium. Cesium logo also has the separate Cesium Trademark or Logo notice retained at notices/CesiumMan/LicenseRef-LegalMark-Cesium.txt.",
+      "optimized_files": {
+        "meshes/CesiumMan/optimized/CesiumMan.bin": "2115d3c8df0519cea62f7def76d66d2346c5ac2216319859d3c79e3784dafd3f",
+        "meshes/CesiumMan/optimized/CesiumMan.gltf": "34bbab84fed8cbeecd50af88df779dea55826e615f3f22b51c05a64d6ce1d0ac",
+        "meshes/CesiumMan/optimized/CesiumMan_image0.dds": "55f948438c46ae5d0e29688f9bf0cfc01c4a7075a6e2172622e0d98d52ded73a"
+      }
     },
     "MetalRoughSpheres": {
       "files": [
@@ -137,7 +157,13 @@
         }
       ],
       "gltf": "Models/MetalRoughSpheres/glTF/MetalRoughSpheres.gltf",
-      "license": "CC BY 4.0; \u00a9 2017 Analytical Graphics, Inc.; Ed Mackey for everything. Attribution required."
+      "license": "CC BY 4.0; \u00a9 2017 Analytical Graphics, Inc.; Ed Mackey for everything. Attribution required.",
+      "optimized_files": {
+        "meshes/MetalRoughSpheres/optimized/MetalRoughSpheres.bin": "352d389736613965180dce9998d3e3710456327eb22c70d01c305b1bbff24ee0",
+        "meshes/MetalRoughSpheres/optimized/MetalRoughSpheres.gltf": "f0b5c746f70b8e514bb6ff19133e8a5d3aa53647d437bdd6bb1dbb0c1b34c489",
+        "meshes/MetalRoughSpheres/optimized/MetalRoughSpheres_image0.dds": "e1eb18e328dd72aebb0c26ae46e648ce1fd6e95ebf342cc6d6f8f54fd6c747cb",
+        "meshes/MetalRoughSpheres/optimized/MetalRoughSpheres_image1.dds": "d6ccfb4cfd506dc336f36e879a8e277b0bb1dc620145b30bdc3787b8d859a7a7"
+      }
     },
     "MetalRoughSpheresNoTextures": {
       "files": [
@@ -158,7 +184,11 @@
         }
       ],
       "gltf": "Models/MetalRoughSpheresNoTextures/glTF/MetalRoughSpheresNoTextures.gltf",
-      "license": "CC0-1.0; upstream README credits Krill Gavrilov and Open CASCADE Technology."
+      "license": "CC0-1.0; upstream README credits Krill Gavrilov and Open CASCADE Technology.",
+      "optimized_files": {
+        "meshes/MetalRoughSpheresNoTextures/optimized/MetalRoughSpheresNoTextures.bin": "1ce2d45aa5e99ec1a9d0018aa6cbd9cb3156f4fa9452c668525ddc63e9b31a66",
+        "meshes/MetalRoughSpheresNoTextures/optimized/MetalRoughSpheresNoTextures.gltf": "568bd20650a52b03f70f0d20221218355b0eeebe1051c9e0873bdbd5e24a198a"
+      }
     },
     "NegativeScaleTest": {
       "files": [
@@ -189,7 +219,13 @@
         }
       ],
       "gltf": "Models/NegativeScaleTest/glTF/NegativeScaleTest.gltf",
-      "license": "CC BY 4.0; \u00a9 2023 Analytical Graphics, Inc.; Ed Mackey for model and textures. Attribution required."
+      "license": "CC BY 4.0; \u00a9 2023 Analytical Graphics, Inc.; Ed Mackey for model and textures. Attribution required.",
+      "optimized_files": {
+        "meshes/NegativeScaleTest/optimized/NegativeScaleTest.bin": "671826651d22463a9d830dc1b9c0ff3d17b2812e06b43466861eac2a7c5211f1",
+        "meshes/NegativeScaleTest/optimized/NegativeScaleTest.gltf": "0e5903018db30cfce96bb72d5d4c666392b262ce878fcb086a0eb431ac3be68e",
+        "meshes/NegativeScaleTest/optimized/NegativeScaleTest_image0.dds": "73d551adbcfed62d777f747facda1f36f548d0e3f593de487746d580b1637ca5",
+        "meshes/NegativeScaleTest/optimized/NegativeScaleTest_image1.dds": "6bac38e9de5c3ee7c836f8d5dfab4f88bbceb831d8e204d42d8fc78903381113"
+      }
     },
     "NormalTangentMirrorTest": {
       "files": [
@@ -225,7 +261,14 @@
         }
       ],
       "gltf": "Models/NormalTangentMirrorTest/glTF/NormalTangentMirrorTest.gltf",
-      "license": "CC BY 4.0; \u00a9 2017-2018 Analytical Graphics, Inc.; Ed Mackey for mesh and textures. Attribution required."
+      "license": "CC BY 4.0; \u00a9 2017-2018 Analytical Graphics, Inc.; Ed Mackey for mesh and textures. Attribution required.",
+      "optimized_files": {
+        "meshes/NormalTangentMirrorTest/optimized/NormalTangentMirrorTest.bin": "4cc94ba24a39bdf34f5db6c1b38a8423ff4bd33a5b2d6f52db7959c6021273b7",
+        "meshes/NormalTangentMirrorTest/optimized/NormalTangentMirrorTest.gltf": "4b1e26b23a898f79d08790087195af89d40914fbc0a1d14435aeb5672dbc0e2c",
+        "meshes/NormalTangentMirrorTest/optimized/NormalTangentMirrorTest_image0.dds": "7e21e7c6dfe16a001f85167c9b6ef5ff2c07135dccf9a506caa31935cd4bab28",
+        "meshes/NormalTangentMirrorTest/optimized/NormalTangentMirrorTest_image1.dds": "aa9dfdb61c9f15c18b7203ea5612e4313b44c03838cb8e02ebc8a1a3248e692b",
+        "meshes/NormalTangentMirrorTest/optimized/NormalTangentMirrorTest_image2.dds": "002d6c68d54b2c8e8100148935194367874d34c7c06a035243d5797e60081044"
+      }
     },
     "NormalTangentTest": {
       "files": [
@@ -261,10 +304,17 @@
         }
       ],
       "gltf": "Models/NormalTangentTest/glTF/NormalTangentTest.gltf",
-      "license": "CC0-1.0; \u00a9 2018 Analytical Graphics, Inc.; upstream README credits Ed Mackey for everything."
+      "license": "CC0-1.0; \u00a9 2018 Analytical Graphics, Inc.; upstream README credits Ed Mackey for everything.",
+      "optimized_files": {
+        "meshes/NormalTangentTest/optimized/NormalTangentTest.bin": "f654f198236cd53847ef0ae2f7c43c42a6199ccf07b5c32c6f75fe621bf4074e",
+        "meshes/NormalTangentTest/optimized/NormalTangentTest.gltf": "df7d737f83caff7e4a912de9d1ecd6829079989be2d809bf756f7c7827bac9fd",
+        "meshes/NormalTangentTest/optimized/NormalTangentTest_image0.dds": "cae523dd9bba074eb7c005d29ce18f894acbe1c15cea0925d2b9055e59a35674",
+        "meshes/NormalTangentTest/optimized/NormalTangentTest_image1.dds": "90917c2843f2623d83e0e9ad55ab6290215e46a189b01819e0f082fc0c93d5cf",
+        "meshes/NormalTangentTest/optimized/NormalTangentTest_image2.dds": "002d6c68d54b2c8e8100148935194367874d34c7c06a035243d5797e60081044"
+      }
     }
   },
   "repository": "https://github.com/KhronosGroup/glTF-Sample-Assets",
-  "schema_version": 1,
+  "schema_version": 2,
   "source_commit": "8f492390ddc7a2ae221a1369ef560589cf8c70fb"
 }

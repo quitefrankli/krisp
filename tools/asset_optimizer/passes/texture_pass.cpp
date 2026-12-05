@@ -1,6 +1,7 @@
 // Converts PNG/JPEG images to GPU-compressed DDS: normal maps to BC5 with
-// renormalised mips, everything else to BC3 with sRGB-aware or linear mips.
-// Images used in several roles get one variant per role.
+// renormalised mips, occlusion-only images to BC4, and everything else
+// (including packed occlusion-roughness-metallic images) to BC3 with sRGB-aware
+// or linear mips. Images used in several roles get one variant per role.
 
 #include "../optimizer_error.hpp"
 #include "../pipeline.hpp"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace AssetOptimizer
@@ -25,8 +27,9 @@ namespace
 enum class Role
 {
 	Color,  // sRGB: base colour and emissive
-	Linear, // metallic-roughness
+	Linear,    // metallic-roughness, and occlusion packed with it
 	Normal,
+	Occlusion, // occlusion-only images: red channel
 };
 
 std::string_view role_name(const Role role)
@@ -36,6 +39,7 @@ std::string_view role_name(const Role role)
 	case Role::Color: return "color";
 	case Role::Linear: return "linear";
 	case Role::Normal: return "normal";
+	case Role::Occlusion: return "occlusion";
 	}
 	return "unknown";
 }
@@ -92,27 +96,61 @@ std::vector<std::vector<std::byte>> normal_mip_chain(const ImageAsset& image)
 	return levels;
 }
 
+AssetProcessing::DdsFormat role_format(const Role role)
+{
+	switch (role)
+	{
+	case Role::Color:
+	case Role::Linear: return AssetProcessing::DdsFormat::BC3;
+	case Role::Normal: return AssetProcessing::DdsFormat::BC5;
+	case Role::Occlusion: return AssetProcessing::DdsFormat::BC4;
+	}
+	throw OptimizerError("unknown texture role");
+}
+
+std::vector<std::byte> encode_level(
+	const AssetProcessing::DdsFormat format, const uint32_t width, const uint32_t height,
+	const std::span<const std::byte> rgba)
+{
+	switch (format)
+	{
+	case AssetProcessing::DdsFormat::BC3: return AssetProcessing::encode_bc3(width, height, rgba);
+	case AssetProcessing::DdsFormat::BC4: return AssetProcessing::encode_bc4(width, height, rgba);
+	case AssetProcessing::DdsFormat::BC5: return AssetProcessing::encode_bc5(width, height, rgba);
+	}
+	throw OptimizerError("unknown DDS format");
+}
+
+std::string_view format_name(const AssetProcessing::DdsFormat format)
+{
+	switch (format)
+	{
+	case AssetProcessing::DdsFormat::BC3: return "bc3";
+	case AssetProcessing::DdsFormat::BC4: return "bc4";
+	case AssetProcessing::DdsFormat::BC5: return "bc5";
+	}
+	return "unknown";
+}
+
 EncodedTexture encode(const ImageAsset& image, const Role role)
 {
 	const bool normal = role == Role::Normal;
+	const auto format = role_format(role);
 	const auto levels = normal ? normal_mip_chain(image) : color_mip_chain(image, role == Role::Color);
 	std::vector<std::vector<std::byte>> blocks;
 	uint32_t width = image.width;
 	uint32_t height = image.height;
 	for (const auto& level : levels)
 	{
-		blocks.push_back(normal
-			? AssetProcessing::encode_bc5(width, height, level)
-			: AssetProcessing::encode_bc3(width, height, level));
+		blocks.push_back(encode_level(format, width, height, level));
 		std::tie(width, height) = next_mip(width, height);
 	}
 
 	EncodedTexture encoded;
-	encoded.dds = AssetProcessing::write_dds(
-		normal ? AssetProcessing::DdsFormat::BC5 : AssetProcessing::DdsFormat::BC3, image.width, image.height, blocks);
+	encoded.dds = AssetProcessing::write_dds(format, image.width, image.height, blocks);
 	encoded.report = ImageReport{
 		.name = image.label,
-		.format = normal ? "bc5" : "bc3",
+		.format = std::string(format_name(format)),
 		.width = image.width,
 		.height = image.height,
 		.mip_levels = levels.size(),
@@ -126,9 +164,17 @@ EncodedTexture encode(const ImageAsset& image, const Role role)
 	return encoded;
 }
 
-// Every texture slot of every material, with the role its texture plays.
-std::vector<std::pair<fastgltf::TextureInfo*, Role>> texture_slots(fastgltf::Asset& asset)
+// Every texture slot of every material, with the role its texture plays. An
+// occlusion image that is also used as metallic-roughness stays one linear
+// image (packed ORM); occlusion-only images get the BC4 occlusion role.
+std::vector<std::pair<fastgltf::TextureInfo*, Role>> texture_slots(
+	fastgltf::Asset& asset, const std::vector<std::optional<size_t>>& source_images)
 {
+	std::set<std::optional<size_t>> linear_images;
+	for (const auto& material : asset.materials)
+		if (material.pbrData.metallicRoughnessTexture)
+			linear_images.insert(source_images.at(material.pbrData.metallicRoughnessTexture->textureIndex));
+
 	std::vector<std::pair<fastgltf::TextureInfo*, Role>> slots;
 	for (auto& material : asset.materials)
 	{
@@ -140,6 +186,10 @@ std::vector<std::pair<fastgltf::TextureInfo*, Role>> texture_slots(fastgltf::Ass
 			slots.emplace_back(&*material.normalTexture, Role::Normal);
 		if (material.emissiveTexture)
 			slots.emplace_back(&*material.emissiveTexture, Role::Color);
+		if (material.occlusionTexture)
+			slots.emplace_back(&*material.occlusionTexture,
+				linear_images.contains(source_images.at(material.occlusionTexture->textureIndex))
+					? Role::Linear : Role::Occlusion);
 	}
 	return slots;
 }
@@ -147,19 +197,24 @@ std::vector<std::pair<fastgltf::TextureInfo*, Role>> texture_slots(fastgltf::Ass
 void convert_gltf(GltfAsset& gltf, Report& report)
 {
 	auto& asset = gltf.asset();
-	// Source images before any texture is retargeted.
+	// Source and existing DDS images before any texture is retargeted, so a
+	// texture converted for one slot is still converted for its other slots.
 	std::vector<std::optional<size_t>> source_images;
+	std::vector<std::optional<size_t>> source_dds_images;
 	for (const auto& texture : asset.textures)
+	{
 		source_images.push_back(texture.imageIndex ? std::optional<size_t>(*texture.imageIndex) : std::nullopt);
+		source_dds_images.push_back(texture.ddsImageIndex ? std::optional<size_t>(*texture.ddsImageIndex) : std::nullopt);
+	}
 
 	// The first role seen for a texture keeps it; later roles get a copy.
 	std::map<size_t, Role> texture_roles;
 	std::map<std::pair<size_t, Role>, size_t> role_textures;
 	std::map<std::pair<size_t, Role>, size_t> variants;
-	for (auto& [slot, role] : texture_slots(asset))
+	for (auto& [slot, role] : texture_slots(asset, source_images))
 	{
 		const size_t texture_index = slot->textureIndex;
-		if (const auto dds = asset.textures.at(texture_index).ddsImageIndex)
+		if (const auto dds = source_dds_images.at(texture_index))
 		{
 			const auto& name = gltf.images().at(*dds).label;
 			if (std::ranges::none_of(report.images, [&](const ImageReport& entry) { return entry.name == name; }))

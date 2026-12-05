@@ -115,9 +115,9 @@ public:
 		return AssetHandle<Kind>(find_entry(name, Kind));
 	}
 	MaterialHandle acquire_texture(MaterialSystem &, const TextureAssetHandle &,
-	                               ETextureSemantic = ETextureSemantic::BASE_COLOR);
+	                               ETextureSemantic = ETextureSemantic::COLOR);
 	MaterialHandle acquire_texture(MaterialSystem &store, std::string_view name,
-	                               ETextureSemantic semantic = ETextureSemantic::BASE_COLOR)
+	                               ETextureSemantic semantic = ETextureSemantic::COLOR)
 	{
 		return acquire_texture(store, find<AssetKind::Texture>(name), semantic);
 	}
@@ -168,7 +168,7 @@ private:
 	                           std::function<void()> checkpoint);
 	void execute_cpu(std::function<void()> work);
 	void prepare_entry(const std::shared_ptr<AssetEntry>&,
-	                   ETextureSemantic semantic = ETextureSemantic::BASE_COLOR);
+	                   ETextureSemantic semantic = ETextureSemantic::COLOR);
 	std::vector<Asset> load_asset_impl(std::string_view, const AssetLoadOptions&);
 	struct State;
 	std::unique_ptr<State> state;

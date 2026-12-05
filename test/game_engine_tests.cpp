@@ -1195,7 +1195,7 @@ TEST_F(GameEngineTests, object_spawner_creates_a_clickable_textured_pbr_cube)
 		renderable.material_owners[1]->get_id());
 	const auto& texture = dynamic_cast<const TextureMaterial&>(
 		renderable.material_owners[1]->get());
-	EXPECT_EQ(texture.semantic, ETextureSemantic::BASE_COLOR);
+	EXPECT_EQ(texture.semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(texture.source, "engine/object_spawner/checkerboard");
 
 	const auto clicked = engine.get_ecs().check_any_entity_clicked(
@@ -1368,7 +1368,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 		{ return owner->get_id() == restored.textures.emissive->texture; });
 	ASSERT_NE(restored_emissive, restored_renderable.material_owners.end());
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>((*restored_emissive)->get()).semantic,
-		ETextureSemantic::EMISSIVE);
+		ETextureSemantic::COLOR);
 	ASSERT_NE(ResourceProvenance::material_override(
 		restored_renderable.material_owners.front()->get_id()), nullptr);
 	std::filesystem::remove_all(path);
@@ -1441,8 +1441,8 @@ TEST_F(GameEngineTests, scene_round_trips_distinct_semantics_for_one_gltf_textur
 	const auto* metallic_roughness = find_texture(pbr.textures.metallic_roughness->texture);
 	ASSERT_NE(base_color, nullptr);
 	ASSERT_NE(metallic_roughness, nullptr);
-	EXPECT_EQ(base_color->semantic, ETextureSemantic::BASE_COLOR);
-	EXPECT_EQ(metallic_roughness->semantic, ETextureSemantic::METALLIC_ROUGHNESS);
+	EXPECT_EQ(base_color->semantic, ETextureSemantic::COLOR);
+	EXPECT_EQ(metallic_roughness->semantic, ETextureSemantic::LINEAR);
 	std::filesystem::remove_all(path);
 }
 
@@ -1485,7 +1485,7 @@ TEST_F(GameEngineTests, scene_round_trips_replaced_imported_texture_override)
 	ASSERT_NE(replacement, restored.material_owners.end());
 	const auto* texture = dynamic_cast<const TextureMaterial*>(&(*replacement)->get());
 	ASSERT_NE(texture, nullptr);
-	EXPECT_EQ(texture->semantic, ETextureSemantic::BASE_COLOR);
+	EXPECT_EQ(texture->semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(texture->source, "texture.jpg");
 	EXPECT_NE(texture->data, nullptr);
 	const auto* source = ResourceProvenance::material(texture->get_id());
@@ -1503,6 +1503,38 @@ TEST_F(GameEngineTests, scene_round_trips_replaced_imported_texture_override)
 		material_override->base_color_texture->texture,
 		texture->get_id());
 	std::filesystem::remove_all(path);
+}
+
+TEST_F(GameEngineTests, occlusion_texture_edits_share_packed_textures_and_clear)
+{
+	auto loaded = TestAssets::load_model(
+		engine.get_ecs(), "normal_mapped_authored_tangents.gltf");
+	auto& object = spawn_renderable_object(engine, std::move(loaded.meshes.front().renderables.front()));
+	const auto edited = engine.set_renderable_pbr_material(
+		only_renderable_id(engine, object.get_id()), PbrMaterialEdit{
+			.occlusion_strength = 0.5f,
+			.metallic_roughness_texture = {
+				.action = PbrTextureEdit::Action::Replace, .source = "texture.jpg" },
+			.occlusion_texture = {
+				.action = PbrTextureEdit::Action::Replace, .source = "texture.jpg" },
+		});
+	const auto& edited_renderable = engine.get_ecs().get_renderable(edited).renderable;
+	const PbrMatGroup with_occlusion(edited_renderable.material_owners);
+	ASSERT_TRUE(with_occlusion.pbr().textures.occlusion.has_value());
+	EXPECT_EQ(with_occlusion.pbr().textures.occlusion->texture,
+		with_occlusion.pbr().textures.metallic_roughness->texture);
+	EXPECT_FLOAT_EQ(with_occlusion.pbr().properties.occlusion_strength, 0.5f);
+	const auto owners = edited_renderable.material_owners.size();
+
+	const auto cleared = engine.set_renderable_pbr_material(edited, PbrMaterialEdit{
+		.occlusion_texture = { .action = PbrTextureEdit::Action::Clear },
+	});
+	const auto& cleared_renderable = engine.get_ecs().get_renderable(cleared).renderable;
+	const PbrMatGroup without_occlusion(cleared_renderable.material_owners);
+	EXPECT_FALSE(without_occlusion.pbr().textures.occlusion.has_value());
+	EXPECT_EQ(without_occlusion.pbr().data.texture_flags & SDS::PBR_OCCLUSION_TEXTURE, 0u);
+	// The shared texture stays retained by the metallic-roughness slot.
+	EXPECT_EQ(cleared_renderable.material_owners.size(), owners);
 }
 
 TEST_F(GameEngineTests, base_color_overlays_append_without_changing_other_pbr_properties)

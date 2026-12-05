@@ -1056,6 +1056,7 @@ def _parser() -> argparse.ArgumentParser:
 	parser.add_argument("--baselines", type=Path, help=argparse.SUPPRESS)
 	parser.add_argument("--asset-cache", type=Path, help=argparse.SUPPRESS)
 	parser.add_argument("--reference-assets", type=Path, help=argparse.SUPPRESS)
+	parser.add_argument("--asset-optimizer", type=Path, help=argparse.SUPPRESS)
 	subparsers = parser.add_subparsers(dest="command", required=True)
 	run_parser = subparsers.add_parser("run", help="run exact rendering comparisons")
 	run_parser.add_argument("--case", help="select one case ID or capture ID")
@@ -1071,6 +1072,8 @@ def _parser() -> argparse.ArgumentParser:
 	promote_parser.add_argument("proposal", type=Path)
 	prepare_parser = subparsers.add_parser("prepare-assets", help="download and verify pinned external reference models")
 	prepare_parser.add_argument("--cache", type=Path, help=argparse.SUPPRESS)
+	prepare_parser.add_argument("--update-lock", action="store_true",
+		help="record the current asset optimiser output hashes in the lock (after an intentional optimiser change)")
 	reference_parser = subparsers.add_parser("render-references", help="generate independent renderer review images")
 	reference_parser.add_argument("--assets", type=Path)
 	reference_parser.add_argument("--output", type=Path)
@@ -1085,7 +1088,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 	if args.command == "prepare-assets":
 		try:
 			cache = args.cache or _reference_assets_path(args)
-			_asset_tools().prepare_assets(cache)
+			tools = _asset_tools()
+			tools.prepare_assets(cache, args.asset_optimizer or tools.default_optimizer_path(args.source_root),
+				update_lock=args.update_lock)
 			print(f"Prepared reference assets: {cache}")
 			return 0
 		except (OSError, ValueError, RuntimeError) as error:

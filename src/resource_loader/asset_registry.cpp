@@ -335,7 +335,7 @@ void materialize(const std::shared_ptr<AssetEntry> &entry)
 		material_data(entry);
 		break;
 	case AssetKind::Texture:
-		texture_data(entry, ETextureSemantic::BASE_COLOR);
+		texture_data(entry, ETextureSemantic::COLOR);
 		break;
 	case AssetKind::Skeleton:
 		skeleton_data(entry);

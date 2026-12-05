@@ -67,10 +67,12 @@ struct PbrMaterialEdit
 	float alpha_cutoff = 0.5f;
 	bool double_sided = false;
 	glm::vec3 emissive_factor{ 0.0f };
+	float occlusion_strength = 1.0f;
 	PbrTextureEdit base_color_texture;
 	PbrTextureEdit metallic_roughness_texture;
 	PbrTextureEdit normal_texture;
 	PbrTextureEdit emissive_texture;
+	PbrTextureEdit occlusion_texture;
 };
 
 class GameEngine : public IWindowCallbacks

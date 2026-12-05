@@ -147,12 +147,22 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 	texture->channels = 4;
 	texture->data_len = 8;
 	texture->mip_sizes = {8};
-	texture->semantic = ETextureSemantic::EMISSIVE;
+	texture->semantic = ETextureSemantic::COLOR;
 	texture->source = "generated";
 	const std::vector<std::byte> pixels{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
 	                                    std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8}};
 	texture->data = std::make_unique<OwnedTextureData>(pixels);
 	auto texture_owner = source.get_material_system().add(std::move(texture));
+	auto occlusion = std::make_unique<TextureMaterial>();
+	occlusion->width = 2;
+	occlusion->height = 1;
+	occlusion->channels = 4;
+	occlusion->data_len = 8;
+	occlusion->mip_sizes = {8};
+	occlusion->semantic = ETextureSemantic::LINEAR;
+	occlusion->source = "generated occlusion";
+	occlusion->data = std::make_unique<OwnedTextureData>(pixels);
+	auto occlusion_owner = source.get_material_system().add(std::move(occlusion));
 	PbrMaterial::TextureSlots slots;
 	auto sampler = PbrMaterial::TextureSampler::clamp_to_edge(
 		PbrMaterial::TextureSampler::MipmapMode::LINEAR);
@@ -162,6 +172,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 		.texture = texture_owner->get_id(),
 		.sampler = sampler,
 	};
+	slots.occlusion = PbrMaterial::TextureBinding{ .texture = occlusion_owner->get_id() };
 	auto pbr = std::make_unique<PbrMaterial>(
 		glm::vec4(0.1f, 0.2f, 0.3f, 0.4f), 0.6f, 0.7f, slots, 0.35f,
 		PbrMaterial::Properties{
@@ -169,6 +180,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 			.alpha_cutoff = 1.25f,
 			.double_sided = true,
 			.emissive_factor = glm::vec3(0.15f, 0.25f, 0.35f),
+			.occlusion_strength = 0.5f,
 		});
 	auto pbr_owner = source.get_material_system().add(std::move(pbr));
 
@@ -199,7 +211,13 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 	ASSERT_TRUE(pbr_value.textures.emissive.has_value());
 	EXPECT_EQ(pbr_value.textures.emissive->texture, restored_texture->get_id());
 	EXPECT_EQ(pbr_value.textures.emissive->sampler, sampler);
-	EXPECT_EQ(texture_value.semantic, ETextureSemantic::EMISSIVE);
+	EXPECT_EQ(pbr_value.properties.occlusion_strength, 0.5f);
+	ASSERT_TRUE(pbr_value.textures.occlusion.has_value());
+	const auto &occlusion_value = dynamic_cast<const TextureMaterial &>(
+		restored.get_material_system().get(pbr_value.textures.occlusion->texture));
+	EXPECT_EQ(occlusion_value.semantic, ETextureSemantic::LINEAR);
+	EXPECT_EQ(occlusion_value.source, "generated occlusion");
+	EXPECT_EQ(texture_value.semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(texture_value.source, "generated");
 	ASSERT_EQ(texture_value.data_len, pixels.size());
 	EXPECT_EQ(std::memcmp(texture_value.data->get(), pixels.data(), pixels.size()), 0);
@@ -217,7 +235,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_base_color_composition_and_its_sourc
 		texture->channels = 4;
 		texture->data_len = 8;
 		texture->mip_sizes = { 8 };
-		texture->semantic = ETextureSemantic::BASE_COLOR;
+		texture->semantic = ETextureSemantic::COLOR;
 		texture->data = std::make_unique<OwnedTextureData>(std::vector<std::byte>(8));
 		texture_owners.push_back(source.get_material_system().add(std::move(texture)));
 	}
@@ -261,7 +279,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_base_color_composition_and_its_sourc
 	for (const auto& layer : restored_composition.layers)
 	{
 		const auto& texture = dynamic_cast<const TextureMaterial&>(layer.source->get());
-		EXPECT_EQ(texture.semantic, ETextureSemantic::BASE_COLOR);
+		EXPECT_EQ(texture.semantic, ETextureSemantic::COLOR);
 		EXPECT_EQ(texture.width, 2u);
 		EXPECT_EQ(texture.height, 1u);
 	}
@@ -277,7 +295,7 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 	ASSERT_NE(provenance, nullptr);
 	const auto source_provenance = *provenance;
 	auto emissive_owner = TestAssets::fetch_texture(
-		source.get_material_system(), "texture.jpg", ETextureSemantic::EMISSIVE);
+		source.get_material_system(), "texture.jpg", ETextureSemantic::COLOR);
 	auto slots = base.textures;
 	slots.emissive = PbrMaterial::TextureBinding{
 		.texture = emissive_owner->get_id(),
@@ -331,7 +349,7 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 	ASSERT_TRUE(restored_material.textures.emissive.has_value());
 	const auto& restored_texture = dynamic_cast<const TextureMaterial&>(
 		restored.get_material_system().get(restored_material.textures.emissive->texture));
-	EXPECT_EQ(restored_texture.semantic, ETextureSemantic::EMISSIVE);
+	EXPECT_EQ(restored_texture.semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(restored_material.textures.emissive->sampler,
 		PbrMaterial::TextureSampler::clamp_to_edge());
 	(void)restored_source;
@@ -403,35 +421,48 @@ TEST_F(SceneResourcesTests, rejects_truncated_mesh_data)
 	EXPECT_THROW(reader.prepare(saved), SerializationError);
 }
 
-TEST_F(SceneResourcesTests, round_trips_bc5_texture_with_mip_metadata)
+TEST_F(SceneResourcesTests, round_trips_bc4_and_bc5_textures_with_mip_metadata)
 {
-	ECS source;
-	auto texture = std::make_unique<TextureMaterial>();
-	texture->width = 4;
-	texture->height = 4;
-	texture->format = ETextureFormat::BC5;
-	texture->semantic = ETextureSemantic::NORMAL;
-	texture->mip_sizes = { 16, 16, 16 };
-	texture->data_len = 48;
-	std::vector<std::byte> blocks(texture->data_len);
-	for (std::size_t index = 0; index < blocks.size(); ++index)
-		blocks[index] = static_cast<std::byte>(index);
-	texture->data = std::make_unique<OwnedTextureData>(blocks);
-	auto texture_owner = source.get_material_system().add(std::move(texture));
+	struct Case
+	{
+		ETextureFormat format;
+		ETextureSemantic semantic;
+		std::size_t block_bytes;
+	};
+	for (const auto& [format, semantic, block_bytes] : {
+		Case{ ETextureFormat::BC4, ETextureSemantic::LINEAR, 8 },
+		Case{ ETextureFormat::BC5, ETextureSemantic::NORMAL, 16 } })
+	{
+		SCOPED_TRACE(static_cast<int>(format));
+		ECS source;
+		auto texture = std::make_unique<TextureMaterial>();
+		texture->width = 4;
+		texture->height = 4;
+		texture->format = format;
+		texture->semantic = semantic;
+		texture->mip_sizes = { block_bytes, block_bytes, block_bytes };
+		texture->data_len = 3 * block_bytes;
+		std::vector<std::byte> blocks(texture->data_len);
+		for (std::size_t index = 0; index < blocks.size(); ++index)
+			blocks[index] = static_cast<std::byte>(index);
+		texture->data = std::make_unique<OwnedTextureData>(blocks);
+		auto texture_owner = source.get_material_system().add(std::move(texture));
 
-	Serializer document;
-	SceneResourceWriter writer(document, source, directory);
-	writer.write_material_reference(document.map("texture"), texture_owner->get_id());
-	const auto saved = Deserializer::parse(document.emit());
-	ECS restored;
-	SceneResourceReader reader(restored, directory);
-	reader.prepare(saved);
-	const auto restored_owner = reader.read_material_reference(saved.child("texture"));
-	const auto& restored_texture = dynamic_cast<const TextureMaterial&>(restored_owner->get());
+		Serializer document;
+		SceneResourceWriter writer(document, source, directory);
+		writer.write_material_reference(document.map("texture"), texture_owner->get_id());
+		const auto saved = Deserializer::parse(document.emit());
+		ECS restored;
+		SceneResourceReader reader(restored, directory);
+		reader.prepare(saved);
+		const auto restored_owner = reader.read_material_reference(saved.child("texture"));
+		const auto& restored_texture = dynamic_cast<const TextureMaterial&>(restored_owner->get());
 
-	EXPECT_EQ(restored_texture.format, ETextureFormat::BC5);
-	EXPECT_EQ(restored_texture.semantic, ETextureSemantic::NORMAL);
-	EXPECT_EQ(restored_texture.mip_sizes, (std::vector<std::size_t>{ 16, 16, 16 }));
-	ASSERT_EQ(restored_texture.data_len, blocks.size());
-	EXPECT_EQ(std::memcmp(restored_texture.data->get(), blocks.data(), blocks.size()), 0);
+		EXPECT_EQ(restored_texture.format, format);
+		EXPECT_EQ(restored_texture.semantic, semantic);
+		EXPECT_EQ(restored_texture.mip_sizes,
+			(std::vector<std::size_t>{ block_bytes, block_bytes, block_bytes }));
+		ASSERT_EQ(restored_texture.data_len, blocks.size());
+		EXPECT_EQ(std::memcmp(restored_texture.data->get(), blocks.data(), blocks.size()), 0);
+	}
 }

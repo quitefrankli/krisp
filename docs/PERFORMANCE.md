@@ -91,9 +91,10 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   per-vertex form for blended non-uniform scale.
 - Every lit fragment also does three IBL lookups (irradiance, specular — up to
   two mips under trilinear — and BRDF LUT).
-- Optional texture slots bind shared 1×1 neutral images and are skipped by
-  flags, avoiding per-combination pipelines. Present maps add a sample each;
-  normal maps add tangent arithmetic.
+- Optional texture slots (five per material) bind shared 1×1 neutral images and
+  are skipped by flags, avoiding per-combination pipelines. Present maps add a
+  sample each, including occlusion even when it shares the metallic-roughness
+  image (a likely texture-cache hit); normal maps add tangent arithmetic.
 - Pipeline variants multiply across vertex layout × textured/factor-only ×
   lit/unlit × alpha mode × sidedness × stencil. Unlit fragments skip all
   lighting, and unlit renderables skip the shadow pass.
@@ -109,8 +110,10 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   ~⅓ (up to ~2× for very thin images) and CPU filtering at load. Images without
   mips alias under minification.
 - BC3 and BC5 DDS stay compressed (~1 byte/pixel) on upload and sampling.
-- Decoded images, GPU images, and samplers are shared across users with
-  compatible semantics; each distinct material binding still uses descriptors.
+- Decoded images, GPU images, and samplers are shared across slots that read an
+  image the same way (sRGB colour, linear data, or normal), so packed
+  occlusion-roughness-metallic and shared base-colour/emissive images upload
+  once; each material binding still uses a descriptor.
 - MikkTSpace can split vertices at tangent seams.
 - Base-colour compositions: one full-output draw per layer, generated once when
   first live, so many new compositions can spike one frame. Outputs are

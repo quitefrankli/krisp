@@ -725,6 +725,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 		.alpha_cutoff = current.pbr().properties.alpha_cutoff,
 		.double_sided = current.pbr().properties.double_sided,
 		.emissive_factor = current.pbr().properties.emissive_factor,
+		.occlusion_strength = current.pbr().properties.occlusion_strength,
 	});
 }
 
@@ -769,7 +770,8 @@ RenderableID GameEngine::set_renderable_pbr_material(
 		const PbrTextureEdit& texture_edit,
 		const ETextureSemantic semantic,
 		std::optional<PbrMaterial::TextureBinding>& slot,
-		std::optional<PbrTextureOverride> ImportedPbrMaterialOverride::* override_slot)
+		std::optional<PbrTextureOverride> ImportedPbrMaterialOverride::* override_slot,
+		const bool allows_overlays = false)
 	{
 		if (texture_edit.action == PbrTextureEdit::Action::Keep)
 			return;
@@ -788,7 +790,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 		auto sampler = PbrMaterial::TextureSampler::repeat();
 		if (texture_edit.action == PbrTextureEdit::Action::AppendOverlays)
 		{
-			if (semantic != ETextureSemantic::BASE_COLOR || !slot)
+			if (!allows_overlays || !slot)
 				throw std::invalid_argument("Base-color overlays require an existing base-color texture");
 			if (texture_edit.overlays.empty())
 				return;
@@ -804,7 +806,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			for (const auto& overlay : texture_edit.overlays)
 				layers.push_back({
 					.source = assets().acquire_texture(
-						ecs.get_material_system(), overlay.texture_asset, ETextureSemantic::BASE_COLOR),
+						ecs.get_material_system(), overlay.texture_asset, ETextureSemantic::COLOR),
 					.centre = overlay.centre,
 					.scale = overlay.scale,
 					.rotation_radians = overlay.rotation_radians,
@@ -833,14 +835,16 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			};
 		replacement_textures.push_back(std::move(owner));
 	};
-	apply_texture(edit.base_color_texture, ETextureSemantic::BASE_COLOR,
-		slots.base_color, &ImportedPbrMaterialOverride::base_color_texture);
-	apply_texture(edit.metallic_roughness_texture, ETextureSemantic::METALLIC_ROUGHNESS,
+	apply_texture(edit.base_color_texture, ETextureSemantic::COLOR,
+		slots.base_color, &ImportedPbrMaterialOverride::base_color_texture, true);
+	apply_texture(edit.metallic_roughness_texture, ETextureSemantic::LINEAR,
 		slots.metallic_roughness, &ImportedPbrMaterialOverride::metallic_roughness_texture);
 	apply_texture(edit.normal_texture, ETextureSemantic::NORMAL,
 		slots.normal, &ImportedPbrMaterialOverride::normal_texture);
-	apply_texture(edit.emissive_texture, ETextureSemantic::EMISSIVE,
+	apply_texture(edit.emissive_texture, ETextureSemantic::COLOR,
 		slots.emissive, &ImportedPbrMaterialOverride::emissive_texture);
+	apply_texture(edit.occlusion_texture, ETextureSemantic::LINEAR,
+		slots.occlusion, &ImportedPbrMaterialOverride::occlusion_texture);
 
 	if (material_override)
 	{
@@ -863,6 +867,9 @@ RenderableID GameEngine::set_renderable_pbr_material(
 		material_override->emissive_factor = glm::any(glm::notEqual(
 			original.properties.emissive_factor, edit.emissive_factor))
 			? std::optional(edit.emissive_factor) : std::nullopt;
+		material_override->occlusion_strength =
+			original.properties.occlusion_strength != edit.occlusion_strength
+			? std::optional(edit.occlusion_strength) : std::nullopt;
 		if (slots.base_color == original.textures.base_color)
 			material_override->base_color_texture.reset();
 		if (slots.metallic_roughness == original.textures.metallic_roughness)
@@ -871,6 +878,8 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			material_override->normal_texture.reset();
 		if (slots.emissive == original.textures.emissive)
 			material_override->emissive_texture.reset();
+		if (slots.occlusion == original.textures.occlusion)
+			material_override->occlusion_texture.reset();
 	}
 
 	auto material = std::make_unique<PbrMaterial>(
@@ -884,6 +893,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			.alpha_cutoff = edit.alpha_cutoff,
 			.double_sided = edit.double_sided,
 			.emissive_factor = edit.emissive_factor,
+			.occlusion_strength = edit.occlusion_strength,
 		});
 	auto material_owner = ecs.get_material_system().add(std::move(material));
 	const MaterialID material_id = material_owner->get_id();
@@ -903,6 +913,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	retain_slot(slots.metallic_roughness);
 	retain_slot(slots.normal);
 	retain_slot(slots.emissive);
+	retain_slot(slots.occlusion);
 	renderable.material_owners = std::move(owners);
 	if (material_override)
 		ResourceProvenance::register_material_override(material_id, std::move(*material_override));
@@ -928,6 +939,7 @@ RenderableID GameEngine::composite_renderable_base_color(
 		.alpha_cutoff = current.properties.alpha_cutoff,
 		.double_sided = current.properties.double_sided,
 		.emissive_factor = current.properties.emissive_factor,
+		.occlusion_strength = current.properties.occlusion_strength,
 		.base_color_texture = {
 			.action = PbrTextureEdit::Action::AppendOverlays,
 			.overlays = overlays,

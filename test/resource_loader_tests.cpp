@@ -270,7 +270,10 @@ public:
 };
 
 // The DDS image is the base colour texture, or the normal map when normal_map is set.
-GeneratedGlb generate_glb_dds(const std::span<const std::byte> dds, const bool normal_map = false)
+// The material slot the generated DDS texture is bound to.
+enum class DdsSlot { BaseColor, Normal, Occlusion };
+
+GeneratedGlb generate_glb_dds(const std::span<const std::byte> dds, const DdsSlot slot = DdsSlot::BaseColor)
 {
 	auto asset = load_glb_template("static_mesh_textured.gltf");
 	auto& document = asset.document;
@@ -283,10 +286,11 @@ GeneratedGlb generate_glb_dds(const std::span<const std::byte> dds, const bool n
 		{ "bufferView", document["bufferViews"].size() - 1 },
 		{ "mimeType", "image/vnd-ms.dds" },
 	});
-	if (normal_map)
+	if (slot != DdsSlot::BaseColor)
 	{
 		auto& material = document["materials"][0];
-		material["normalTexture"] = material["pbrMetallicRoughness"]["baseColorTexture"];
+		material[slot == DdsSlot::Normal ? "normalTexture" : "occlusionTexture"] =
+			material["pbrMetallicRoughness"]["baseColorTexture"];
 		material["pbrMetallicRoughness"].erase("baseColorTexture");
 	}
 	return GeneratedGlb("dds", std::move(asset));
@@ -545,14 +549,16 @@ TEST(ResourceLoaderMaterials, imports_core_alpha_sidedness_and_emissive_properti
 	EXPECT_TRUE(material.properties.double_sided);
 	EXPECT_EQ(material.properties.emissive_factor, glm::vec3(0.125f, 0.25f, 0.5f));
 	EXPECT_EQ(material.data.emissive_factor, material.properties.emissive_factor);
+	ASSERT_TRUE(material.textures.emissive.has_value());
 	const TextureMaterial* emissive = nullptr;
 	for (const auto& owner : renderable.material_owners)
-		if (const auto* texture = dynamic_cast<const TextureMaterial*>(&owner->get());
-			texture && texture->semantic == ETextureSemantic::EMISSIVE)
-			emissive = texture;
+		if (owner->get_id() == material.textures.emissive->texture)
+			emissive = dynamic_cast<const TextureMaterial*>(&owner->get());
 	ASSERT_NE(emissive, nullptr);
-	ASSERT_TRUE(material.textures.emissive.has_value());
-	EXPECT_EQ(material.textures.emissive->texture, emissive->get_id());
+	EXPECT_EQ(emissive->semantic, ETextureSemantic::COLOR);
+	// Base colour and emissive read the same image as sRGB colour, so they share one texture.
+	ASSERT_TRUE(material.textures.base_color.has_value());
+	EXPECT_EQ(material.textures.base_color->texture, material.textures.emissive->texture);
 	EXPECT_TRUE(material.has_textures());
 }
 
@@ -591,11 +597,35 @@ TEST(ResourceLoaderMaterials, primitives_without_material_use_gltf_pbr_defaults)
 	EXPECT_FALSE(material.textures.emissive.has_value());
 }
 
+TEST(ResourceLoaderMaterials, imports_packed_occlusion_sharing_the_metallic_roughness_texture)
+{
+	MutatedGltf resource([](nlohmann::json& document)
+	{
+		auto& material = document["materials"][0];
+		material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = { { "index", 0 } };
+		material["occlusionTexture"] = { { "index", 0 }, { "strength", 0.25 } };
+	}, "static_mesh_textured.gltf", false);
+	ECS ecs;
+	const auto model = TestAssets::load_model(ecs, resource.filename());
+	const auto& renderable = model.meshes[0].renderables[0];
+	const auto& material = dynamic_cast<const PbrMaterial&>(
+		renderable.material_owners.front()->get());
+	ASSERT_TRUE(material.textures.metallic_roughness.has_value());
+	ASSERT_TRUE(material.textures.occlusion.has_value());
+	EXPECT_EQ(material.textures.occlusion->texture, material.textures.metallic_roughness->texture);
+	EXPECT_FLOAT_EQ(material.properties.occlusion_strength, 0.25f);
+	EXPECT_FLOAT_EQ(material.data.occlusion_strength, 0.25f);
+	EXPECT_NE(material.data.texture_flags & SDS::PBR_OCCLUSION_TEXTURE, 0u);
+	// Base colour (sRGB) and the shared ORM texture (linear): two textures, each retained once.
+	EXPECT_EQ(renderable.material_owners.size(), 3u);
+}
+
 TEST(ResourceLoaderMaterials, rejects_unsupported_reachable_material_features_with_material_context)
 {
 	using Mutation = std::function<void(nlohmann::json&)>;
 	const std::vector<std::pair<std::string, Mutation>> cases{
-		{ "occlusionTexture", [](auto& material) { material["occlusionTexture"] = { { "index", 0 } }; } },
+		{ "occlusionTexture.strength", [](auto& material) {
+			material["occlusionTexture"] = { { "index", 0 }, { "strength", 1.5 } }; } },
 		{ "emissiveFactor", [](auto& material) { material["emissiveFactor"] = { 0.0, 1.1, 0.0 }; } },
 		{ "alphaCutoff", [](auto& material) { material["alphaCutoff"] = -0.1; } },
 		{ "KHR_materials_specular", [](auto& material) {
@@ -1048,13 +1078,13 @@ TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
 	GeneratedDDS dds(4, 4, 1, DXT5);
 	const auto texture_path = dds.filename();
 	auto base_color = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
-		texture_path, ETextureSemantic::BASE_COLOR);
+		texture_path, ETextureSemantic::COLOR);
 	const auto normal = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
 		texture_path, ETextureSemantic::NORMAL);
 	EXPECT_NE(base_color->get_id(), normal->get_id());
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
 		general_loader_ecs.get_material_system().get(base_color->get_id())).semantic,
-		ETextureSemantic::BASE_COLOR);
+		ETextureSemantic::COLOR);
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
 		general_loader_ecs.get_material_system().get(normal->get_id())).semantic,
 		ETextureSemantic::NORMAL);
@@ -1063,7 +1093,7 @@ TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
 	base_color.reset();
 	EXPECT_FALSE(general_loader_ecs.get_material_system().contains(released));
 	const auto reloaded = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
-		texture_path, ETextureSemantic::BASE_COLOR);
+		texture_path, ETextureSemantic::COLOR);
 	EXPECT_NE(reloaded->get_id(), released);
 	EXPECT_EQ(reloaded.use_count(), 1);
 }
@@ -1174,7 +1204,7 @@ TEST(ResourceLoaderTexturedPbr, imports_external_msft_texture_dds_with_authored_
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& renderable = model.meshes[0].renderables[0];
-	const auto* texture = find_texture_material(renderable, ETextureSemantic::BASE_COLOR);
+	const auto* texture = find_texture_material(renderable, ETextureSemantic::COLOR);
 	const auto* pbr = find_pbr_material(renderable);
 	ASSERT_NE(texture, nullptr);
 	ASSERT_NE(pbr, nullptr);
@@ -1204,7 +1234,7 @@ TEST(ResourceLoaderTexturedPbr, imports_required_data_uri_msft_texture_dds_witho
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& renderable = model.meshes[0].renderables[0];
-	const auto* texture = find_texture_material(renderable, ETextureSemantic::BASE_COLOR);
+	const auto* texture = find_texture_material(renderable, ETextureSemantic::COLOR);
 	const auto* pbr = find_pbr_material(renderable);
 	ASSERT_NE(texture, nullptr);
 	ASSERT_NE(pbr, nullptr);
@@ -1224,7 +1254,7 @@ TEST(ResourceLoaderTexturedPbr, imports_glb_buffer_view_msft_texture_dds)
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto* texture = find_texture_material(
-		model.meshes[0].renderables[0], ETextureSemantic::BASE_COLOR);
+		model.meshes[0].renderables[0], ETextureSemantic::COLOR);
 	ASSERT_NE(texture, nullptr);
 	EXPECT_EQ(texture->format, ETextureFormat::BC3);
 	EXPECT_EQ(texture->mip_sizes, (std::vector<size_t>{ 16, 16, 16 }));
@@ -1237,7 +1267,7 @@ TEST(ResourceLoaderTexturedPbr, imports_dx10_and_ati2_bc5_normal_maps)
 	const GeneratedDDS ati2(4, 4, 3, 0x32495441); // "ATI2"
 	for (const auto dds : { std::span<const std::byte>(dx10), std::as_bytes(std::span(ati2.contents)) })
 	{
-		const auto resource = generate_glb_dds(dds, true);
+		const auto resource = generate_glb_dds(dds, DdsSlot::Normal);
 		ECS ecs;
 		const auto model = TestAssets::load_model(ecs, resource.filename());
 		const auto* texture = find_texture_material(
@@ -1262,6 +1292,43 @@ TEST(ResourceLoaderTexturedPbr, rejects_bc5_base_color_naming_material_and_slot)
 	{
 		const std::string message(error.what());
 		EXPECT_NE(message.find("BC5"), std::string::npos) << message;
+		EXPECT_NE(message.find("material 0"), std::string::npos) << message;
+		EXPECT_NE(message.find("baseColorTexture"), std::string::npos) << message;
+	}
+}
+
+TEST(ResourceLoaderTexturedPbr, imports_bc4_occlusion_maps_with_mips)
+{
+	const std::vector<std::vector<std::byte>> levels(3, std::vector<std::byte>(8));
+	const auto dx10 = AssetProcessing::write_dds(AssetProcessing::DdsFormat::BC4, 4, 4, levels);
+	const auto resource = generate_glb_dds(dx10, DdsSlot::Occlusion);
+	ECS ecs;
+	const auto model = TestAssets::load_model(ecs, resource.filename());
+	const auto* texture = find_texture_material(model.meshes[0].renderables[0], ETextureSemantic::LINEAR);
+	const auto* pbr = find_pbr_material(model.meshes[0].renderables[0]);
+	ASSERT_NE(texture, nullptr);
+	ASSERT_NE(pbr, nullptr);
+	ASSERT_TRUE(pbr->textures.occlusion.has_value());
+	EXPECT_EQ(pbr->textures.occlusion->texture, texture->get_id());
+	EXPECT_EQ(texture->format, ETextureFormat::BC4);
+	EXPECT_EQ(texture->mip_sizes, (std::vector<size_t>{ 8, 8, 8 }));
+}
+
+TEST(ResourceLoaderTexturedPbr, rejects_bc4_base_color_naming_material_and_slot)
+{
+	const std::vector<std::vector<std::byte>> levels(1, std::vector<std::byte>(8));
+	const auto resource = generate_glb_dds(
+		AssetProcessing::write_dds(AssetProcessing::DdsFormat::BC4, 4, 4, levels));
+	try
+	{
+		ECS ecs;
+		(void)TestAssets::load_model(ecs, resource.filename());
+		FAIL() << "Expected ResourceLoadError";
+	}
+	catch (const ResourceLoadError& error)
+	{
+		const std::string message(error.what());
+		EXPECT_NE(message.find("BC4"), std::string::npos) << message;
 		EXPECT_NE(message.find("material 0"), std::string::npos) << message;
 		EXPECT_NE(message.find("baseColorTexture"), std::string::npos) << message;
 	}
@@ -1417,7 +1484,7 @@ TEST(ResourceLoaderTexturedPbr, imports_static_buffer_view_png_and_texcoord_zero
 	EXPECT_EQ(renderable.pipeline_render_type, ERenderType::STANDARD);
 	const auto* pbr = find_pbr_material(renderable);
 	ASSERT_NE(pbr, nullptr);
-	const auto* base_color = find_texture_material(renderable, ETextureSemantic::BASE_COLOR);
+	const auto* base_color = find_texture_material(renderable, ETextureSemantic::COLOR);
 	ASSERT_NE(base_color, nullptr);
 	ASSERT_TRUE(pbr->textures.base_color.has_value());
 	EXPECT_EQ(pbr->textures.base_color->texture, base_color->get_id());
@@ -1458,9 +1525,9 @@ TEST(ResourceLoaderTexturedPbr, imports_all_optional_maps_factors_normal_scale_a
 	EXPECT_FLOAT_EQ(pbr->data.metallic_factor, 0.375f);
 	EXPECT_FLOAT_EQ(pbr->data.roughness_factor, 0.625f);
 	EXPECT_FLOAT_EQ(pbr->data.normal_scale, 0.5f);
-	const auto* base_color = find_texture_material(renderable, ETextureSemantic::BASE_COLOR);
+	const auto* base_color = find_texture_material(renderable, ETextureSemantic::COLOR);
 	const auto* metallic_roughness = find_texture_material(
-		renderable, ETextureSemantic::METALLIC_ROUGHNESS);
+		renderable, ETextureSemantic::LINEAR);
 	const auto* normal = find_texture_material(renderable, ETextureSemantic::NORMAL);
 	ASSERT_NE(base_color, nullptr);
 	ASSERT_NE(metallic_roughness, nullptr);
@@ -1528,7 +1595,7 @@ TEST(ResourceLoaderTexturedPbr, imports_external_jpeg_uri)
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto* texture = find_texture_material(
-		model.meshes[0].renderables[0], ETextureSemantic::BASE_COLOR);
+		model.meshes[0].renderables[0], ETextureSemantic::COLOR);
 	ASSERT_NE(texture, nullptr);
 	EXPECT_GT(texture->width, 0u);
 	EXPECT_GT(texture->height, 0u);
@@ -1599,7 +1666,7 @@ TEST(ResourceLoaderTexturedPbr, accepts_normal_map_without_base_color_map)
 	EXPECT_EQ(renderable.pipeline_render_type, ERenderType::STANDARD);
 	const auto* pbr = find_pbr_material(renderable);
 	ASSERT_NE(pbr, nullptr);
-	EXPECT_EQ(find_texture_material(renderable, ETextureSemantic::BASE_COLOR), nullptr);
+	EXPECT_EQ(find_texture_material(renderable, ETextureSemantic::COLOR), nullptr);
 	const auto* normal = find_texture_material(renderable, ETextureSemantic::NORMAL);
 	ASSERT_NE(normal, nullptr);
 	EXPECT_FALSE(pbr->textures.base_color.has_value());
@@ -1622,7 +1689,7 @@ TEST(ResourceLoaderTexturedPbr, generates_normal_mips_for_decoded_gltf_images)
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto* normal = find_texture_material(renderable, ETextureSemantic::NORMAL);
-	const auto* base_color = find_texture_material(renderable, ETextureSemantic::BASE_COLOR);
+	const auto* base_color = find_texture_material(renderable, ETextureSemantic::COLOR);
 	ASSERT_NE(normal, nullptr);
 	ASSERT_NE(base_color, nullptr);
 	EXPECT_EQ(base_color->mip_sizes, (std::vector<size_t>{ 60 }));
@@ -1725,7 +1792,7 @@ TEST(ResourceLoaderTexturedPbr, imports_skinned_data_uri_png_and_tangents)
 	ASSERT_TRUE(model.meshes[0].skeleton_id.has_value());
 	const auto& renderable = model.meshes[0].renderables[0];
 	EXPECT_EQ(renderable.pipeline_render_type, ERenderType::SKINNED);
-	EXPECT_NE(find_texture_material(renderable, ETextureSemantic::BASE_COLOR), nullptr);
+	EXPECT_NE(find_texture_material(renderable, ETextureSemantic::COLOR), nullptr);
 	EXPECT_NE(find_texture_material(renderable, ETextureSemantic::NORMAL), nullptr);
 	const auto& mesh = dynamic_cast<const SkinnedMesh&>(
 		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
@@ -1783,8 +1850,8 @@ TEST(ResourceLoaderTexturedPbr, shares_semantically_compatible_texture_across_di
 	ASSERT_NE(first_pbr, nullptr);
 	ASSERT_NE(second_pbr, nullptr);
 	EXPECT_NE(first_pbr->get_id(), second_pbr->get_id());
-	const auto* first_texture = find_texture_material(first, ETextureSemantic::BASE_COLOR);
-	const auto* second_texture = find_texture_material(second, ETextureSemantic::BASE_COLOR);
+	const auto* first_texture = find_texture_material(first, ETextureSemantic::COLOR);
+	const auto* second_texture = find_texture_material(second, ETextureSemantic::COLOR);
 	ASSERT_NE(first_texture, nullptr);
 	ASSERT_NE(second_texture, nullptr);
 	EXPECT_EQ(first_texture->get_id(), second_texture->get_id());

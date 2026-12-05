@@ -25,8 +25,9 @@ Resources are classified by `ImportedResourceProvenance`:
   settings); each mesh, material, skeleton, animation, and texture record points
   to it by `source_id` and keeps its own package `member` and selector. The
   registry must agree with the saved descriptor before selectors are restored.
-  Texture identity is source image plus semantic; the sampler (address mode and
-  mip mode) belongs to the material slot.
+  Texture identity is source image plus semantic (`color`, `linear` or
+  `normal`); the sampler (address mode and mip mode) belongs to the material
+  slot.
 - **Imported-material edits** are sparse overrides against the source glTF
   material. Only changed factor, normal-scale, or texture-slot fields are
   stored, so other fields follow source updates. Each texture slot is

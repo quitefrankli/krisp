@@ -19,7 +19,6 @@ thread.
 Direct point-light illumination and skybox-derived image-based lighting are
 implemented. Remaining core and production material work includes:
 
-- occlusion textures;
 - custom and true-HDR environment-map resources, including authored selection,
   intensity, and rotation;
 - replace the custom `.krisp-ibl` environment cache with standard `.ktx2` files
@@ -28,13 +27,31 @@ implemented. Remaining core and production material work includes:
 - nearest texel filtering, mirrored or mixed-axis addressing, and generated mip
   chains for non-normal textures (normal maps already get CPU-generated chains);
 - glTF punctual-light import and mapping to engine point-light components;
-- alpha-to-coverage for masked edges;
+- alpha-to-coverage for masked edges: mip filtering erodes thin alpha-masked
+  features (the AlphaBlendModeTest cutoff columns lose their frame lines at a
+  distance), and one image can serve several cutoffs, so coverage-preserving
+  mips alone cannot fix it;
 - advanced glTF material and texture extensions; and
 - improved transparent sorting for intersecting meshes and other ordering
   cycles; and
 - investigate the NegativeScaleTest fidelity capture, whose reflected
   front/back checks fail where the Khronos renderer passes (likely
   reflected-transform culling).
+
+## Expand compressed texture formats
+
+The engine samples BC3 for any slot and BC5 for normal maps; `asset_optimizer`
+writes both. Remaining format work:
+
+- BC7 for base colour (and emissive): same 1 byte/pixel as BC3 with clearly
+  better quality on gradients. Needs an encoder dependency in
+  `asset_processing` and a DX10 DDS format in the loader.
+- A better metallic-roughness format: BC3 spends its alpha block on an unused
+  channel. Compare BC1 (half the memory) and BC7 (better quality) with a
+  channel-error metric before choosing.
+- KTX2 with Basis Universal (`KHR_texture_basisu`) to cut optimised file sizes
+  (DDS output grew a 45 MB meshopt GLB to 300 MB), transcoding to BC7/BC5 at
+  load. Trades a transcoder dependency and some load-time work for size.
 
 ## Replace the coarse GUI mutex with asynchronous state exchange
 
