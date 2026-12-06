@@ -84,6 +84,13 @@ Measurements are in [PERFORMANCE.md](PERFORMANCE.md#measured-hotspots).
   chained without `VK_EXT_debug_utils`, which is only requested when the engine
   itself enables validation.
 
+## Restore the render slicer panel
+
+`GuiRenderSlicer` is not registered with `EngineUiManager`: selecting the
+shadow-map slice displayed no image. The UI renderer still supports render
+slices (`UiImageRequests::render_slice`, `UiRendererFeedback::render_slice`).
+Find why the slice image does not appear, then register the panel again.
+
 ## Window position on native Wayland
 
 GLFW is built X11-only, so Linux windows run under XWayland and saved window

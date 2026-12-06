@@ -44,7 +44,6 @@ public:
 		statistics(spawn_gui<GuiStatistics>()),
 		debug(spawn_gui<GuiDebug>(channel)),
 		photo(spawn_gui<GuiPhoto>()),
-		render_slicer(spawn_gui<GuiRenderSlicer>()),
 		animation_selector(spawn_gui<GuiAnimationSelector>()),
 		material_editor(spawn_gui<GuiMaterialEditor>()),
 		mesh_editor(spawn_gui<GuiMeshEditor>()),
@@ -105,11 +104,10 @@ public:
 	{
 		statistics.update_buffer_capacities(feedback.buffer_capacities);
 		photo.apply_preview(feedback.texture_preview);
-		render_slicer.update(feedback.render_slice);
 	}
 	UiImageRequests get_image_requests() const
 	{
-		return { photo.get_requested_preview(), render_slicer.get_requested_slice() };
+		return { .texture_preview = photo.get_requested_preview() };
 	}
 	bool handle_command_input(const KeyInput& input)
 	{
@@ -145,7 +143,6 @@ public:
 	GuiStatistics& statistics;
 	GuiDebug& debug;
 	GuiPhoto& photo;
-	GuiRenderSlicer& render_slicer;
 	GuiAnimationSelector& animation_selector;
 	GuiMaterialEditor& material_editor;
 	GuiMeshEditor& mesh_editor;
