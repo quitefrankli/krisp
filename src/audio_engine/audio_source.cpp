@@ -14,6 +14,15 @@ void require_success(const char* operation, const ma_result result)
 	if (result != MA_SUCCESS)
 		throw std::runtime_error(std::string(operation) + ": " + ma_result_description(result));
 }
+
+// miniaudio (through 0.11.25) reads a freed resource-manager node when a file
+// fails to load, so reject missing or undecodable files before handing them over.
+void require_decodable(const std::string& path)
+{
+	ma_decoder decoder;
+	require_success("Failed to load audio", ma_decoder_init_file(path.c_str(), nullptr, &decoder));
+	ma_decoder_uninit(&decoder);
+}
 }
 
 class AudioSource::Impl
@@ -46,6 +55,7 @@ AudioSource::~AudioSource() = default;
 void AudioSource::set_audio(const std::string_view filename, const AudioLoadMode mode)
 {
 	const std::string path(filename);
+	require_decodable(path);
 	auto replacement = std::make_unique<ma_sound>();
 	const ma_uint32 flags = mode == AudioLoadMode::STREAM
 		? MA_SOUND_FLAG_STREAM : MA_SOUND_FLAG_DECODE;

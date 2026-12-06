@@ -95,11 +95,12 @@ void EquipmentSystem::remove_entity(const Entity id)
 	}
 	if (const auto location = item_locations.find(id); location != item_locations.end())
 	{
-		auto& slots = equipment.at(location->second.first);
-		slots[slot_index(location->second.second)].reset();
+		const auto [wearer, slot] = location->second;
 		item_locations.erase(location);
+		auto& slots = equipment.at(wearer);
+		slots[slot_index(slot)].reset();
 		if (std::ranges::all_of(slots, [](const auto& value) { return !value; }))
-			equipment.erase(location->second.first);
+			equipment.erase(wearer);
 	}
 	get_ecs().detach_entity_from_bone(id);
 }

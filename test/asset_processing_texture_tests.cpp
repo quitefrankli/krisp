@@ -236,7 +236,9 @@ TEST(AssetProcessingDds, reads_legacy_bc5_and_dx10_srgb_bc3_headers)
 
 	constexpr uint32_t DXGI_FORMAT_BC3_UNORM_SRGB = 78;
 	const auto dx10 = write_dds(DdsFormat::BC5, 8, 4, levels);
-	const auto srgb = read_dds(with_u32(dx10, 128, DXGI_FORMAT_BC3_UNORM_SRGB));
+	// The image's payload views these bytes, so they must outlive it.
+	const auto srgb_bytes = with_u32(dx10, 128, DXGI_FORMAT_BC3_UNORM_SRGB);
+	const auto srgb = read_dds(srgb_bytes);
 	EXPECT_EQ(srgb.format, DdsFormat::BC3);
 	EXPECT_TRUE(std::ranges::equal(srgb.payload, concatenate(levels)));
 }
@@ -248,7 +250,8 @@ TEST(AssetProcessingDds, reads_legacy_bc4_headers)
 	legacy.erase(legacy.begin() + 128, legacy.begin() + 148); // Drop the DX10 header.
 	for (const auto code : { four_cc("ATI1"), four_cc("BC4U") })
 	{
-		const auto image = read_dds(with_u32(legacy, 84, code));
+		const auto bytes = with_u32(legacy, 84, code);
+		const auto image = read_dds(bytes);
 		EXPECT_EQ(image.format, DdsFormat::BC4);
 		EXPECT_EQ(image.mip_sizes, (std::vector<size_t> { 16, 8, 8, 8 }));
 		EXPECT_TRUE(std::ranges::equal(image.payload, concatenate(levels)));
