@@ -12,11 +12,12 @@ From the repository root, with the normal Conan dependencies, a working Vulkan
 device, Xvfb (`xvfb-run` and `xauth`), and Python 3 with Pillow installed:
 
 ```sh
-./run benchmarks -- fidelity run --report
-./run benchmarks -- fidelity run --case pbr-factors --report
+uv run krisp benchmarks fidelity run --report
+uv run krisp benchmarks fidelity run --case pbr-factors --report
 ```
 
-The launcher builds Debug by default; `--release` selects a separate profile
+`krisp` builds Debug by default; `--release` (before the fidelity command, as
+in `uv run krisp benchmarks fidelity --release run`) selects a separate profile
 whose baselines do not apply to Debug. Each run starts one private Xvfb display
 for its workers, so no windows appear on the desktop; Vulkan still uses the
 hardware GPU. Missing Xvfb dependencies fail with a diagnostic rather than
@@ -33,8 +34,8 @@ Prepare both pinned caches before a full run. Workers never download assets;
 missing or corrupt assets fail the affected case rather than being skipped:
 
 ```sh
-./run benchmarks -- performance prepare-assets   # Sponza
-./run benchmarks -- fidelity prepare-assets      # imported Khronos glTF cases (needs asset_optimizer)
+uv run krisp benchmarks performance prepare-assets   # Sponza
+uv run krisp benchmarks fidelity prepare-assets      # imported Khronos glTF cases (needs asset_optimizer)
 ```
 
 ## Independent renderer references
@@ -62,8 +63,8 @@ reference command:
 
 ```sh
 npm install --prefix applications/rendering_fidelity/reference_web --no-audit --no-fund
-./run benchmarks -- fidelity render-references --output /absolute/path/to/references
-./run benchmarks -- fidelity run --references /absolute/path/to/references --report
+uv run krisp benchmarks fidelity render-references --output /absolute/path/to/references
+uv run krisp benchmarks fidelity run --references /absolute/path/to/references --report
 ```
 
 Cycles requires Blender (CPU rendering); Khronos requires Node/npm and the
@@ -158,7 +159,7 @@ in the ignored `.cache/PROFILE/SET/` subdirectory. Reports and fresh-process
 captures remain outside Git as run evidence. To prepare reviewable evidence:
 
 ```sh
-./run benchmarks -- fidelity propose /absolute/path/to/run-directory
+uv run krisp benchmarks fidelity propose /absolute/path/to/run-directory
 ```
 
 This writes a baseline proposal identifying exact cases, captures, image
@@ -172,7 +173,7 @@ and checked again during promotion. Unselected failures remain in the original
 run evidence and receive no approved baseline.
 
 ```sh
-./run benchmarks -- fidelity promote /absolute/path/to/baseline-proposal.json
+uv run krisp benchmarks fidelity promote /absolute/path/to/baseline-proposal.json
 ```
 
 Promotion requires an interactive confirmation of the exact proposal digest.

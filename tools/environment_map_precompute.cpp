@@ -12,6 +12,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 
@@ -55,9 +56,19 @@ int main(const int argc, const char *const *argv)
 {
 	try
 	{
+		constexpr std::string_view usage =
+			"usage: environment_map_precompute OUTPUT +X -X +Y -Y +Z -Z\n"
+			"\n"
+			"Precomputes image-based lighting from six sRGB cube-map face images and\n"
+			"writes it to OUTPUT (.krisp-ibl).\n";
+		if (argc == 2 && (std::string_view(argv[1]) == "-h" || std::string_view(argv[1]) == "--help"))
+		{
+			std::cout << usage;
+			return 0;
+		}
 		if (argc != 8)
 		{
-			std::cerr << "usage: environment_map_precompute OUTPUT +X -X +Y -Y +Z -Z\n";
+			std::cerr << usage;
 			return 2;
 		}
 

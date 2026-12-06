@@ -696,7 +696,7 @@ def _run(args: argparse.Namespace) -> int:
 			if preflight_error:
 				worker = {"status": "preflight-error", "return_code": None,
 					"stderr_tail": preflight_error, "duration_seconds": 0.0}
-				prepare_command = "./run benchmarks -- fidelity prepare-assets" if case_id in reference_cases else "./run benchmarks -- performance prepare-assets"
+				prepare_command = "uv run krisp benchmarks fidelity prepare-assets" if case_id in reference_cases else "uv run krisp benchmarks performance prepare-assets"
 				error = f"prepared assets are unavailable or invalid: {preflight_error}; prepare them with `{prepare_command}`"
 				manifest, image_path = None, None
 			else:

@@ -99,12 +99,12 @@ def regenerate(profile_id: str, *, commit: str | None = None, source_root: Path,
 		lock_hash = benchmark_assets.sha256_file(benchmark_assets.LOCK_PATH)
 		_, errors = benchmark_assets.verify_prepared_cache(asset_cache, lock_hash, benchmark_assets.LOCK_PATH)
 		if errors:
-			raise ValueError("prepared Sponza assets are unavailable or invalid; prepare them with `./run benchmarks -- performance prepare-assets`: " + "; ".join(errors))
+			raise ValueError("prepared Sponza assets are unavailable or invalid; prepare them with `uv run krisp benchmarks performance prepare-assets`: " + "; ".join(errors))
 	if any(isinstance(case_id, str) and case_id.startswith("reference-") for case_id in case_ids):
 		reference_assets = reference_assets or source_root / "build" / "fidelity-assets"
 		_, errors = runner._asset_tools().verify_cache(reference_assets)
 		if errors:
-			raise ValueError("prepared fidelity assets are unavailable or invalid; prepare them with `./run benchmarks -- fidelity prepare-assets`: " + "; ".join(errors))
+			raise ValueError("prepared fidelity assets are unavailable or invalid; prepare them with `uv run krisp benchmarks fidelity prepare-assets`: " + "; ".join(errors))
 	profile_path = baseline_root / profile_id
 	approval_path = profile_path / "approved.json"
 	old_pointer = runner._read_json(approval_path)

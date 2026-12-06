@@ -31,6 +31,7 @@ vulkanSDKMacOS
 
 __pycache__/
 *.py[cod]
+.venv/
 applications/rendering_fidelity/reference_web/node_modules/
 
 # Approved fidelity metadata is tracked; rendered pixels are a regenerable cache.

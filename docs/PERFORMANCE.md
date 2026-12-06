@@ -18,7 +18,7 @@ reduce FPS in draw-heavy scenes. For interactive Debug runs, disable its checks
 without unloading it:
 
 ```sh
-VK_LAYER_DISABLES=VK_VALIDATION_FEATURE_DISABLE_ALL_EXT ./run sandbox --debug
+VK_LAYER_DISABLES=VK_VALIDATION_FEATURE_DISABLE_ALL_EXT uv run krisp sandbox --debug
 ```
 
 Do not use `VK_LOADER_LAYERS_DISABLE`: Debug requests the layer explicitly, so

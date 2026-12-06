@@ -1,14 +1,14 @@
 # Performance benchmark
 
 ```sh
-./run benchmarks -- performance run                     # standard suite
-./run benchmarks -- performance run --suite smoke
-./run benchmarks -- performance run --suite asset-loading
-./run benchmarks -- performance prepare-assets          # optional; run prepares when missing
+uv run krisp benchmarks performance run                     # standard suite
+uv run krisp benchmarks performance run --suite smoke
+uv run krisp benchmarks performance run --suite asset-loading
+uv run krisp benchmarks performance prepare-assets          # optional; run prepares when missing
 ```
 
 Every suite, including `smoke`, requires optimized Release with assertions
-disabled; Debug is rejected before workers launch. The launcher builds and
+disabled; Debug is rejected before workers launch. `krisp` builds and
 selects Release automatically. To configure it manually, see the Release setup
 in the [README](../../README.md#building), then
 `build/release/applications/benchmarks/benchmarks performance run`.
@@ -51,7 +51,7 @@ cases belonging only to the other suite are rejected during preflight. `--intera
 measurement:
 
 ```sh
-./run benchmarks --release -- performance run --suite standard --workload textured-environment-material-closeup --interactive
+uv run krisp benchmarks performance run --suite standard --workload textured-environment-material-closeup --interactive
 ```
 
 ## Asset-loading suite
@@ -78,7 +78,7 @@ payloads, not PNG decompression.
 ## Options and output
 
 ```text
-./run benchmarks -- performance run [--suite standard|smoke|asset-loading]
+uv run krisp benchmarks performance run [--suite standard|smoke|asset-loading]
     [--workload CASE_ID] [--baseline RUN_MANIFEST_OR_DIRECTORY]
     [--source-directory DIRECTORY] [--warmup SECONDS] [--measure SECONDS]
     [--repetitions COUNT] [--interactive]
@@ -132,5 +132,5 @@ compared runs. It still uses the hardware GPU but says nothing about physical
 display pacing:
 
 ```sh
-xvfb-run -a ./run benchmarks -- performance run --suite smoke
+xvfb-run -a uv run krisp benchmarks performance run --suite smoke
 ```

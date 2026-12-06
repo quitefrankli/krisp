@@ -97,8 +97,9 @@ installed by the system. Linux `dl` and `pthread` are linked by the package.
 Vulkan headers, loader, and validation layers are pinned together at
 `1.4.357.0` as Conan dependencies. The engine targets Vulkan 1.4; the host
 driver must expose at least Vulkan 1.4, but need not match the SDK patch version.
-The `./run` launcher activates Conan's runtime environment so the packaged
-loader and validation-layer manifests take precedence over system copies.
+The `krisp` command line (`uv run krisp <application>`, `uv run krisp benchmarks`)
+activates Conan's runtime environment so the packaged loader and
+validation-layer manifests take precedence over system copies.
 For direct executable launches, source `build/debug/conan/conanrun.sh` first
 (or the corresponding Release script).
 GPU allocations use `vulkan-memory-allocator/3.3.0`, with its implementation

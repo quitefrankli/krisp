@@ -2,7 +2,7 @@
 
 The benchmarks use pinned copies of Khronos Flight Helmet and Intel Sponza,
 stored outside the repository in `build/benchmark-assets` (shared by Debug and
-Release). `./run benchmarks -- performance run` prepares the cache when it is
+Release). `uv run krisp benchmarks performance run` prepares the cache when it is
 missing; `prepare-assets` (or `python3 applications/benchmarks/performance/benchmark_assets.py`)
 does so explicitly.
 

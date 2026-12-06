@@ -4,6 +4,7 @@ A high-performance C++/Vulkan game engine.
 
 # Requirements
 
+* uv: Python project manager for the `krisp` command line
 * conan2: package manager `mamba: conan`
 * meson: build system `install meson`
 * cmake: c++ build system `install cmake`
@@ -21,66 +22,67 @@ Video recording additionally requires an FFmpeg installation with the
 
 ## Building
 
-Install Conan dependencies before using the run helper. They are built in
-Release mode and shared by the separate Debug and Release Krisp build trees:
+The `krisp` developer command line drives building, running, testing and the
+engine's tools. It needs [uv](https://docs.astral.sh/uv/); every command and
+subcommand explains itself with `--help`:
 
 ```bash
-conan install . -pr=conan_clang_profile --build=missing
-# Install once for the Release tree when needed:
-conan install . -pr=conan_clang_release_profile --build=missing
+uv run krisp --help
+uv run krisp sandbox --help
 ```
 
-From the repository root, `./run [application] [--debug|--release] [-- application arguments...]` configures the selected build tree when needed (first use, changed build settings, or a missing application target), builds the
-selected application with six jobs, then launches it from the repository root.
-The defaults are `sandbox` and Debug:
+Install the Conan dependencies and configure a build tree once per build mode.
+Dependencies are always built in Release mode and shared by the separate Debug
+(`build/debug`) and Release (`build/release`) trees:
 
 ```bash
-./run
-./run sandbox --release
-./run chess --debug
+uv run krisp setup              # Debug
+uv run krisp setup --release    # Release, when needed
+uv run krisp setup --install-system-packages   # let Conan install system packages
 ```
 
-Arguments after `--` are passed unchanged to the application, including flags and quoted values.
+Commands that build something reconfigure the tree when its settings are out of
+date, then compile with six jobs. `krisp <application>` builds an application
+and launches it from the repository root inside Conan's runtime environment.
+`--debug`/`--release` go before the application's arguments, which start at
+the first other argument or after `--`:
+
+```bash
+uv run krisp sandbox
+uv run krisp sandbox --release
+uv run krisp chess -- --help
+uv run krisp build sandbox      # compile without launching
+```
 
 Conan's native file supplies compilers and dependency paths but deliberately
-does not set Krisp's build type. To configure build trees manually, use:
+does not set Krisp's build type; `krisp setup` passes the Meson options. To
+configure a tree manually, use:
 
 ```bash
 meson setup build/debug --native-file build/debug/conan/conan_meson_native.ini --buildtype=debug -Db_ndebug=false -Dpkg_config_path="$PWD/build/debug/conan"
 meson setup build/release --native-file build/release/conan/conan_meson_native.ini --buildtype=release -Db_ndebug=true -Dpkg_config_path="$PWD/build/release/conan"
 ```
 
-After changing dependencies or build configuration, rerun `conan install` when
-needed and reconfigure the affected tree by adding `--reconfigure` to the
-corresponding `meson setup` command.
-
-If Conan must install missing system packages during initial setup, use:
-
-```bash
-conan install . -pr=conan_clang_profile --build=missing -c tools.system.package_manager:mode=install -c tools.system.package_manager:sudo=True
-```
-
 ## Testing
 
 ```bash
-meson compile -C build/debug -j 6 krisp_tests
-meson test -C build/debug -j 6
+uv run krisp test                         # every suite
+uv run krisp test krisp_tests             # selected suites
 ```
 
 ## Tools
 
-The asset optimizer writes a load-optimised copy of a glTF, GLB, PNG or JPEG
-asset. Build it in a configured Release tree and run it:
-
 ```bash
-meson compile -C build/release -j 6 asset_optimizer
-build/release/tools/asset_optimizer INPUT [OUTPUT]
+uv run krisp asset-optimizer INPUT [OUTPUT]   # load-optimised copy of a model or image
+uv run krisp pack-kasset INPUT OUTPUT         # package an asset as a .kasset
+uv run krisp environment-map-precompute OUTPUT +X -X +Y -Y +Z -Z
+uv run krisp benchmarks performance run       # see docs/benchmarks/
+uv run krisp benchmarks fidelity run
 ```
 
-Without `OUTPUT`, it writes `<stem>.optimized.<ext>` beside the input.
-
-See [`docs/ASSETS.md`](docs/ASSETS.md#asset-optimizer) for passes, options and
-output formats.
+Without `OUTPUT`, the asset optimizer writes `<stem>.optimized.<ext>` beside the
+input. See [`docs/ASSETS.md`](docs/ASSETS.md#asset-optimizer) for its passes,
+options and output formats.
 
 ## Documentation
 

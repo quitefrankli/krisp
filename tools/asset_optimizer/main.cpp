@@ -36,6 +36,7 @@ struct CommandLine
 	Options options;
 	std::optional<std::filesystem::path> report;
 	bool quiet = false;
+	bool help = false;
 };
 
 std::string usage()
@@ -44,6 +45,15 @@ std::string usage()
 	for (const auto* pass : registered_passes())
 		names.push_back(pass->name());
 	return fmt::format("usage: asset_optimizer INPUT [OUTPUT] [--only PASS[,PASS...]] [--report PATH] [--quiet]\n"
+		"\n"
+		"Writes a load-optimised copy of a glTF/GLB model or a PNG/JPEG image.\n"
+		"\n"
+		"  OUTPUT         default: <stem>.optimized.<ext> beside INPUT (.dds for images)\n"
+		"  --only PASSES  run only these comma-separated passes (default: all that apply)\n"
+		"  --report PATH  also write the report as JSON\n"
+		"  --quiet        do not print the report (warnings still go to stderr)\n"
+		"  -h, --help     show this help\n"
+		"\n"
 		"passes: {}\n", fmt::join(names, ", "));
 }
 
@@ -69,11 +79,15 @@ CommandLine parse(const std::span<const char* const> arguments)
 			command.report = std::filesystem::path(value());
 		else if (argument == "--quiet")
 			command.quiet = true;
+		else if (argument == "-h" || argument == "--help")
+			command.help = true;
 		else if (argument.starts_with("--"))
 			throw UsageError(fmt::format("unknown option {}", argument));
 		else
 			positional.emplace_back(argument);
 	}
+	if (command.help)
+		return command;
 	if (positional.empty() || positional.size() > 2)
 		throw UsageError("expected INPUT and optional OUTPUT");
 	command.options.input = positional[0];
@@ -102,6 +116,11 @@ int main(const int argc, const char* const* argv)
 	{
 		fmt::print(stderr, "asset_optimizer: {}\n{}", error.what(), usage());
 		return EXIT_USAGE_ERROR;
+	}
+	if (command.help)
+	{
+		fmt::print("{}", usage());
+		return 0;
 	}
 
 	try

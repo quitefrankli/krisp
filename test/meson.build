@@ -81,6 +81,15 @@ foreach fidelity_test : ['test_fidelity_assets.py', 'test_fidelity_references.py
         args: ['-m', 'unittest', 'discover', '-s', meson.current_source_dir(), '-p', fidelity_test, '-q'])
 endforeach
 
+# The developer command line runs in its uv environment, which provides click.
+uv = find_program('uv', required: false)
+if uv.found()
+    test('krisp_cli', uv,
+        workdir: meson.project_source_root(),
+        args: ['run', '--quiet', '--frozen', '--project', meson.project_source_root(), 'python', '-m', 'unittest',
+            'discover', '-s', meson.current_source_dir(), '-p', 'test_krisp_cli.py', '-q'])
+endif
+
 executable('window_lifecycle_integration', 'window_lifecycle_integration.cpp',
     dependencies: krisp_core, link_depends: krisp_runtime)
 
