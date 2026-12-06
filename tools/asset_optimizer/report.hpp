@@ -19,6 +19,7 @@ struct PrimitiveReport
 	std::string tangents;
 	size_t repaired_tangents = 0;
 	bool generated_normals = false;
+	size_t repaired_normals = 0;
 };
 
 struct NormalMapError
@@ -47,6 +48,8 @@ struct Report
 	std::vector<std::string> passes;
 	std::vector<PrimitiveReport> primitives;
 	std::vector<ImageReport> images;
+	// Input defects the optimizer worked around; printed to stderr.
+	std::vector<std::string> warnings;
 	size_t output_bytes = 0;
 
 	std::string to_text() const;

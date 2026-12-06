@@ -17,6 +17,11 @@ bool is_finite(const glm::vec3& value)
 	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
+bool is_valid_normal(const glm::vec3& normal)
+{
+	return is_finite(normal) && glm::length(normal) >= 0.00001f;
+}
+
 void require_indices_in_range(const std::span<const uint32_t> indices, const size_t vertex_count)
 {
 	if (std::any_of(indices.begin(), indices.end(), [vertex_count](const uint32_t index)
@@ -126,6 +131,60 @@ std::vector<glm::vec3> generate_normals(
 	return normals;
 }
 
+size_t repair_normals(
+	const std::span<const glm::vec3> positions,
+	const std::span<const uint32_t> indices,
+	const std::span<glm::vec3> normals)
+{
+	if (positions.size() != normals.size())
+		throw AssetProcessingError("POSITION and NORMAL counts differ");
+	require_indices_in_range(indices, positions.size());
+	if (std::all_of(normals.begin(), normals.end(), is_valid_normal))
+		return 0;
+
+	struct Incident
+	{
+		glm::vec3 weighted_sum{ 0.0f };
+		float total_area = 0.0f;
+		glm::vec3 first_face{ 0.0f };
+	};
+	std::vector<Incident> incident(normals.size());
+	for (size_t i = 0; i + 2 < indices.size(); i += 3)
+	{
+		const glm::vec3 cross = glm::cross(
+			positions[indices[i + 1]] - positions[indices[i]],
+			positions[indices[i + 2]] - positions[indices[i]]);
+		const float area = glm::length(cross);
+		if (!(area > 0.0f))
+			continue;
+		for (size_t corner = 0; corner < 3; ++corner)
+		{
+			auto& vertex = incident[indices[i + corner]];
+			if (vertex.total_area == 0.0f)
+				vertex.first_face = cross;
+			vertex.weighted_sum += cross;
+			vertex.total_area += area;
+		}
+	}
+
+	size_t repaired = 0;
+	for (size_t vertex = 0; vertex < normals.size(); ++vertex)
+	{
+		if (is_valid_normal(normals[vertex]))
+			continue;
+		const auto& faces = incident[vertex];
+		// Opposite faces leave only rounding noise; treat a sum that small as cancelled.
+		if (glm::length(faces.weighted_sum) > 0.001f * faces.total_area)
+			normals[vertex] = glm::normalize(faces.weighted_sum);
+		else if (faces.total_area > 0.0f)
+			normals[vertex] = glm::normalize(faces.first_face);
+		else
+			normals[vertex] = glm::vec3(0.0f, 1.0f, 0.0f);
+		++repaired;
+	}
+	return repaired;
+}
+
 bool is_valid_tangent(const glm::vec4& tangent, const glm::vec3& normal)
 {
 	const auto xyz = glm::vec3(tangent);
@@ -137,7 +196,7 @@ bool is_valid_tangent(const glm::vec4& tangent, const glm::vec3& normal)
 
 glm::vec4 repair_tangent(const glm::vec4& tangent, const glm::vec3& normal)
 {
-	if (!is_finite(normal) || glm::length(normal) < 0.00001f)
+	if (!is_valid_normal(normal))
 		throw AssetProcessingError("cannot orient a tangent against an invalid normal");
 	const auto unit_normal = glm::normalize(normal);
 	// A tangent can be (nearly) parallel to its normal, e.g. MikkTSpace output

@@ -1,6 +1,7 @@
-// Bakes valid tangents into normal-mapped primitives: keeps valid authored
-// tangents, repairs invalid ones in place, and generates missing ones with the
-// engine's MikkTSpace path (splitting vertices and remapping every attribute).
+// Bakes valid tangents into normal-mapped primitives: repairs invalid authored
+// normals, keeps valid authored tangents, repairs invalid ones in place, and
+// generates missing ones with the engine's MikkTSpace path (splitting vertices
+// and remapping every attribute).
 
 #include "../optimizer_error.hpp"
 #include "../pipeline.hpp"
@@ -55,7 +56,7 @@ public:
 				const auto label = fmt::format("mesh {} ('{}') primitive {}", mesh, meshes[mesh].name, primitive);
 				try
 				{
-					process(gltf, mesh, primitive, report);
+					process(gltf, mesh, primitive, label, report);
 				}
 				catch (const AssetProcessingError& error)
 				{
@@ -69,7 +70,8 @@ public:
 	}
 
 private:
-	static void process(GltfAsset& gltf, const size_t mesh, const size_t primitive_index, Report& report)
+	static void process(GltfAsset& gltf, const size_t mesh, const size_t primitive_index,
+		const std::string_view label, Report& report)
 	{
 		auto& primitive = gltf.asset().meshes[mesh].primitives[primitive_index];
 		const auto tangent_accessor = attribute(primitive, "TANGENT");
@@ -104,6 +106,12 @@ private:
 		}
 		if (normals.size() != positions.size())
 			throw OptimizerError("POSITION and NORMAL counts differ");
+		entry.repaired_normals = AssetProcessing::repair_normals(positions, indices, normals);
+		if (entry.repaired_normals > 0)
+		{
+			set_attribute(primitive, "NORMAL", gltf.add_accessor(std::span<const glm::vec3>(normals), fastgltf::BufferTarget::ArrayBuffer));
+			report.warnings.push_back(fmt::format("{}: replaced {} zero-length or non-finite normals", label, entry.repaired_normals));
+		}
 		// The engine normalises normals before using them; match it exactly.
 		for (auto& normal : normals)
 			normal = glm::normalize(normal);

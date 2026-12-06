@@ -18,6 +18,8 @@ std::string Report::to_text() const
 			text += fmt::format(" ({} repaired)", primitive.repaired_tangents);
 		if (primitive.generated_normals)
 			text += ", normals generated";
+		if (primitive.repaired_normals > 0)
+			text += fmt::format(", {} normals repaired", primitive.repaired_normals);
 		text += fmt::format(", vertices {} -> {}\n", primitive.vertices_before, primitive.vertices_after);
 	}
 	for (const auto& image : images)
@@ -51,6 +53,7 @@ std::string Report::to_json() const
 			{ "tangents", primitive.tangents },
 			{ "repaired_tangents", primitive.repaired_tangents },
 			{ "generated_normals", primitive.generated_normals },
+			{ "repaired_normals", primitive.repaired_normals },
 		});
 	json["images"] = nlohmann::ordered_json::array();
 	for (const auto& image : images)
@@ -69,6 +72,7 @@ std::string Report::to_json() const
 			};
 		json["images"].push_back(std::move(entry));
 	}
+	json["warnings"] = warnings;
 	json["output_bytes"] = output_bytes;
 	return json.dump(1, '\t') + "\n";
 }

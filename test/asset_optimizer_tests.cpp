@@ -196,16 +196,17 @@ TEST_F(AssetOptimizerTest, round_trip_without_passes_preserves_mesh_and_is_deter
 	}
 }
 
-TEST_F(AssetOptimizerTest, converts_standalone_png_to_bc3_dds_texture)
+TEST_F(AssetOptimizerTest, converts_standalone_png_to_bc3_dds_texture_beside_input_by_default)
 {
 	const auto png = normal_map_png();
 	std::ofstream(path("image.png"), std::ios::binary)
 		.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-	const auto report = optimize({ .input = path("image.png"), .output = path("image.dds") });
+	const auto report = optimize({ .input = path("image.png") });
+	EXPECT_EQ(report.output, path("image.optimized.dds").string());
 	ASSERT_EQ(report.images.size(), 1);
 	EXPECT_EQ(report.images[0].format, "bc3");
 
-	const auto bytes = read_bytes(path("image.dds"));
+	const auto bytes = read_bytes(path("image.optimized.dds"));
 	ECS ecs;
 	auto& materials = ecs.get_material_system();
 	const auto handle = ResourceLoader::load_texture_bytes(materials,
@@ -332,6 +333,30 @@ TEST_F(AssetOptimizerTest, repairs_tangents_parallel_to_normals)
 		EXPECT_NEAR(glm::dot(glm::vec3(tangent), normal), 0.0f, 1e-6f);
 		EXPECT_EQ(tangent.w, -1.0f);
 	}
+	EXPECT_NO_THROW(import_model(ecs, path("repaired.glb"), false));
+}
+
+TEST_F(AssetOptimizerTest, repairs_zero_normals_on_back_to_back_triangles_with_a_warning)
+{
+	// The same triangle twice with opposite winding: its face normals cancel.
+	auto asset = GltfTestWriter::load_glb_template("normal_mapped_authored_tangents.gltf");
+	const glm::vec3 up(0.0f, 0.0f, 1.0f);
+	asset.replace_accessor(1, std::vector<glm::vec3>{ glm::vec3(0.0f), up, up }, FLOAT);
+	asset.replace_accessor(3, std::vector<uint16_t>{ 0, 1, 2, 1, 0, 2 }, UNSIGNED_SHORT);
+	const auto source = write("back_to_back.glb", std::move(asset));
+	ECS ecs;
+	EXPECT_THROW(import_model(ecs, source, false), ResourceLoadError);
+
+	const auto report = optimize({ .input = source, .output = path("repaired.glb"), .only = { "tangents" } });
+	ASSERT_EQ(report.primitives.size(), 1);
+	EXPECT_EQ(report.primitives[0].repaired_normals, 1);
+	EXPECT_EQ(report.primitives[0].tangents, "kept");
+	ASSERT_EQ(report.warnings.size(), 1);
+
+	const auto repaired = GltfAsset::load(path("repaired.glb"));
+	const auto normals = repaired.read_accessor<glm::vec3>(
+		attribute_accessor(repaired.asset().meshes[0].primitives[0], "NORMAL"));
+	EXPECT_EQ(normals[0], up);
 	EXPECT_NO_THROW(import_model(ecs, path("repaired.glb"), false));
 }
 

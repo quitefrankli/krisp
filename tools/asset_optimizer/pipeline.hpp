@@ -43,7 +43,8 @@ std::span<const Pass* const> registered_passes();
 struct Options
 {
 	std::filesystem::path input;
-	std::filesystem::path output;
+	// Defaults to <input stem>.optimized.<output extension> beside the input.
+	std::optional<std::filesystem::path> output;
 	// Pass names to run; every applicable pass when empty.
 	std::vector<std::string> only;
 };

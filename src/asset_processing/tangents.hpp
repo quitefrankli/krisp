@@ -17,6 +17,15 @@ std::vector<glm::vec3> generate_normals(
 	std::span<const glm::vec3> positions,
 	std::span<const uint32_t> indices);
 
+// Replaces each non-finite or zero-length normal with the area-weighted normal
+// of its triangles. Where those cancel out (e.g. back-to-back duplicates), it
+// uses its first triangle with area, and +Y when it has none. Returns how many
+// normals were replaced.
+size_t repair_normals(
+	std::span<const glm::vec3> positions,
+	std::span<const uint32_t> indices,
+	std::span<glm::vec3> normals);
+
 // True when xyz is finite, unit length, not parallel to the normal, and w is +-1.
 bool is_valid_tangent(const glm::vec4& tangent, const glm::vec3& normal);
 

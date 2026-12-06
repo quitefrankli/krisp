@@ -130,17 +130,21 @@ never modifies the source and replaces the output only on success. Package the
 result with `pack_kasset.py` if needed.
 
 ```sh
-build/<mode>/tools/asset_optimizer INPUT OUTPUT [--only PASS[,PASS...]] [--report PATH] [--quiet]
+build/<mode>/tools/asset_optimizer INPUT [OUTPUT] [--only PASS[,PASS...]] [--report PATH] [--quiet]
 ```
 
 Inputs are glTF, GLB, PNG or JPEG. A `.glb` output embeds everything; a `.gltf`
 output writes `<stem>.bin` and `<stem>_image<N>.<ext>` beside the document; an
-image becomes a `.dds`. Exit status is 0 on success, 1 on a processing error and
-2 on a usage error. All applicable passes run by default:
+image becomes a `.dds`. Without OUTPUT it writes `<stem>.optimized.<ext>` beside
+the input, keeping a model's extension and using `.dds` for an image. Exit
+status is 0 on success, 1 on a processing error and 2 on a usage error. All applicable passes run by default:
 
-- **`tangents`** keeps valid authored tangents, repairs invalid ones in place,
-  and generates missing ones for normal-mapped primitives with the loader's own
-  MikkTSpace path, so baked and runtime tangents are bit-identical. Generation
+- **`tangents`** first replaces zero-length or non-finite authored normals
+  (with a warning) by the area-weighted normal of their triangles, or, where
+  those cancel out as on back-to-back duplicate triangles, by their first
+  triangle's normal. It then keeps valid authored tangents, repairs invalid
+  ones in place, and generates missing ones for normal-mapped primitives with
+  the loader's own MikkTSpace path, so baked and runtime tangents are bit-identical. Generation
   splits vertices and remaps every attribute; primitives with morph targets are
   rejected.
 - **`textures`** converts PNG/JPEG images to DDS with complete mip chains: base
@@ -156,7 +160,9 @@ extension than `KHR_mesh_quantization` or `MSFT_texture_dds` are rejected,
 because the writer would drop them. Re-optimising an output changes nothing.
 The report lists tangent results and vertex counts per primitive, and format,
 mip count and BC5 angular error (median and 95th percentile) per image;
-`--report` writes it as JSON (`schema_version` 1). Debug and Release builds
+`--report` writes it as JSON (`schema_version` 1). Warnings about input defects
+the optimizer worked around go to stderr, even with `--quiet`, and to the
+report's `warnings`. Debug and Release builds
 produce byte-identical output. Tests run as the `asset_optimizer` Meson test.
 
 ## glTF models

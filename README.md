@@ -67,6 +67,21 @@ meson compile -C build/debug -j 6 krisp_tests
 meson test -C build/debug -j 6
 ```
 
+## Tools
+
+The asset optimizer writes a load-optimised copy of a glTF, GLB, PNG or JPEG
+asset. Build it in a configured Release tree and run it:
+
+```bash
+meson compile -C build/release -j 6 asset_optimizer
+build/release/tools/asset_optimizer INPUT [OUTPUT]
+```
+
+Without `OUTPUT`, it writes `<stem>.optimized.<ext>` beside the input.
+
+See [`docs/ASSETS.md`](docs/ASSETS.md#asset-optimizer) for passes, options and
+output formats.
+
 ## Documentation
 
 Additional documentation and design notes are available in [`docs/`](docs/).

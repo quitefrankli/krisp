@@ -22,6 +22,14 @@ AssetKind kind_of_path(const std::filesystem::path& path)
 	throw OptimizerError(fmt::format("unsupported input type '{}'", extension.string()));
 }
 
+std::filesystem::path default_output(const std::filesystem::path& input, const AssetKind kind)
+{
+	auto output = input.parent_path() / input.stem();
+	output += ".optimized";
+	output += kind == AssetKind::Image ? std::filesystem::path(".dds") : input.extension();
+	return output;
+}
+
 Asset load(const std::filesystem::path& path, const AssetKind kind)
 {
 	if (kind == AssetKind::Gltf)
@@ -55,13 +63,14 @@ Report optimize(const Options& options)
 {
 	validate_pass_names(options.only);
 	const auto kind = kind_of_path(options.input);
-	if (std::filesystem::exists(options.output) && std::filesystem::exists(options.input)
-		&& std::filesystem::equivalent(options.input, options.output))
+	const auto output = options.output.value_or(default_output(options.input, kind));
+	if (std::filesystem::exists(output) && std::filesystem::exists(options.input)
+		&& std::filesystem::equivalent(options.input, output))
 		throw OptimizerError("output must differ from the input");
 
 	Report report;
 	report.input = options.input.string();
-	report.output = options.output.string();
+	report.output = output.string();
 	auto asset = load(options.input, kind);
 	for (const auto* pass : registered_passes())
 	{
@@ -72,7 +81,7 @@ Report optimize(const Options& options)
 		report.passes.emplace_back(pass->name());
 		pass->run(asset, report);
 	}
-	report.output_bytes = std::visit([&options](auto& loaded) { return loaded.write(options.output); }, asset);
+	report.output_bytes = std::visit([&output](auto& loaded) { return loaded.write(output); }, asset);
 	return report;
 }
 }

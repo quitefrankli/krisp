@@ -1,6 +1,7 @@
-// asset_optimizer INPUT OUTPUT [--only PASS[,PASS...]] [--report PATH] [--quiet]
+// asset_optimizer INPUT [OUTPUT] [--only PASS[,PASS...]] [--report PATH] [--quiet]
 //
-// Writes a load-optimised copy of a glTF/GLB model or a PNG/JPEG image.
+// Writes a load-optimised copy of a glTF/GLB model or a PNG/JPEG image. OUTPUT
+// defaults to <input stem>.optimized.<ext> beside the input.
 // Exit status: 0 success, 1 processing error, 2 usage error.
 
 #include "file_output.hpp"
@@ -42,7 +43,7 @@ std::string usage()
 	std::vector<std::string_view> names;
 	for (const auto* pass : registered_passes())
 		names.push_back(pass->name());
-	return fmt::format("usage: asset_optimizer INPUT OUTPUT [--only PASS[,PASS...]] [--report PATH] [--quiet]\n"
+	return fmt::format("usage: asset_optimizer INPUT [OUTPUT] [--only PASS[,PASS...]] [--report PATH] [--quiet]\n"
 		"passes: {}\n", fmt::join(names, ", "));
 }
 
@@ -73,10 +74,11 @@ CommandLine parse(const std::span<const char* const> arguments)
 		else
 			positional.emplace_back(argument);
 	}
-	if (positional.size() != 2)
-		throw UsageError("expected INPUT and OUTPUT");
+	if (positional.empty() || positional.size() > 2)
+		throw UsageError("expected INPUT and optional OUTPUT");
 	command.options.input = positional[0];
-	command.options.output = positional[1];
+	if (positional.size() == 2)
+		command.options.output = positional[1];
 	try
 	{
 		validate_pass_names(command.options.only);
@@ -105,6 +107,8 @@ int main(const int argc, const char* const* argv)
 	try
 	{
 		const auto report = optimize(command.options);
+		for (const auto& warning : report.warnings)
+			fmt::print(stderr, "asset_optimizer: warning: {}\n", warning);
 		if (command.report)
 		{
 			const auto json = report.to_json();
