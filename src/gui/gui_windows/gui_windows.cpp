@@ -531,31 +531,26 @@ void GuiStatistics::draw()
 	end();
 }
 
-void GuiStatistics::update_buffer_capacities(
-	const std::vector<std::pair<size_t, size_t>>& buffer_capacities)
+void GuiStatistics::update_buffer_capacities(const std::vector<UiBufferCapacity>& buffer_capacities)
 {
+	// Empty until the renderer first reports capacities.
+	if (buffer_capacities.empty())
+		return;
 	assert(buffer_capacities.size() == this->buffer_capacities.size());
 
 	for (size_t i = 0; i < buffer_capacities.size(); ++i)
 	{
 		auto& [label, capacity] = this->buffer_capacities[i];
-		const auto& capacity_pair = buffer_capacities[i];
-		capacity.filled_capacity = capacity_pair.first;
-		capacity.total_capacity = capacity_pair.second;
+		capacity.filled_capacity = buffer_capacities[i].filled;
+		capacity.total_capacity = buffer_capacities[i].total;
 	}
-}
-
-void GuiPhotoBase::update(void* img_rsrc, const glm::uvec2& true_img_size, uint32_t requested_width)
-{
-	this->img_rsrc = img_rsrc;
-	true_dims = true_img_size;
 }
 
 void GuiPhotoBase::draw()
 {
-	if (img_rsrc)
+	if (image)
 	{
-		ImGui::Image((ImTextureID)img_rsrc, ImVec2(get_requested_width(), get_requested_height()));
+		ImGui::Image(image->key, ImVec2(get_requested_width(), get_requested_height()));
 	}
 }
 
@@ -587,9 +582,20 @@ void GuiPhoto::refresh_textures()
 	load_error.reset();
 }
 
-void GuiPhoto::init(std::function<void(MaterialHandle)>&& texture_requester)
+void GuiPhoto::apply_preview(const std::optional<UiTexturePreviewResult>& result)
 {
-	this->texture_requester = std::move(texture_requester);
+	// Only a result for the currently requested texture applies.
+	if (!preview_material || !result || result->material != preview_material->get_id())
+	{
+		update(std::nullopt);
+		return;
+	}
+	update(result->image);
+	if (result->error)
+	{
+		load_error = fmt::format("Texture Viewer failed to display texture: {}", *result->error);
+		should_show = false;
+	}
 }
 
 void GuiPhoto::process(GameEngine& engine)
@@ -607,8 +613,10 @@ void GuiPhoto::process(GameEngine& engine)
 				options.name = name;
 				engine.assets().load_asset("textures/" + texture_path, options);
 			}
-			texture_to_show = engine.assets().acquire_texture(
+			preview_material = engine.assets().acquire_texture(
 				engine.get_ecs().get_material_system(), name);
+			load_error.reset();
+			should_show = true;
 		}
 		catch (const std::exception& error)
 		{
@@ -651,34 +659,14 @@ void GuiPhoto::draw()
 
 	ImGui::InputInt("width", &requested_width);
 
-	if (texture_to_show)
-	{
-		auto texture_owner = std::move(texture_to_show);
-		if (texture_requester)
-		{
-			try
-			{
-				texture_requester(std::move(texture_owner));
-				selected_image.changed = false;
-				load_error.reset();
-			}
-			catch (const std::exception& error)
-			{
-				load_error = fmt::format("Texture Viewer failed to display texture: {}", error.what());
-				should_show = false;
-			}
-		}
-		should_show = !load_error;
-	}
-
 	if (ImGui::Button("Hide"))
 	{
 		should_show = false;
 	}
 
-	if (should_show && img_rsrc && requested_width > 5)
+	if (should_show && requested_width > 5)
 	{
-		ImGui::Image((ImTextureID)img_rsrc, ImVec2(get_requested_width(), get_requested_height()));
+		GuiPhotoBase::draw();
 	}
 	draw_resource_load_error(load_error);
 
@@ -704,7 +692,6 @@ void GuiRenderSlicer::draw()
 			{
 				selected_slice = i;
 				selected_slice.changed = true;
-				slice_requester(render_slices[i]);
 				cycles_before_draw = CSTS::UPPERBOUND_SWAPCHAIN_IMAGES + 2; // 2 here is extra delay for safety
 			}
 		}

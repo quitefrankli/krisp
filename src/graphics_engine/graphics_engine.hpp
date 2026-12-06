@@ -11,7 +11,7 @@
 #include "render_draw_list.hpp"
 #include "graphics_engine_texture_manager.hpp"
 #include "texture_compositor.hpp"
-#include "graphics_engine_gui_manager.hpp"
+#include "graphics_engine_ui_renderer.hpp"
 #include "pipeline/pipeline_manager.hpp"
 #include "renderers/renderer_manager.hpp"
 #include "submission_retirement_queue.hpp"
@@ -109,23 +109,14 @@ public: // getters and setters
 	GraphicsEngineTextureManager& get_texture_mgr() { return texture_mgr; }
 	TextureCompositor& get_texture_compositor() { return texture_compositor; }
 	// GraphicsEngineRayTracing& get_raytracing_module() { return raytracing_component; }
-	GraphicsEngineGuiManager& get_graphics_gui_manager() { return gui_manager; }
-	EngineUiManager& get_gui_manager() final { return gui_manager.get_engine_ui_manager(); }
-	void set_application_ui_manager(ApplicationUiManager* manager) final
-	{
-		gui_manager.set_application_ui_manager(manager);
-	}
-	void set_ui_layers_active(bool engine_active, bool application_active) final
-	{
-		gui_manager.set_ui_layers_active(engine_active, application_active);
-	}
+	UiRenderer& get_ui_renderer() { return ui_renderer; }
 	VideoRecorder& get_video_recorder() { return *video_recorder; }
 	RendererManager& get_renderer_mgr() { return renderer_mgr; }
 	GraphicsResourceManager& get_rsrc_mgr() { return rsrc_mgr; }
 	const GraphicsResourceManager& get_rsrc_mgr() const { return rsrc_mgr; }
 	GraphicsEngineDevice& get_device_module() { return device; }
-	void set_fps(const float fps) { this->fps = fps; }
-	float get_fps() const final { return fps; }
+	void set_fps(const float fps) { this->fps.store(fps, std::memory_order_relaxed); }
+	float get_fps() const final { return fps.load(std::memory_order_relaxed); }
 	static constexpr VkSampleCountFlagBits get_msaa_samples() { return VK_SAMPLE_COUNT_4_BIT; }
 	const RenderFrame& get_render_frame() const { return *accepted_render_frame; }
 	const RenderableState& get_renderable_state(RenderableID id) const
@@ -137,6 +128,7 @@ public: // getters and setters
 		return accepted_render_frame->skeletons.at(render_skeleton_indices.at(id));
 	}
 	SubmissionSerial register_graphics_submission();
+	SubmissionSerial get_last_submitted_serial() const { return last_submitted_serial; }
 	void complete_graphics_submission(SubmissionSerial serial);
 
 private:
@@ -152,7 +144,8 @@ private:
 	GraphicsDrawLists draw_lists;
 	std::unique_ptr<Analytics> FPS_tracker;
 	std::optional<VkFormat> depth_format;
-	float fps = 0.0f;
+	// Written by the graphics thread, read by the game thread.
+	std::atomic<float> fps = 0.0f;
 
 // if confused about the different vulkan definitions see here
 // https://stackoverflow.com/questions/39557141/what-is-the-difference-between-framebuffer-and-image-in-vulkan
@@ -225,7 +218,7 @@ private: // core components
 	GraphicsEnginePipelineManager pipeline_mgr;
 	TextureCompositor texture_compositor;
 	// GraphicsEngineRayTracing raytracing_component;
-	GraphicsEngineGuiManager gui_manager;
+	UiRenderer ui_renderer;
 	std::unique_ptr<VideoRecorder> video_recorder;
 
 private:

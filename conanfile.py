@@ -64,8 +64,6 @@ class KrispConan(ConanFile):
         "quill/10.0.1",
         "miniaudio/0.11.22",
         "fmt/11.2.0",
-        # The engine uses the docking branch and matching GLFW/Vulkan backends.
-        "imgui/1.92.8-docking",
         "yaml-cpp/0.8.0",
         "magic_enum/0.8.2",
         "perlinnoise/3.0.0",
@@ -97,9 +95,10 @@ class KrispConan(ConanFile):
             "src",
             "shared_code",
             "third_party",
+            "third_party/ImGui",
         ]
         self.cpp.build.libdirs = ["src", "third_party"]
-        self.cpp.package.includedirs = ["include/krisp"]
+        self.cpp.package.includedirs = ["include/krisp", "include/krisp/ImGui"]
         self.cpp.package.libdirs = ["lib"]
         self.cpp.package.builddirs = ["share/krisp"]
 
@@ -151,7 +150,7 @@ class KrispConan(ConanFile):
 
     def package_info(self):
         self.cpp_info.libs = ["krisp_libs", "third_party_libs"]
-        self.cpp_info.includedirs = ["include/krisp"]
+        self.cpp_info.includedirs = ["include/krisp", "include/krisp/ImGui"]
         self.cpp_info.libdirs = ["lib"]
         self.cpp_info.builddirs = ["share/krisp"]
         self.cpp_info.defines = [

@@ -32,23 +32,13 @@ int ApplicationUiOverlay::window_flags() const
 
 void EngineUiManager::process_performance_overlay(GameEngine& engine)
 {
-	const std::lock_guard lock(state_mutex);
 	fps_counter.process(engine);
 }
 
 void EngineUiManager::process_persistent(GameEngine& engine)
 {
-	std::optional<std::string> submission;
-	{
-		const std::lock_guard lock(state_mutex);
-		for (auto& gui : persistent_windows)
-			gui->process(engine);
-		submission = command_prompt.take_submission();
-	}
-	if (submission)
-	{
-		auto output = engine.get_commands().execute(engine, *submission);
-		const std::lock_guard lock(state_mutex);
-		command_prompt.set_output(std::move(output));
-	}
+	for (auto& gui : persistent_windows)
+		gui->process(engine);
+	if (auto submission = command_prompt.take_submission())
+		command_prompt.set_output(engine.get_commands().execute(engine, *submission));
 }

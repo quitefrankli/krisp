@@ -635,8 +635,7 @@ TEST(GameEngine, opted_in_application_can_enter_normal_mode_without_a_player)
 
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
 	EXPECT_EQ(engine.get_active_player(), nullptr);
-	EXPECT_FALSE(static_cast<GameEngineTestsMockGraphicsEngine&>(
-		engine.get_graphics_engine()).engine_ui_active);
+	EXPECT_FALSE(engine.get_ui_host().is_engine_ui_active());
 }
 
 TEST(GameEngine, routes_uncaptured_left_clicks_to_the_application)
@@ -685,16 +684,16 @@ TEST_F(GameEngineTests, game_mode_activates_only_its_ui_layer)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
-	EXPECT_TRUE(get_mock_gfx().engine_ui_active);
-	EXPECT_FALSE(get_mock_gfx().application_ui_active);
+	EXPECT_TRUE(engine.get_ui_host().is_engine_ui_active());
+	EXPECT_FALSE(engine.get_ui_host().is_application_ui_active());
 
 	engine.set_game_mode(EGameMode::NORMAL);
-	EXPECT_FALSE(get_mock_gfx().engine_ui_active);
-	EXPECT_TRUE(get_mock_gfx().application_ui_active);
+	EXPECT_FALSE(engine.get_ui_host().is_engine_ui_active());
+	EXPECT_TRUE(engine.get_ui_host().is_application_ui_active());
 
 	engine.set_game_mode(EGameMode::EDITOR);
-	EXPECT_TRUE(get_mock_gfx().engine_ui_active);
-	EXPECT_FALSE(get_mock_gfx().application_ui_active);
+	EXPECT_TRUE(engine.get_ui_host().is_engine_ui_active());
+	EXPECT_FALSE(engine.get_ui_host().is_application_ui_active());
 }
 
 TEST_F(GameEngineTests, normal_mode_disables_and_rejects_gizmo_selection)
@@ -2426,7 +2425,7 @@ TEST(GameEngineRuntime, preserves_defaults_and_can_disable_interaction_and_ui)
 	TestableGameEngine legacy;
 	EXPECT_FALSE(legacy.get_runtime_options().simulation_hz.has_value());
 	EXPECT_FALSE(legacy.get_runtime_options().performance_overlay);
-	EXPECT_TRUE(static_cast<MockGraphicsEngine&>(legacy.get_graphics_engine()).engine_ui_active);
+	EXPECT_TRUE(legacy.get_ui_host().is_engine_ui_active());
 
 	RuntimeOptions options;
 	options.interactive = false;
@@ -2436,7 +2435,7 @@ TEST(GameEngineRuntime, preserves_defaults_and_can_disable_interaction_and_ui)
 	options.fixed_simulation_timestep = true;
 	TestableGameEngine controlled(options);
 	EXPECT_TRUE(controlled.get_runtime_options().performance_overlay);
-	EXPECT_FALSE(static_cast<MockGraphicsEngine&>(controlled.get_graphics_engine()).engine_ui_active);
+	EXPECT_FALSE(controlled.get_ui_host().is_engine_ui_active());
 	EXPECT_DOUBLE_EQ(*controlled.get_runtime_options().simulation_hz, 60.0);
 	controlled.key_callback(KeyInput{GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS});
 	EXPECT_EQ(controlled.get_game_mode(), EGameMode::EDITOR);

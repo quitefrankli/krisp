@@ -8,6 +8,7 @@
 #include "resource_loader/asset_registry.hpp"
 #include "maths.hpp"
 #include "gui/gui_manager.hpp"
+#include "gui/ui_host.hpp"
 #include "gui/application_ui_manager.hpp"
 #include "audio_engine/audio_engine_pimpl.hpp"
 #include "window.hpp"
@@ -81,7 +82,8 @@ public: // getters and setters
 	Camera& get_camera() { return *camera; }
 	App::Window& get_window() { return *window; }
 	GraphicsEngineBase& get_graphics_engine() { return *graphics_engine; }
-	EngineUiManager& get_gui_manager();
+	EngineUiManager& get_gui_manager() { return ui_host->get_engine_ui_manager(); }
+	UiHost& get_ui_host() { return *ui_host; }
 	ApplicationUiManager& get_application_ui_manager() { return application_ui_manager; }
 	AudioEnginePimpl& get_audio_engine() { return audio_engine; }
 	Gizmo& get_gizmo();
@@ -223,8 +225,10 @@ private:
 	std::optional<Renderable> tile_renderable;
 	std::thread graphics_engine_thread;
 	std::unique_ptr<IApplication> application;
-	// Must be destroyed before application and the graphics ImGui context.
+	// Must be destroyed before application.
 	ApplicationUiManager application_ui_manager;
+	// Owns the UI context; destroyed before the application UI it draws.
+	std::unique_ptr<UiHost> ui_host;
 
 	std::unique_ptr<Experimental> experimental;
 	std::queue<ObjectID> entities_to_delete;

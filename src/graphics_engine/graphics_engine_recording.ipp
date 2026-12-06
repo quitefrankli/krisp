@@ -31,11 +31,11 @@ std::filesystem::path make_recording_path()
 
 void GraphicsEngineFrame::maybe_prepare_recording_capture()
 {
-	auto& debug = get_graphics_engine().get_gui_manager().debug;
+	auto& ui_channel = get_graphics_engine().get_ui_channel();
 	auto& recorder = get_graphics_engine().get_video_recorder();
 	auto& session = get_graphics_engine().get_recording_session();
 
-	const auto start_request = debug.consume_start_recording_request();
+	const auto start_request = ui_channel.consume_start_recording_request();
 	if (start_request && !recorder.is_recording())
 	{
 		const VkExtent2D ext = swap_chain.get_extent();
@@ -45,7 +45,7 @@ void GraphicsEngineFrame::maybe_prepare_recording_capture()
 				make_recording_path(), ext.width, ext.height,
 				static_cast<int>(*start_request));
 			session.start(*start_request);
-			debug.set_is_recording(true);
+			ui_channel.set_recording(true);
 		}
 		catch (...)
 		{
@@ -54,17 +54,17 @@ void GraphicsEngineFrame::maybe_prepare_recording_capture()
 			{
 				try { recorder.stop(); } catch (...) {}
 			}
-			debug.set_is_recording(false);
+			ui_channel.set_recording(false);
 			throw;
 		}
 	}
 
-	if (debug.consume_stop_recording_request())
+	if (ui_channel.consume_stop_recording_request())
 	{
 		session.stop();
 		if (recorder.is_recording())
 			recorder.stop();
-		debug.set_is_recording(false);
+		ui_channel.set_recording(false);
 		return;
 	}
 
@@ -82,7 +82,7 @@ void GraphicsEngineFrame::maybe_prepare_recording_capture()
 	if (accepted_frame_number > target->render_frame_number)
 	{
 		session.stop();
-		debug.set_is_recording(false);
+		ui_channel.set_recording(false);
 		recorder.stop();
 		throw std::logic_error("Recording capture target was skipped");
 	}
@@ -104,7 +104,7 @@ void GraphicsEngineFrame::maybe_prepare_recording_capture()
 		|| recording_extent.height != extent.height)
 	{
 		session.stop();
-		debug.set_is_recording(false);
+		ui_channel.set_recording(false);
 		recorder.stop();
 		throw std::runtime_error("Recording resolution changed during capture");
 	}
@@ -178,7 +178,7 @@ void GraphicsEngineFrame::flush_recording_capture()
 		catch (...)
 		{
 			session.stop();
-			get_graphics_engine().get_gui_manager().debug.set_is_recording(false);
+			get_graphics_engine().get_ui_channel().set_recording(false);
 			try { recorder.stop(); } catch (...) {}
 			recording_has_pending_frame = false;
 			recording_capture_target.reset();

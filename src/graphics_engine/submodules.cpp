@@ -3,7 +3,7 @@
 #include "graphics_engine_frame.ipp"
 #include "graphics_engine_screenshot.ipp"
 #include "graphics_engine_recording.ipp"
-#include "graphics_engine_gui_manager.ipp"
+#include "graphics_engine_ui_renderer.ipp"
 #include "graphics_renderable.ipp"
 #include "graphics_engine_swap_chain.ipp"
 #include "graphics_engine_texture.ipp"

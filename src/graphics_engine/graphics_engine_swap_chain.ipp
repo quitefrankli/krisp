@@ -164,7 +164,7 @@ void GraphicsEngineSwapChain::recreate(VkExtent2D framebuffer_extent)
 
 	const bool image_count_changed = images.size() != frames.size();
 	auto& engine = get_graphics_engine();
-	engine.get_graphics_gui_manager().release_per_frame_resources(image_count_changed);
+	engine.get_ui_renderer().release_per_frame_resources(image_count_changed);
 	engine.get_renderer_mgr().release_per_frame_resources(image_count_changed);
 
 	for (const auto& slot : acquisition_slots)
@@ -179,12 +179,12 @@ void GraphicsEngineSwapChain::recreate(VkExtent2D framebuffer_extent)
 	try
 	{
 		destroy_and_recreate_frames(images);
-		engine.get_graphics_gui_manager().rebuild_per_frame_resources(image_count_changed);
+		engine.get_ui_renderer().rebuild_per_frame_resources(image_count_changed);
 	}
 	catch (...)
 	{
 		engine.get_renderer_mgr().release_per_frame_resources(true);
-		engine.get_graphics_gui_manager().release_per_frame_resources(true);
+		engine.get_ui_renderer().release_per_frame_resources(true);
 		frames.clear();
 		for (const auto& slot : acquisition_slots)
 			if (slot.image_available != VK_NULL_HANDLE)

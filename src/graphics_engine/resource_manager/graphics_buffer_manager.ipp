@@ -380,7 +380,7 @@ void GraphicsBufferManager::free_buffer(
 
 void GraphicsBufferManager::update_buffer_stats()
 {
-	const std::vector<std::pair<size_t, size_t>> buffer_capacities =
+	std::vector<UiBufferCapacity> buffer_capacities =
 	{
 		{ vertex_buffer.get_filled_capacity(), vertex_buffer.get_capacity() },
 		{ index_buffer.get_filled_capacity(), index_buffer.get_capacity() },
@@ -390,5 +390,5 @@ void GraphicsBufferManager::update_buffer_stats()
 		// { mapping_buffer.get_filled_capacity(), mapping_buffer.get_capacity() },
 		{ bone_buffer.get_filled_capacity(), bone_buffer.get_capacity() }
 	};
-	get_graphics_engine().get_gui_manager().update_buffer_capacities(buffer_capacities);
+	get_graphics_engine().get_ui_renderer().set_buffer_capacities(std::move(buffer_capacities));
 }

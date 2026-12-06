@@ -37,7 +37,7 @@ GraphicsEngine::GraphicsEngine(App::Window& window_, RuntimeOptions options) :
 	pipeline_mgr(*this),
 	texture_compositor(*this),
 	// raytracing_component(*this),
-	gui_manager(*this),
+	ui_renderer(*this),
 	video_recorder(std::make_unique<VideoRecorder>())
 {
 	FPS_tracker = std::make_unique<Analytics>("FPS Tracker",
@@ -80,6 +80,7 @@ void GraphicsEngine::complete_graphics_submission(const SubmissionSerial serial)
 	completed_submission_serial = std::max(completed_submission_serial, serial);
 	for (auto& resources : retirement_queue.release_completed(completed_submission_serial))
 		release_retired_resources(std::move(resources));
+	ui_renderer.release_completed(completed_submission_serial);
 }
 
 QueueFamilyIndices GraphicsEngine::findQueueFamilies(VkPhysicalDevice device) {
@@ -183,6 +184,7 @@ RuntimeGraphicsInfo GraphicsEngine::get_runtime_graphics_info()
 
 void GraphicsEngine::run() {
 	try {
+		const UiRenderer::Session ui_session(ui_renderer);
 		Analytics analytics(
 			"GraphicsEngine: avg loop processing period (excluding sleep)",
 			CSTS::TRACKER_LOG_PERIOD_SECONDS);
@@ -250,7 +252,7 @@ void GraphicsEngine::run() {
 				presentation_generation = presentation.generation;
 				recovery_required = false;
 			}
-			gui_manager.draw();
+			ui_renderer.update();
 
 			// raytracing_component.process();
 			const auto outcome = swap_chain.draw();
@@ -305,7 +307,7 @@ void GraphicsEngine::accept_latest_render_frame()
 				.kind = RuntimeSampleKind::ResourceUpload,
 				.begin_ns = begin_ns, .end_ns = runtime_now_ns() });
 	};
-	if (get_gui_manager().is_loading())
+	if (get_ui_channel().is_loading())
 	{
 		const auto begin_ns = observation && observation->active() ? runtime_now_ns() : 0;
 		const bool prepared = prepare_loading_frame(next_frame);
@@ -615,7 +617,7 @@ void GraphicsEngine::recreate_swap_chain()
 	{
 		get_recording_session().stop();
 		if (video_recorder->is_recording()) video_recorder->stop();
-		get_gui_manager().debug.set_is_recording(false);
+		get_ui_channel().set_recording(false);
 	}
 	if (old_count != get_num_swapchain_images()) rebuild_per_image_resources();
 	LOG_INFO(Utility::get_logger(), "Presentation recreation: {}x{}, {} images, {} ms",

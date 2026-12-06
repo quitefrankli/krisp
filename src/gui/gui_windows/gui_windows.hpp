@@ -6,6 +6,7 @@
 #include "renderable/render_types.hpp"
 #include "save_file_store.hpp"
 #include "gui_window_helpers.hpp"
+#include "gui/ui_frame.hpp"
 
 #include <map>
 #include <string>
@@ -201,7 +202,7 @@ public:
 	virtual void process(GameEngine& engine) override;
 	virtual void draw() override;
 
-	void update_buffer_capacities(const std::vector<std::pair<size_t, size_t>>& buffer_capacities);
+	void update_buffer_capacities(const std::vector<UiBufferCapacity>& buffer_capacities);
 
 private:
 	struct BufferCapacity
@@ -221,22 +222,22 @@ private:
 	};
 };
 
+// Shows a renderer-owned image by its opaque UI texture key.
 class GuiPhotoBase
 {
 public:
-	void update(void* img_rsrc, const glm::uvec2& true_img_size, uint32_t requested_width = 0);
+	void update(const std::optional<UiImage>& value) { image = value; }
 
 	uint32_t get_requested_width() const { return requested_width; }
 	uint32_t get_requested_height() const { return static_cast<uint32_t>(static_cast<float>(requested_width) / get_aspect_ratio()); }
 
 protected:
 	// width/height
-	float get_aspect_ratio() const { return float(true_dims.x) / float(true_dims.y); }
+	float get_aspect_ratio() const { return image ? float(image->width) / float(image->height) : 1.0f; }
 	// IMPORTANT, call this between ImGui::Begin and ImGui::End
 	void draw();
 
-	void* img_rsrc = nullptr; // for vulkan this is a VkDescriptorSet
-	glm::uvec2 true_dims;
+	std::optional<UiImage> image;
 	int requested_width = 300;
 };
 
@@ -245,7 +246,8 @@ class GuiPhoto : public EngineUiWindow, public GuiPhotoBase
 public:
 	GuiPhoto();
 
-	void init(std::function<void(MaterialHandle)>&& texture_requester);
+	MaterialHandle get_requested_preview() const { return preview_material; }
+	void apply_preview(const std::optional<UiTexturePreviewResult>& result);
 
 	virtual void process(GameEngine& engine) override;
 	virtual void draw() override;
@@ -260,8 +262,7 @@ private:
 	bool texture_dropdown_open = false;
 	GuiVar<int> selected_image = 0;
 	std::optional<std::string> texture_to_register;
-	MaterialHandle texture_to_show;
-	std::function<void(MaterialHandle)> texture_requester;
+	MaterialHandle preview_material;
 	std::optional<std::string> load_error;
 };
 
@@ -273,11 +274,13 @@ class GuiRenderSlicer : public EngineUiWindow, public GuiPhotoBase
 {
 public:
 	GuiRenderSlicer();
-	using requester_t = std::function<void(const std::string&)>;
 
 	virtual void draw() override;
 
-	void init(const requester_t& slice_requester) { this->slice_requester = slice_requester; }
+	UiRenderSlice get_requested_slice() const
+	{
+		return selected_slice.value == 1 ? UiRenderSlice::SHADOW_MAP : UiRenderSlice::NONE;
+	}
 
 private:
 	std::vector<std::string> render_slices = { "none", "shadow_map" };
@@ -285,5 +288,4 @@ private:
 	GuiVar<int> selected_slice = 0;
 	// it can take the quad renderer some time to catchup after a transition is requested
 	int cycles_before_draw = 0;
-	requester_t slice_requester;
 };

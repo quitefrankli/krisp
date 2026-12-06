@@ -22,8 +22,9 @@ constexpr std::array<glm::vec3, 10> collider_colors{{
 constexpr float collider_opacity = 0.35f;
 }
 
-GuiDebug::GuiDebug() :
-	EngineUiWindow({ "debug", "Debug", GuiPanelDock::RIGHT })
+GuiDebug::GuiDebug(UiRendererChannel& channel) :
+	EngineUiWindow({ "debug", "Debug", GuiPanelDock::RIGHT }),
+	channel(channel)
 {
 }
 
@@ -105,10 +106,10 @@ void GuiDebug::draw()
 
 	if (ImGui::Button("screenshot"))
 	{
-		should_take_screenshot = true;
+		request_screenshot();
 	}
 
-	const bool recording = is_recording.load(std::memory_order_acquire);
+	const bool recording = channel.is_recording();
 	ImGui::BeginDisabled(recording);
 	ImGui::SliderInt("Recording FPS", &recording_fps, 15, 60);
 	ImGui::EndDisabled();

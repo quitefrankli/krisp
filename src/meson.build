@@ -12,7 +12,8 @@ graphics_sources = files('graphics_engine/gpu_allocator.cpp',
 						 'graphics_engine/resource_manager/graphics_resource_manager.cpp',
 						 'graphics_engine/resource_manager/graphics_buffer.cpp',
 						 'graphics_engine/graphics_engine.cpp',
-						 'graphics_engine/submodules.cpp')
+						 'graphics_engine/submodules.cpp',
+						 'graphics_engine/ui_texture_registry.cpp')
 
 ecs_sources = files('entity_component_system/skeletal_serialization.cpp',
 					'entity_component_system/renderable_system.cpp',
@@ -52,6 +53,8 @@ sources = files('runtime_performance.cpp',
 				'window.cpp',
 				'window_geometry.cpp',
 				'gui/application_ui_manager.cpp',
+				'gui/ui_frame_builder.cpp',
+				'gui/ui_host.cpp',
 				'gui/gui_windows/gui_animation_selector.cpp',
 				'gui/gui_windows/gui_debug.cpp',
 				'gui/gui_windows/gui_material_editor.cpp',
@@ -128,7 +131,7 @@ krisp_libs = static_library(
 
 krisp_core = declare_dependency(
 	include_directories: additional_include_directories + include_directories('.'),
-	dependencies: conan_dependencies,
+	dependencies: conan_dependencies + [third_party_libs_dep],
 	link_with: krisp_libs)
 
 engine_header_files = files(
@@ -180,8 +183,8 @@ engine_header_files = files(
 	'graphics_engine/graphics_engine_device.ipp',
 	'graphics_engine/graphics_engine_frame.hpp',
 	'graphics_engine/graphics_engine_frame.ipp',
-	'graphics_engine/graphics_engine_gui_manager.hpp',
-	'graphics_engine/graphics_engine_gui_manager.ipp',
+	'graphics_engine/graphics_engine_ui_renderer.hpp',
+	'graphics_engine/graphics_engine_ui_renderer.ipp',
 	'graphics_engine/graphics_engine_instance.hpp',
 	'graphics_engine/graphics_engine_instance.ipp',
 	'graphics_engine/graphics_engine_recording.ipp',
@@ -226,11 +229,15 @@ engine_header_files = files(
 	'graphics_engine/resource_manager/graphics_resource_manager.hpp',
 	'graphics_engine/resource_manager/graphics_resource_manager.ipp',
 	'graphics_engine/submission_retirement_queue.hpp',
+	'graphics_engine/ui_texture_registry.hpp',
 	'graphics_engine/texture_compositor.hpp',
 	'graphics_engine/video_recorder.hpp',
 	'graphics_engine/vulkan_wrappers.hpp',
 	'gui/application_ui_manager.hpp',
 	'gui/gui_manager.hpp',
+	'gui/ui_frame.hpp',
+	'gui/ui_frame_builder.hpp',
+	'gui/ui_host.hpp',
 	'gui/gui_windows/gui_animation_selector.hpp',
 	'gui/gui_windows/gui_debug.hpp',
 	'gui/gui_windows/gui_material_editor.hpp',

@@ -3,7 +3,6 @@
 #include "gui_windows/gui_windows.hpp"
 
 #include <array>
-#include <atomic>
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
@@ -99,9 +98,9 @@ public:
 	{
 		if (window && !std::ranges::any_of(windows, [window](const auto& entry) { return entry.get() == window; }))
 			throw std::invalid_argument("Exclusive UI window is not registered");
-		exclusive_window.store(window, std::memory_order_release);
+		exclusive_window = window;
 	}
-	ApplicationUiElement* get_exclusive_window() const { return exclusive_window.load(std::memory_order_acquire); }
+	ApplicationUiElement* get_exclusive_window() const { return exclusive_window; }
 	bool is_active(const GuiWindow& window) const
 	{
 		const auto* exclusive = get_exclusive_window();
@@ -130,7 +129,7 @@ private:
 		return *static_cast<GuiT*>(windows.back().get());
 	}
 
-	std::atomic<ApplicationUiElement*> exclusive_window = nullptr;
+	ApplicationUiElement* exclusive_window = nullptr;
 	ApplicationUiTheme theme;
 	std::vector<std::unique_ptr<GuiWindow>> windows;
 	std::vector<ApplicationUiLayout> layouts;

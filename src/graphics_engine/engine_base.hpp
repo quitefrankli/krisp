@@ -4,6 +4,7 @@
 #include "runtime_performance.hpp"
 #include "recording_session.hpp"
 #include "frame_capture_session.hpp"
+#include "gui/ui_frame.hpp"
 #include "entity_component_system/material_system.hpp"
 #include "entity_component_system/mesh_system.hpp"
 
@@ -12,9 +13,6 @@
 #include <memory>
 
 
-class EngineUiManager;
-class ApplicationUiManager;
-
 class GraphicsEngineBase
 {
 public:
@@ -22,9 +20,6 @@ public:
 
 	virtual void request_shutdown() = 0;
 	virtual float get_fps() const = 0;
-	virtual EngineUiManager& get_gui_manager() = 0;
-	virtual void set_application_ui_manager(ApplicationUiManager*) {}
-	virtual void set_ui_layers_active(bool, bool) {}
 	virtual void run() = 0;
 	virtual RuntimeGraphicsInfo get_runtime_graphics_info() { return {}; }
 	// Renderless backends are immediately ready. Graphics backends acknowledge
@@ -59,6 +54,8 @@ public:
 	}
 	RecordingSession& get_recording_session() { return recording_session; }
 	const RecordingSession& get_recording_session() const { return recording_session; }
+	// The only UI exchange between the UI (game) thread and the UI renderer.
+	UiRendererChannel& get_ui_channel() { return ui_channel; }
 	FrameCaptureSession* get_frame_capture_session() { return frame_capture.get(); }
 	void set_frame_capture_session(std::shared_ptr<FrameCaptureSession> session)
 	{
@@ -67,6 +64,7 @@ public:
 
 private:
 	RenderFrameMailbox render_frame_mailbox;
+	UiRendererChannel ui_channel;
 	RecordingSession recording_session;
 	std::shared_ptr<FrameCaptureSession> frame_capture;
 	MeshSystem* mesh_system = nullptr;

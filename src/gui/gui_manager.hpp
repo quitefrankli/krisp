@@ -8,23 +8,25 @@
 #include "gui_windows/gui_model_spawner.hpp"
 #include "gui_windows/persistent_gui_windows.hpp"
 #include "application_ui_manager.hpp"
+#include "ui_frame.hpp"
 #include "input.hpp"
 
 #include <GLFW/glfw3.h>
-#include <atomic>
 #include <vector>
 #include <memory>
-#include <mutex>
 #include <type_traits>
 #include <unordered_map>
 
 
-// Owns the editor-facing panels.  It deliberately has no ImGui backend state;
-// GraphicsEngineGuiManager is the sole owner of the ImGui context.
+// Owns the editor-facing panels. Lives on the UI (game) thread with UiHost,
+// which owns the ImGui context; panels never touch renderer state directly.
 class EngineUiManager
 {
-	friend class GraphicsEngineGuiManager;
+	friend class UiHost;
 	friend class GameEngine;
+
+private:
+	UiRendererChannel& channel;
 
 protected:
 	std::vector<std::unique_ptr<GuiWindow>> gui_windows; 
@@ -32,14 +34,15 @@ protected:
 	std::unordered_map<std::string, bool> saved_panel_visibility;
 
 public:
-	EngineUiManager() :
+	explicit EngineUiManager(UiRendererChannel& channel) :
+		channel(channel),
 		save_manager(spawn_gui<GuiSaveManager>()),
 		graphic_settings(spawn_gui<GuiGraphicsSettings>()),
 		object_spawner(spawn_gui<GuiObjectSpawner>()),
 		model_spawner(spawn_gui<GuiModelSpawner>()),
 		fps_counter(spawn_persistent_gui<GuiFPSCounter>()),
 		statistics(spawn_gui<GuiStatistics>()),
-		debug(spawn_gui<GuiDebug>()),
+		debug(spawn_gui<GuiDebug>(channel)),
 		photo(spawn_gui<GuiPhoto>()),
 		render_slicer(spawn_gui<GuiRenderSlicer>()),
 		animation_selector(spawn_gui<GuiAnimationSelector>()),
@@ -70,15 +73,9 @@ public:
 		return *static_cast<Gui_T*>(persistent_windows.back().get());
 	}
 
-	void set_window_visibility(GuiWindow& window, bool visible)
-	{
-		const std::lock_guard lock(state_mutex);
-		window.set_visible(visible);
-	}
-
 	void clear_saved_panel_visibility() { saved_panel_visibility.clear(); }
-	void set_loading(const bool value) { loading.store(value, std::memory_order_release); }
-	bool is_loading() const { return loading.load(std::memory_order_acquire); }
+	void set_loading(const bool value) { channel.set_loading(value); }
+	bool is_loading() const { return channel.is_loading(); }
 	bool& get_or_create_saved_panel_visibility(const std::string& id)
 	{
 		return saved_panel_visibility[id];
@@ -104,13 +101,18 @@ public:
 		return persistent_windows;
 	}
 
-	void update_buffer_capacities(const std::vector<std::pair<size_t, size_t>>& capacities)
+	void apply_renderer_feedback(const UiRendererFeedback& feedback)
 	{
-		statistics.update_buffer_capacities(capacities);
+		statistics.update_buffer_capacities(feedback.buffer_capacities);
+		photo.apply_preview(feedback.texture_preview);
+		render_slicer.update(feedback.render_slice);
+	}
+	UiImageRequests get_image_requests() const
+	{
+		return { photo.get_requested_preview(), render_slicer.get_requested_slice() };
 	}
 	bool handle_command_input(const KeyInput& input)
 	{
-		const std::lock_guard lock(state_mutex);
 		if (input.eq(GLFW_KEY_SLASH, EKeyModifier::NONE, EInputAction::PRESS))
 		{
 			if (command_prompt.is_open()) command_prompt.set_visible(false);
@@ -121,7 +123,6 @@ public:
 	}
 	bool handle_key_input(const KeyInput& input, const bool editor_shortcuts_active)
 	{
-		const std::lock_guard lock(state_mutex);
 		if (input.eq(GLFW_KEY_F1, EKeyModifier::NONE, EInputAction::PRESS))
 		{
 			fps_counter.set_visible(!fps_counter.is_visible());
@@ -149,16 +150,11 @@ public:
 	GuiMaterialEditor& material_editor;
 	GuiMeshEditor& mesh_editor;
 	GuiCommandPrompt& command_prompt;
-	bool is_command_prompt_open()
-	{
-		const std::lock_guard lock(state_mutex);
-		return command_prompt.is_open();
-	}
+	bool is_command_prompt_open() const { return command_prompt.is_open(); }
 
 public: // for GameEngine
 	void process(GameEngine& engine)
 	{
-		const std::lock_guard lock(state_mutex);
 		for (auto& gui : gui_windows)
 		{
 			gui->process(engine);
@@ -166,15 +162,9 @@ public: // for GameEngine
 	}
 	void process_application(ApplicationUiManager& manager, GameEngine& engine)
 	{
-		const std::lock_guard lock(state_mutex);
 		manager.process(engine);
 	}
 	void process_persistent(GameEngine& engine);
 	void process_performance_overlay(GameEngine& engine);
 
-private:
-	// GLFW callbacks can re-enter UI methods while GameEngine holds this lock
-	// around event polling, so recursive locking is required for that boundary.
-	std::recursive_mutex state_mutex;
-	std::atomic<bool> loading{ false };
 };

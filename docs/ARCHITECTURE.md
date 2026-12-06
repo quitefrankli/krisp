@@ -82,12 +82,34 @@ is for explicit initialization and tests only.
 
 ## UI threading
 
-Engine panels, persistent overlays, application UI, and editor keyboard
-handling share one coarse `EngineUiManager::state_mutex` between game-thread
-`process()` and graphics-thread `draw()`. It is recursive because a GLFW
-callback may re-enter an engine UI method while event polling holds the lock.
-Expensive work inside it stalls UI drawing; see [TODO](TODO.md) for the planned
-replacement.
+All UI is built on the game thread, which also processes window events.
+`UiHost` owns the UI ImGui context, the GLFW platform backend, and the engine
+panels (`EngineUiManager`). Panels' `process()` and `draw()` both run there, so
+they read and change engine state without locks. Each game tick (and every
+`service_loading()` call during startup, for the loading screen) builds one
+frame and publishes a deep-copied, immutable `UiFrame` through
+`UiRendererChannel`, a latest-wins mailbox like the render boundary's. The UI
+therefore refreshes at the simulation tick rate; the renderer redraws the
+latest frame when it runs faster.
+
+The graphics thread's `UiRenderer` owns a separate, private ImGui context that
+hosts only the Vulkan renderer backend. ImGui's current-context pointer is
+per-thread (see `third_party/ImGui/README.md`), so the two contexts share no
+state and the game thread never touches Vulkan. Draw commands carry opaque
+`UiTextureKey`s:
+
+- UI-managed textures (the font atlas) travel as versioned, immutable pixel
+  copies in every frame's full texture table, so a dropped frame cannot lose an
+  update. The renderer mirrors them through the backend.
+- Renderer-owned images (texture viewer, render slices) are requested as
+  desired state in the frame. The renderer answers in `UiRendererFeedback`
+  (keys, extents, errors, buffer capacities), published through a second
+  mailbox. A replaced binding is retired only after a consumed frame reports
+  having seen the replacing feedback and earlier submissions have completed.
+  Keys without a live binding are skipped.
+
+Screenshot, recording, and loading flags are atomics on the same channel, which
+lives in `GraphicsEngineBase` next to the render-frame mailbox.
 
 ## Graphics engine components
 
@@ -99,7 +121,8 @@ replacement.
 | `render_draw_list.*` | Per-pass classification and state ordering, rebuilt on topology change. |
 | `resource_manager/` | Command buffers, GPU buffers, descriptor sets. |
 | `pipeline/` | Builds and caches graphics pipelines and layouts. |
-| `renderers/` | Shadow-map, HDR raster, presentation, quad, particle, ImGui renderers. |
+| `renderers/` | Shadow-map, HDR raster, presentation, quad, particle, UI renderers. |
+| `graphics_engine_ui_renderer.*` / `ui_texture_registry.*` | UI renderer context and backend; reconciles published UI frames with UI texture bindings. |
 | `graphics_renderable.*` | Graphics-owned state for one immutable renderable definition. |
 | `graphics_engine_texture*` | Texture and environment-lighting resources. |
 | `environment_map_processor.*` / `environment_map_asset.*` | Skybox → IBL processing and its versioned `.krisp-ibl` cache. |
@@ -207,8 +230,8 @@ and BGRA8 sources (UNORM or sRGB) are supported; anything else, cancellation,
 shutdown, and deadline failures resolve with an explicit failed result. Callers
 must make resource readiness explicit and hold scene state fixed while a request
 resolves. Normal rendering has no capture staging cost.
-`GuiDebug::request_screenshot()` is a thread-safe request for a PNG screenshot of
-the current extent.
+`UiRendererChannel::request_screenshot()` (also `GuiDebug::request_screenshot()`)
+is a thread-safe request for a PNG screenshot of the current extent.
 
 Recording advances the game by exactly `1 / recording_fps` per published frame,
 so render and encoder stalls stretch wall-clock time, not video time. F2 toggles

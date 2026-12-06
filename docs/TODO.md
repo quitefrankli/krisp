@@ -53,38 +53,6 @@ writes both. Remaining format work:
   (DDS output grew a 45 MB meshopt GLB to 300 MB), transcoding to BC7/BC5 at
   load. Trades a transcoder dependency and some load-time work for size.
 
-## Replace the coarse GUI mutex with asynchronous state exchange
-
-The current manager-wide mutex is a temporary correctness boundary between
-game-thread `process()` calls and graphics-thread `draw()` calls. It prevents
-data races, but serializes the two loops and allows scene saves, resource loads,
-and other expensive panel actions to stall GUI rendering.
-
-Replace shared mutable window state with explicit thread ownership:
-
-- The graphics thread exclusively owns ImGui, window visibility, selections,
-  text buffers, and other widget state.
-- The game thread exclusively owns engine state and executes every operation
-  that mutates the scene, ECS, audio, or game/application state.
-- Send discrete UI actions from graphics to game through a bounded SPSC command
-  queue. Coalesce replaceable values such as sliders so stale intermediate
-  updates cannot fill the queue; define explicit overflow handling for actions
-  that must not be dropped.
-- Publish game-to-GUI data as immutable, latest-wins snapshots using a
-  double/triple-buffered mailbox with atomic slot publication. Snapshots should
-  contain only stable IDs and copied display data, never references into mutable
-  engine containers.
-- Keep file and resource work outside synchronization sections. Return its
-  result, refreshed lists, and error status in a later snapshot.
-- Apply the same model to engine panels, persistent overlays, application UI,
-  and editor keyboard commands rather than retaining special cross-thread paths.
-
-Migrate one panel at a time behind shared command/snapshot infrastructure. Once
-all GUI state has a single owner, remove `EngineUiManager::state_mutex`. Add
-unit tests for command ordering, coalescing, capacity/overflow policy, and
-snapshot consistency; run a ThreadSanitizer stress test and record frame/tick
-timings before and after removing the mutex.
-
 ## Expand Jolt integration
 
 - Add a native Jolt debug renderer for collision shapes and remove dependence

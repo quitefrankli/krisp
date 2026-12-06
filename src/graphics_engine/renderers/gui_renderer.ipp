@@ -45,7 +45,7 @@ void GuiRenderer::submit_draw_commands(VkCommandBuffer command_buffer, VkImageVi
 	rendering_info.colorAttachmentCount = 1;
 	rendering_info.pColorAttachments = &color_info;
 	vkCmdBeginRendering(command_buffer, &rendering_info);
-	get_graphics_engine().get_graphics_gui_manager().add_render_cmd(command_buffer);
+	get_graphics_engine().get_ui_renderer().record(command_buffer);
 	vkCmdEndRendering(command_buffer);
 	command_image_barrier(command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT,
 		VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,

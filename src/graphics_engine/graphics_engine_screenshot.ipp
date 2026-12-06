@@ -77,7 +77,7 @@ void record_presentation_readback(
 
 void GraphicsEngineFrame::maybe_prepare_screenshot_capture()
 {
-	if (!get_graphics_engine().get_gui_manager().debug.consume_screenshot_request())
+	if (!get_graphics_engine().get_ui_channel().consume_screenshot_request())
 	{
 		return;
 	}

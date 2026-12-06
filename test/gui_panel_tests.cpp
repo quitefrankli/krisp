@@ -55,7 +55,8 @@ TEST(GuiPanel, stores_stable_docking_metadata)
 
 TEST(GuiPanel, save_manager_is_registered_and_visible_by_default)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 	EXPECT_EQ(manager.save_manager.get_panel_info().id, "save_manager");
 	EXPECT_EQ(manager.save_manager.get_panel_info().title, "Save Manager");
 	EXPECT_TRUE(manager.save_manager.is_visible());
@@ -63,7 +64,8 @@ TEST(GuiPanel, save_manager_is_registered_and_visible_by_default)
 
 TEST(GuiPanel, mesh_editor_is_registered_hidden_and_docked_right)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 
 	EXPECT_EQ(manager.mesh_editor.get_panel_info().id, "mesh_editor");
 	EXPECT_EQ(manager.mesh_editor.get_panel_info().title, "Mesh Editor");
@@ -73,7 +75,8 @@ TEST(GuiPanel, mesh_editor_is_registered_hidden_and_docked_right)
 
 TEST(GuiPanel, persistent_engine_ui_includes_fps_counter_and_command_prompt)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 
 	ASSERT_EQ(manager.get_persistent_windows().size(), 2u);
 	EXPECT_EQ(manager.get_persistent_windows().front().get(), &manager.fps_counter);
@@ -84,7 +87,8 @@ TEST(GuiPanel, persistent_engine_ui_includes_fps_counter_and_command_prompt)
 
 TEST(GuiPanel, f1_toggles_fps_counter_globally_on_unmodified_press_only)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 
 	EXPECT_TRUE(manager.handle_key_input(
 		{ GLFW_KEY_F1, EKeyModifier::NONE, EInputAction::PRESS }, false));
@@ -101,16 +105,17 @@ TEST(GuiPanel, f1_toggles_fps_counter_globally_on_unmodified_press_only)
 
 TEST(GuiPanel, f2_toggles_recording_globally)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 
 	EXPECT_TRUE(manager.handle_key_input(
 		{ GLFW_KEY_F2, EKeyModifier::NONE, EInputAction::PRESS }, false));
-	EXPECT_EQ(manager.debug.consume_start_recording_request(), 60u);
+	EXPECT_EQ(channel.consume_start_recording_request(), 60u);
 
-	manager.debug.set_is_recording(true);
+	channel.set_recording(true);
 	EXPECT_TRUE(manager.handle_key_input(
 		{ GLFW_KEY_F2, EKeyModifier::NONE, EInputAction::PRESS }, false));
-	EXPECT_TRUE(manager.debug.consume_stop_recording_request());
+	EXPECT_TRUE(channel.consume_stop_recording_request());
 
 	EXPECT_FALSE(manager.handle_key_input(
 		{ GLFW_KEY_F2, EKeyModifier::SHIFT, EInputAction::PRESS }, false));
@@ -155,7 +160,8 @@ TEST(GuiPanel, visibility_can_be_restored_after_closing)
 
 TEST(GuiPanel, manager_applies_saved_visibility_and_resets_defaults)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 	manager.get_or_create_saved_panel_visibility("debug") = false;
 	manager.get_or_create_saved_panel_visibility("texture_viewer") = true;
 	manager.apply_saved_panel_visibility();
@@ -172,7 +178,8 @@ TEST(GuiPanel, manager_applies_saved_visibility_and_resets_defaults)
 
 TEST(GuiPanel, dynamically_spawned_panels_restore_saved_visibility)
 {
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager(channel);
 	manager.get_or_create_saved_panel_visibility("dynamic_panel") = false;
 	auto& panel = manager.spawn_gui<TestEnginePanel>(
 		GuiPanelInfo{ "dynamic_panel", "Dynamic Panel", GuiPanelDock::RIGHT, true });
@@ -346,7 +353,8 @@ protected:
 class CommandPromptCallbacks : public IWindowCallbacks
 {
 public:
-	EngineUiManager manager;
+	UiRendererChannel channel;
+	EngineUiManager manager{ channel };
 	void key_callback(const KeyInput& input) override { manager.handle_command_input(input); }
 	void scroll_callback(double, bool) override {}
 	void mouse_button_callback(const MouseInput&, bool) override {}

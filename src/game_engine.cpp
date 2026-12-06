@@ -81,8 +81,9 @@ void GameEngine::init()
 	graphics_engine->set_frame_capture_session(runtime_options.frame_capture);
 	graphics_engine->bind_resource_systems(
 		ecs.get_mesh_system(), ecs.get_material_system());
-	graphics_engine->set_application_ui_manager(&application_ui_manager);
-	graphics_engine->set_ui_layers_active(runtime_options.ui, false);
+	// Before window callbacks, so the UI platform backend can chain them.
+	ui_host = std::make_unique<UiHost>(*window, graphics_engine->get_ui_channel(), application_ui_manager,
+		UiHost::Options{ .ui = runtime_options.ui, .performance_overlay = runtime_options.performance_overlay });
 	auto camera_focus_object = std::make_shared<Object>();
 	camera_focus_object->set_transient(true);
 	auto& camera_focus = spawn_object(std::move(camera_focus_object));
@@ -168,8 +169,8 @@ struct LoadingCancelled {};
 
 void GameEngine::poll_window_events()
 {
-	// GLFW callbacks feed ImGui, whose frame is drawn by the graphics thread.
-	const std::lock_guard lock(get_gui_manager().state_mutex);
+	// Window callbacks feed the UI context, which is owned by this thread.
+	ui_host->make_current();
 	window->poll_events();
 }
 
@@ -178,6 +179,7 @@ void GameEngine::service_loading()
 	poll_window_events();
 	if (runtime_options.performance_overlay)
 		get_gui_manager().process_performance_overlay(*this);
+	ui_host->publish_frame();
 	if (window->should_close()) shutdown();
 }
 
@@ -335,7 +337,7 @@ void GameEngine::run(std::function<void(GameEngine&)> initialize_scene)
 
 void GameEngine::close_command_prompt()
 {
-	get_gui_manager().set_window_visibility(get_gui_manager().command_prompt, false);
+	get_gui_manager().command_prompt.set_visible(false);
 	if (command_prompt_active)
 	{
 		window->set_cursor_captured(command_prompt_cursor_captured);
@@ -369,6 +371,7 @@ void GameEngine::main_loop(const float time_delta)
 	}
 	else if (runtime_options.performance_overlay)
 		get_gui_manager().process_performance_overlay(*this);
+	ui_host->publish_frame();
 
 	if (runtime_options.interactive && !command_prompt_active)
 	{
@@ -490,7 +493,7 @@ void GameEngine::set_game_mode(const EGameMode mode)
 		}
 	}
 	game_mode = mode;
-	graphics_engine->set_ui_layers_active(runtime_options.ui && game_mode == EGameMode::EDITOR,
+	ui_host->set_layers_active(runtime_options.ui && game_mode == EGameMode::EDITOR,
 		runtime_options.ui && game_mode == EGameMode::NORMAL);
 	if (game_mode == EGameMode::EDITOR)
 	{
@@ -690,7 +693,7 @@ void GameEngine::reset_scene_state()
 	});
 	active_player = nullptr;
 	game_mode = EGameMode::EDITOR;
-	graphics_engine->set_ui_layers_active(true, false);
+	ui_host->set_layers_active(true, false);
 	entities_to_delete = {};
 	pending_deletions.clear();
 	render_view_state.stenciled_objects.clear();
@@ -957,11 +960,6 @@ RenderableID GameEngine::composite_renderable_base_color(
 			.overlays = overlays,
 		},
 	});
-}
-
-EngineUiManager& GameEngine::get_gui_manager()
-{
-	return graphics_engine->get_gui_manager();
 }
 
 uint32_t GameEngine::get_window_width()

@@ -140,8 +140,21 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 - Frame resources are per swap-chain image; draw submission never waits for
   queue idle. Deferred retirement avoids device-wide stalls but lets old and new
   allocations coexist while frames are in flight.
-- The coarse UI mutex serialises game-thread UI processing with graphics-thread
-  UI drawing; expensive work inside it stalls the GUI.
+- UI frames are built on the game tick: event-free UI processing, ImGui frame
+  building, and a deep copy of the draw lists into an immutable `UiFrame`.
+  With the full editor UI this adds roughly 0.1 ms per tick and removes about
+  the same from each graphics frame, which only re-resolves texture keys when
+  a new UI frame arrives and records it. Release, RTX 5070 Ti, 500 moving
+  objects, uncapped: tick p50 about 0.25 ms, graphics active work p50
+  about 0.13 ms.
+- UI texture updates (font-atlas growth or new glyphs) copy the whole affected
+  texture once into a new immutable version; unchanged versions are shared by
+  every later frame. The renderer re-uploads a texture only when its version
+  changes.
+- On X11 servers that present over the window's X connection, such as Xvfb,
+  the GLFW platform backend's per-frame window queries can wait behind a
+  presentation, adding up to one present call to a game tick. Hardware
+  presentation on a desktop session is not affected.
 - Recording keeps at most two queued frames for the encoder (~16 MiB at 1080p)
   and applies backpressure beyond that.
 

@@ -43,7 +43,6 @@ conan_dependencies = [
 	dependency('vulkan-memory-allocator', required: true),
     dependency('quill', required: true),
     dependency('fmt', required: true),
-    dependency('imgui', required: true),
     dependency('yaml-cpp', required: true),
     dependency('magic_enum', required: true),
 	dependency('miniaudio', required: true),
