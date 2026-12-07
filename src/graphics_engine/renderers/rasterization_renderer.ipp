@@ -103,6 +103,9 @@ void RasterizationRenderer::submit_draw_commands(
 	auto& resolve = resolve_attachments.at(frame_index);
 	auto& depth = depth_attachments.at(frame_index);
 	const bool multisampled = get_msaa_sample_count() != VK_SAMPLE_COUNT_1_BIT;
+	// Presentation samples the resolve; neural rendering also reads it from compute.
+	const VkPipelineStageFlags2 scene_read_stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+		(get_graphics_engine().get_neural_rendering().enabled() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0);
 	// Discarding contents still requires ordering prior attachment and sampling accesses.
 	if (multisampled)
 		command_image_barrier(command_buffer, color.image, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -118,8 +121,7 @@ void RasterizationRenderer::submit_draw_commands(
 		VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 	command_image_barrier(command_buffer, resolve.image, VK_IMAGE_ASPECT_COLOR_BIT,
 		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-		VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-			(get_graphics_engine().get_neural_rendering().enabled() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0),
+		scene_read_stages,
 		VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
 		VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
@@ -296,7 +298,6 @@ void RasterizationRenderer::submit_draw_commands(
 	command_image_barrier(command_buffer, resolve.image, VK_IMAGE_ASPECT_COLOR_BIT,
 		VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 		VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-		VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-			(get_graphics_engine().get_neural_rendering().enabled() ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0),
+		scene_read_stages,
 		VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }

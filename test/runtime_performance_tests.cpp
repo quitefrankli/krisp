@@ -97,6 +97,26 @@ TEST(RuntimeOptions, validates_opt_in_neural_rendering_configuration)
 	EXPECT_NO_THROW(validate_runtime_options(options));
 }
 
+TEST(RuntimeOptions, parses_neural_rendering_command_line_options)
+{
+	std::optional<NeuralRenderingOptions> options;
+	EXPECT_FALSE(parse_neural_rendering_option("--other", "value", options));
+	EXPECT_FALSE(options.has_value());
+
+	EXPECT_TRUE(parse_neural_rendering_option("--nr-backend", "backend", options));
+	EXPECT_TRUE(parse_neural_rendering_option("--nr-model", "model", options));
+	EXPECT_TRUE(parse_neural_rendering_option("--nr-kernels", "kernels", options));
+	EXPECT_TRUE(parse_neural_rendering_option("--nr-strength", "0.25", options));
+	ASSERT_TRUE(options.has_value());
+	EXPECT_EQ(options->backend_library, "backend");
+	EXPECT_EQ(options->model_directory, "model");
+	EXPECT_EQ(options->kernel_directory, "kernels");
+	EXPECT_FLOAT_EQ(options->strength, 0.25f);
+
+	EXPECT_THROW(parse_neural_rendering_option("--nr-strength", "0.5x", options), std::invalid_argument);
+	EXPECT_THROW(parse_neural_rendering_option("--nr-strength", "", options), std::invalid_argument);
+}
+
 TEST(RuntimeObservation, records_into_bounded_thread_buffers_and_reports_overflow)
 {
 	RuntimeObservation observation(2);

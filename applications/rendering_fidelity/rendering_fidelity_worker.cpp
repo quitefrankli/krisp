@@ -95,41 +95,7 @@ WorkerOptions parse_options(int argc, char **argv)
 			options.asset_cache = value;
 		else if (key == "--reference-assets")
 			options.reference_assets = value;
-		else if (key == "--nr-backend")
-		{
-			if (!options.neural_rendering)
-				options.neural_rendering.emplace();
-			options.neural_rendering->backend_library = value;
-		}
-		else if (key == "--nr-model")
-		{
-			if (!options.neural_rendering)
-				options.neural_rendering.emplace();
-			options.neural_rendering->model_directory = value;
-		}
-		else if (key == "--nr-kernels")
-		{
-			if (!options.neural_rendering)
-				options.neural_rendering.emplace();
-			options.neural_rendering->kernel_directory = value;
-		}
-		else if (key == "--nr-strength")
-		{
-			if (!options.neural_rendering)
-				options.neural_rendering.emplace();
-			std::size_t parsed = 0;
-			try
-			{
-				options.neural_rendering->strength = std::stof(value, &parsed);
-			}
-			catch (const std::exception&)
-			{
-				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
-			}
-			if (parsed != value.size())
-				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
-		}
-		else
+		else if (!parse_neural_rendering_option(key, value, options.neural_rendering))
 			throw std::invalid_argument("Unknown worker option " + key);
 		index += 2;
 	}

@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -415,8 +414,6 @@ bool path_has_prefix(const std::filesystem::path& path, const std::filesystem::p
 SandboxOptions parse_options(const int argc, char **argv)
 {
 	SandboxOptions options;
-	std::optional<NeuralRenderingOptions> neural_rendering;
-	bool any_nr_option = false;
 	for (int index = 1; index < argc;)
 	{
 		const std::string_view key(argv[index]);
@@ -427,59 +424,16 @@ SandboxOptions parse_options(const int argc, char **argv)
 			options.assets_path = value;
 		else if (key == "--model")
 			options.model_path = value;
-		else if (key == "--nr-backend")
-		{
-			any_nr_option = true;
-			if (!neural_rendering)
-				neural_rendering.emplace();
-			neural_rendering->backend_library = value;
-		}
-		else if (key == "--nr-model")
-		{
-			any_nr_option = true;
-			if (!neural_rendering)
-				neural_rendering.emplace();
-			neural_rendering->model_directory = value;
-		}
-		else if (key == "--nr-kernels")
-		{
-			any_nr_option = true;
-			if (!neural_rendering)
-				neural_rendering.emplace();
-			neural_rendering->kernel_directory = value;
-		}
-		else if (key == "--nr-strength")
-		{
-			any_nr_option = true;
-			if (!neural_rendering)
-				neural_rendering.emplace();
-			std::size_t parsed = 0;
-			try
-			{
-				neural_rendering->strength = std::stof(value, &parsed);
-			}
-			catch (const std::exception&)
-			{
-				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
-			}
-			if (parsed != value.size())
-				throw std::invalid_argument("Invalid value for --nr-strength: " + value);
-		}
-		else
+		else if (!parse_neural_rendering_option(key, value, options.runtime.neural_rendering))
 			throw std::invalid_argument("Unknown option " + std::string(key));
 		index += 2;
 	}
-	if (any_nr_option)
-	{
-		options.runtime.neural_rendering = std::move(neural_rendering);
-		validate_runtime_options(options.runtime);
-	}
+	// Report configuration errors with usage text rather than at engine startup.
+	validate_runtime_options(options.runtime);
 	if (options.assets_path.has_value() != options.model_path.has_value())
 		throw std::invalid_argument("--assets and --model must be provided together");
 	if (options.assets_path)
 	{
-		options.runtime.width = 960;
-		options.runtime.height = 720;
 		const auto assets = std::filesystem::weakly_canonical(*options.assets_path);
 		if (!std::filesystem::is_directory(assets))
 			throw std::invalid_argument("Assets path is not a directory: " + options.assets_path->string());
@@ -487,9 +441,6 @@ SandboxOptions parse_options(const int argc, char **argv)
 		const auto relative_model = supplied_model.lexically_normal();
 		if (supplied_model.empty() || relative_model.is_absolute())
 			throw std::invalid_argument("Model path must be relative to assets/meshes");
-		for (const auto& component : relative_model)
-			if (component == "..")
-				throw std::invalid_argument("Model path cannot escape assets/meshes");
 		const auto meshes = std::filesystem::weakly_canonical(assets / "meshes");
 		const auto model = std::filesystem::weakly_canonical(meshes / relative_model);
 		if (!path_has_prefix(model, meshes) || !std::filesystem::is_regular_file(model))

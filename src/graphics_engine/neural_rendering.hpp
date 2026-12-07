@@ -8,7 +8,8 @@
 #include <vector>
 
 // Owns backend loading, device requirements and extent-dependent NR resources.
-// All calls are on the graphics thread; release() requires the device to be idle.
+// All calls are on the graphics thread. release() requires the device to be
+// idle and must run before the device is destroyed.
 class NeuralRendering
 {
 public:
@@ -17,6 +18,7 @@ public:
 	NeuralRendering(const NeuralRendering&) = delete;
 	NeuralRendering& operator=(const NeuralRendering&) = delete;
 	bool enabled() const { return impl != nullptr; }
+	bool allocated() const;
 	VkDevice create_device(VkInstance instance, VkPhysicalDevice physical,
 		const VkDeviceCreateInfo& info);
 	void allocate(VkInstance instance, VkPhysicalDevice physical, VkDevice device,

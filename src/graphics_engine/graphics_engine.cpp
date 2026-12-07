@@ -53,7 +53,6 @@ GraphicsEngine::~GraphicsEngine()
 	vkDeviceWaitIdle(get_logical_device());
 	try { swap_chain.drain(); }
 	catch (const std::exception& error) { fmt::print("Presentation cleanup failed: {}\n", error.what()); }
-	neural_rendering.release();
 	renderables.clear();
 	loading_renderables.clear();
 	loading_frame.reset();

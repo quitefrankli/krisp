@@ -36,6 +36,7 @@ audio_sources = files('audio_engine/audio_engine.cpp',
 					  'audio_engine/listener.cpp')
 
 sources = files('runtime_performance.cpp',
+				'neural_rendering_options.cpp',
 				'frame_capture_session.cpp',
 				'frame_capture_pixels.cpp',
 				'frame_capture_png.cpp',

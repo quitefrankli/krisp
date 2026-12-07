@@ -62,8 +62,8 @@ private:
 	std::vector<VkDescriptorSet> scene_inputs;
 	std::vector<VkImageView> scene_views;
 	VkSampler scene_sampler = VK_NULL_HANDLE;
-	bool neural_rendering_initialized = false;
-	bool neural_rendering_active = false;
+	bool neural_rendering_pending = false;
+	void write_scene_input(VkDescriptorSet input, VkImageView view, VkImageLayout layout);
 	void initialize_neural_rendering();
 };
 

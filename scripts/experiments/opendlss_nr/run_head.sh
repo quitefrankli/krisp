@@ -17,4 +17,4 @@ if [[ $mode == on ]]; then
         --nr-strength 1)
 fi
 
-exec ./run sandbox -- "${args[@]}"
+exec uv run krisp sandbox -- "${args[@]}"

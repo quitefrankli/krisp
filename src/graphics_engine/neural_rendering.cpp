@@ -12,9 +12,10 @@ struct NeuralRendering::Impl
 	const KrispNrApi* api = nullptr;
 	void* pass = nullptr;
 
+	// The pass is released with the presentation renderer, before the device
+	// it was created on; only the library remains to unload.
 	~Impl()
 	{
-		if (pass) api->destroy_pass(pass);
 		if (library) dlclose(library);
 	}
 };
@@ -53,7 +54,7 @@ VkDevice NeuralRendering::create_device(VkInstance instance, VkPhysicalDevice ph
 void NeuralRendering::allocate(VkInstance instance, VkPhysicalDevice physical, VkDevice device,
 	uint32_t queue_family, VkExtent2D extent, const std::vector<VkImageView>& scene_views)
 {
-	if (!impl) return;
+	if (!impl) throw std::logic_error("Neural rendering backend is not loaded");
 	if (impl->pass) throw std::logic_error("Neural rendering resources already allocated");
 	std::array<char, 2048> error{};
 	impl->pass = impl->api->create_pass(instance, physical, device, queue_family,
@@ -71,16 +72,20 @@ void NeuralRendering::release()
 	impl->pass = nullptr;
 }
 
+bool NeuralRendering::allocated() const
+{
+	return impl && impl->pass;
+}
+
 VkImageView NeuralRendering::output_view() const
 {
-	if (!impl || !impl->pass) throw std::logic_error("Neural rendering resources are unavailable");
+	if (!allocated()) throw std::logic_error("Neural rendering resources are unavailable");
 	return impl->api->output_view(impl->pass);
 }
 
 void NeuralRendering::record(VkCommandBuffer commands, uint32_t scene_index, float exposure_ev, bool active)
 {
-	if (!impl) return;
-	if (!impl->pass) throw std::logic_error("Neural rendering resources are unavailable");
+	if (!allocated()) throw std::logic_error("Neural rendering resources are unavailable");
 	std::array<char, 2048> error{};
 	if (!impl->api->record(impl->pass, commands, scene_index, exposure_ev,
 		active ? impl->options.strength : 0.0f, error.data(), error.size()))

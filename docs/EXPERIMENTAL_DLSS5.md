@@ -11,7 +11,7 @@ frame generation.
 From this checkout, with the backend and model already prepared:
 
 ```bash
-./run sandbox -- \
+uv run krisp sandbox -- \
   --nr-backend "$PWD/build/experiments/opendlss_nr/upstream/build/libkrisp_nr_backend.so" \
   --nr-model "$PWD/build/experiments/opendlss_nr/model" \
   --nr-kernels "$PWD/build/experiments/opendlss_nr/upstream/build/shaders" \
@@ -85,28 +85,17 @@ or package proprietary weights.
   and is restored before the normal presentation shader, avoiding double tone
   mapping or sRGB encoding.
 - Scene descriptors and network commands are retained. Scratch buffers and the
-  output image are shared across ordered graphics-queue submissions, with
-  explicit memory dependencies. Counter chaining is disabled for this path.
+  output image are shared across ordered graphics-queue submissions behind a
+  full memory barrier per frame, so frames in flight do not overlap on the GPU.
+  Counter chaining is disabled for this path.
 - One Vulkan device is supported per loaded backend library. A second device
   is rejected explicitly.
 - Pass resources are rebuilt on resize. Extents below 33 pixels in either
   dimension use ordinary raster presentation until resized to a supported size.
 - Temporal reprojection, motion vectors, and history management are absent.
   Animated output may shimmer; these remain separate future work.
-- Initial model loading and resize rebuilds can stall. No engine performance
-  benchmark has been completed; see [performance notes](PERFORMANCE.md).
-
-## Verified behavior
-
-The Debug engine builds and its 11 test suites pass. Integrated GPU captures
-verify exact bypass pixels on the material grid and at +1 EV exposure. With
-strength one, the complete network changes the material-grid output and two
-fresh-process captures match exactly. A textured-scene capture also completes
-without standard Vulkan validation messages. An enabled run with
-`VK_LAYER_VALIDATE_SYNC=1` is also clean and reproduces the same output.
-Captures are retained under
-`build/experiments/opendlss_nr/captures/` and do not update approved fidelity
-baselines.
-
-These checks establish the experimental rendering path, not numerical parity
-with NVIDIA's runtime or production temporal quality.
+- The pass is created on the first presented frame after startup or resize, so
+  model loading stalls that frame. Frame cost is unmeasured; see
+  [performance notes](PERFORMANCE.md).
+- Output is not checked for numerical parity with NVIDIA's runtime or for
+  production temporal quality.

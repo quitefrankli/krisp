@@ -1,29 +1,27 @@
 # OpenDLSS-NR Linux feasibility
 
-The integrated prototype is now documented in
-[Experimental DLSS 5](../EXPERIMENTAL_DLSS5.md). The notes below retain the
-initial standalone investigation and its reproduction steps.
+Reproduction notes for building, acquiring and running OpenDLSS-NR on Linux.
+The integrated engine pass is described in
+[Experimental DLSS 5](../EXPERIMENTAL_DLSS5.md).
 
-## Status
+## Requirements
 
-Source inspected at upstream pin [`9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1`](https://github.com/maanHimself/OpenDLSS-NR/tree/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1). On RTX 5070 Ti / driver 595.99.02, all four required extensions were confirmed available: `VK_KHR_cooperative_matrix`, `VK_NV_cooperative_matrix2`, `VK_EXT_shader_float8`, and `VK_NV_cuda_kernel_launch`. A Linux context smoke test compiled upstream `vk_context.cpp` against the pinned volk/header dependencies (with a temporary `-include cstring` for an upstream missing include), created `vk::Context` with the full upstream `DeviceRequirements`, and submitted an empty command buffer successfully. This confirmed context creation and queue submission. Subsequent full inference also passed; see the execution result below. Engine integration remains unimplemented.
+Source pinned at upstream [`9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1`](https://github.com/maanHimself/OpenDLSS-NR/tree/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1). The network requires `VK_KHR_cooperative_matrix`, `VK_NV_cooperative_matrix2`, `VK_EXT_shader_float8`, and `VK_NV_cuda_kernel_launch`; all four are available on the RTX 5070 Ti with Linux driver 595.99.02, where context creation and full inference both run.
 
-## Verified from source
+## Upstream behavior
 
 - OpenDLSS-NR is a same-resolution neural renderer, not a super-resolution upscaler. The model weights are supplied separately and total 141 MiB. The upstream README documents a Windows-only build flow, while its GLSL reference path and PTX fast path are both present. See [upstream README](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/README.md#the-network), [build instructions](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/README.md#build-and-run), and [kernel inventory](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/README.md#what-is-here).
 - The temporal path exists in the renderer demo, not the standalone one-frame tool. It consumes HDR color and packed per-pixel motion data, reprojects prior neural output, keeps two history images, and writes an RGBA8 result. See upstream [`demo/nr_pass.h`](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/demo/nr_pass.h#L52-L74) and [`demo/shaders/velocity_unpack.comp`](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/demo/shaders/velocity_unpack.comp).
-- The engine already has a suitable command-order insertion point: rasterization then presentation in [`graphics_engine_frame.ipp`](../../src/graphics_engine/graphics_engine_frame.ipp#L279). Raster resolve is RGBA16F and sampled after the raster pass ([`rasterization_renderer.ipp`](../../src/graphics_engine/renderers/rasterization_renderer.ipp#L66), [barrier](../../src/graphics_engine/renderers/rasterization_renderer.ipp#L294)). A postprocess could run there on the engine's existing command buffer/device. Presentation currently samples that resolve directly and performs exposure plus ACES-inspired tone mapping ([`presentation_renderer.ipp`](../../src/graphics_engine/renderers/presentation_renderer.ipp#L53), [draw](../../src/graphics_engine/renderers/presentation_renderer.ipp#L94)); NR's RGBA8, display-encoded output therefore needs an alternate presentation path that bypasses the current HDR tone map when enabled.
-- Required temporal inputs are absent. The raster renderer creates color and depth attachments only; depth is not stored for later sampling ([`rasterization_renderer.ipp`](../../src/graphics_engine/renderers/rasterization_renderer.ipp#L44), [depth attachment](../../src/graphics_engine/renderers/rasterization_renderer.ipp#L133)). Published snapshots contain current model transforms, current camera matrices, and current skeleton poses, with no previous-frame state ([`render_frame.hpp`](../../src/render_frame.hpp#L79), [`camera and skeleton state`](../../src/render_frame.hpp#L105), [`RenderFrame`](../../src/render_frame.hpp#L139)). The graphics loop is latest-wins outside deterministic recording ([`GRAPHICS_ENGINE.md`](../GRAPHICS_ENGINE.md#L135)); motion must compare against the last frame actually rendered rather than simply the previous published snapshot. History reset/validity, resize handling, and motion for animated geometry also need explicit design.
-- The graphics-engine docs currently describe Vulkan 1.3 `dynamicRendering` and `synchronization2` requirements, not OpenDLSS-NR's cooperative-matrix, float8, and CUDA-launch feature set ([`GRAPHICS_ENGINE.md`](../GRAPHICS_ENGINE.md#L83)). The NR demo adopts a renderer device through an interop bridge rather than owning a separate device ([upstream `nr_pass.h`](https://github.com/maanHimself/OpenDLSS-NR/blob/9d08f4184bbcb9d858e2fb7a7834ec0837a9d2f1/demo/nr_pass.h#L1-L6)); integration should reuse the engine device and queue. Its attached-renderer temporal path and neural inference on Linux remain to be verified.
 
-## Pending
+## Remaining work
 
-The verified runtime and statically extracted model are now available locally (see acquisition below). Inference execution results are recorded below; the temporal renderer path, visual quality, NVIDIA parity, and Krisp integration remain pending.
-
-## Next feasibility checks
-
-1. Verify full network execution and repeatability with the extracted model, then evaluate real rendered frames and compare against an independent reference.
-2. Exercise the temporal renderer path on Linux, then prototype the engine-side same-device pass and decide whether to deliver history-free NR first or include motion vectors and temporal history in the initial integration.
+- Temporal history. Krisp does not keep sampleable depth, motion vectors, or
+  previous-frame transforms, camera matrices and skeleton poses. Because the
+  graphics loop is latest-wins, motion must compare against the last frame
+  actually rendered, not the previous published snapshot. History reset,
+  resize and animated-geometry motion need explicit design.
+- Visual quality, numerical parity with NVIDIA's runtime, and frame cost in
+  Krisp are unverified.
 
 ## Reproducible Linux build
 
@@ -177,7 +175,5 @@ build/experiments/opendlss_nr/runtime/inference_smoke \
   "$PWD/build/experiments/opendlss_nr/runtime/shaders"
 ```
 
-No performance benchmark was run. The synthetic feature input does not establish
-that a real rendered frame looks correct. Next work is a history-free image
-experiment with explicit color encoding/composition, followed by the optional
-same-device Krisp pass and, separately, motion-vector/history support.
+The synthetic feature input exercises the network only; it does not establish
+that a real rendered frame looks correct.

@@ -191,13 +191,6 @@ void GuiGraphicsSettings::draw()
 	if (begin())
 	{
 
-	ImGui::BeginDisabled(!neural_rendering_available);
-	neural_rendering_enabled.changed |= ImGui::Checkbox(
-		"DLSS 5 (experimental)", &neural_rendering_enabled.value);
-	ImGui::EndDisabled();
-	if (!neural_rendering_available)
-		ImGui::TextUnformatted("Launch with a neural backend to enable.");
-
 	exposure_ev.changed |= ImGui::SliderFloat(
 		"exposure", &exposure_ev.value, -10.0f, 10.0f, "%.1f EV");
 	ImGui::SameLine();
@@ -217,6 +210,12 @@ void GuiGraphicsSettings::draw()
 			select_render_mode(mode);
 	}
 	shadows_enabled.changed |= ImGui::Checkbox("Shadows", &shadows_enabled.value);
+	ImGui::BeginDisabled(!neural_rendering_available);
+	neural_rendering_enabled.changed |= ImGui::Checkbox(
+		"DLSS 5 (experimental)", &neural_rendering_enabled.value);
+	ImGui::EndDisabled();
+	if (!neural_rendering_available)
+		ImGui::TextUnformatted("Launch with a neural backend to enable.");
 	ImGui::SetNextItemWidth(combo_width);
 	selected_camera_projection.changed |= ImGui::Combo(
 		"projection",
@@ -239,18 +238,6 @@ bool GuiGraphicsSettings::select_render_mode(const ERenderMode mode)
 
 void GuiGraphicsSettings::process(GameEngine& engine)
 {
-	neural_rendering_available = engine.get_runtime_options().neural_rendering.has_value();
-	if (neural_rendering_enabled.changed && neural_rendering_available)
-	{
-		engine.set_neural_rendering_enabled(neural_rendering_enabled.value);
-		neural_rendering_enabled.changed = false;
-	}
-	else
-	{
-		neural_rendering_enabled.value = engine.get_neural_rendering_enabled();
-		neural_rendering_enabled.changed = false;
-	}
-
 	if (exposure_ev.changed)
 	{
 		engine.set_exposure_ev(exposure_ev.value);
@@ -281,6 +268,17 @@ void GuiGraphicsSettings::process(GameEngine& engine)
 	else
 	{
 		shadows_enabled.value = engine.are_shadows_enabled();
+	}
+
+	neural_rendering_available = engine.get_runtime_options().neural_rendering.has_value();
+	if (neural_rendering_enabled.changed)
+	{
+		engine.set_neural_rendering_enabled(neural_rendering_enabled.value);
+		neural_rendering_enabled.changed = false;
+	}
+	else
+	{
+		neural_rendering_enabled.value = engine.get_neural_rendering_enabled();
 	}
 }
 
