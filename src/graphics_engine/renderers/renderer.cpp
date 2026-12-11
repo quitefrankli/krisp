@@ -2,7 +2,6 @@
 #include "graphics_engine/graphics_engine.hpp"
 #include "graphics_engine/render_draw_list.hpp"
 #include "renderable/mesh.hpp"
-#include "renderable/material_group.hpp"
 
 
 Renderer::Renderer(GraphicsEngine& engine) :
@@ -20,31 +19,30 @@ VkExtent2D Renderer::get_extent()
 void Renderer::reset_draw_state()
 {
 	bound_pipeline = VK_NULL_HANDLE;
+	bound_index_buffer = VK_NULL_HANDLE;
 	bound_mesh.reset();
 }
 
 void Renderer::draw_renderable(VkCommandBuffer command_buffer,
-							   const RenderableDefinition& renderable,
-							   const VkDescriptorSet& object_dset,
-							   const VkDescriptorSet& renderable_dset,
-							   EPipelineModifier pipeline_modifier,
-							   ERenderType primary_pipeline_override,
+							   const GraphicsDrawItem& item,
+							   const uint32_t frame_index,
+							   const EPipelineModifier pipeline_modifier,
 							   const std::optional<EShadingMode> shading_override,
 							   const uint32_t light_index)
 {
-	const ERenderType primary_pipeline_type = primary_pipeline_override == ERenderType::UNASSIGNED ?
-		renderable.pipeline_render_type : primary_pipeline_override;
+	const RenderableDefinition& renderable = *item.renderable;
+	const RenderableMaterialState& material = item.material;
+	const ERenderType render_type = renderable.pipeline_render_type;
 	const bool shading_affects_pipeline = pipeline_modifier == EPipelineModifier::NONE
 		|| pipeline_modifier == EPipelineModifier::POST_STENCIL;
 	const auto shading_mode = shading_affects_pipeline
 		? shading_override.value_or(renderable.shading_mode) : EShadingMode::LIT;
-	const EAlphaMode alpha_mode = renderable_alpha_mode(renderable);
 	const auto* pipeline = get_graphics_engine().get_pipeline_mgr().fetch_pipeline({
-		.primary_pipeline_type = primary_pipeline_type,
+		.primary_pipeline_type = render_type,
 		.pipeline_modifier = pipeline_modifier,
-		.alpha_mode = alpha_mode,
+		.alpha_mode = material.alpha_mode,
 		.shading_mode = shading_mode,
-		.double_sided = renderable_double_sided(renderable),
+		.double_sided = material.double_sided,
 	});
 	if (!pipeline)
 	{
@@ -61,6 +59,7 @@ void Renderer::draw_renderable(VkCommandBuffer command_buffer,
 	}
 
 	// binds uniform buffer dset
+	const VkDescriptorSet object_dset = item.graphics_renderable->get_frame_dset(frame_index);
 	vkCmdBindDescriptorSets(command_buffer,
 							VK_PIPELINE_BIND_POINT_GRAPHICS,
 							pipeline->pipeline_layout,
@@ -70,25 +69,26 @@ void Renderer::draw_renderable(VkCommandBuffer command_buffer,
 							0,
 							nullptr);
 
+	// Meshes share one index buffer, addressed through firstIndex. Vertex layouts of
+	// different strides share the vertex buffer, so each mesh binds its own offset.
 	const Mesh& mesh = renderable.get_mesh();
+	const VkBuffer index_buffer = get_rsrc_mgr().get_index_buffer();
+	if (bound_index_buffer != index_buffer)
+	{
+		vkCmdBindIndexBuffer(command_buffer, index_buffer, 0, VK_INDEX_TYPE_UINT32);
+		bound_index_buffer = index_buffer;
+	}
 	if (bound_mesh != mesh.get_id())
 	{
 		const VkDeviceSize buffer_offset =
 			get_rsrc_mgr().get_vertex_buffer_offset(mesh.get_id());
 		const VkBuffer buffer = get_rsrc_mgr().get_vertex_buffer();
 		vkCmdBindVertexBuffers(command_buffer, 0, 1, &buffer, &buffer_offset);
-
-		const VkDeviceSize index_buffer_offset =
-			get_rsrc_mgr().get_index_buffer_offset(mesh.get_id());
-		vkCmdBindIndexBuffer(
-			command_buffer,
-			get_rsrc_mgr().get_index_buffer(),
-			index_buffer_offset,
-			VK_INDEX_TYPE_UINT32);
 		bound_mesh = mesh.get_id();
 	}
 
 	// binds renderable specific dsets, i.e. material group
+	const VkDescriptorSet renderable_dset = item.graphics_renderable->get_dset();
 	vkCmdBindDescriptorSets(command_buffer, 
 							VK_PIPELINE_BIND_POINT_GRAPHICS, 					// unlike vertex buffer, descriptor sets are not unique to the graphics pipeline, compute pipeline is also possible
 							pipeline->pipeline_layout, 
@@ -98,26 +98,18 @@ void Renderer::draw_renderable(VkCommandBuffer command_buffer,
 							0,
 							nullptr);
 
-	if (primary_pipeline_type == ERenderType::COLOR
-		|| primary_pipeline_type == ERenderType::STANDARD
-		|| primary_pipeline_type == ERenderType::SKINNED
-		|| primary_pipeline_type == ERenderType::SKINNED_COLOR)
+	if (render_type == ERenderType::COLOR
+		|| render_type == ERenderType::STANDARD
+		|| render_type == ERenderType::SKINNED
+		|| render_type == ERenderType::SKINNED_COLOR)
 	{
-		int premultiplied_base_color = 0;
-		if (const auto* pbr = renderable.get_pbr_material(); pbr && pbr->textures.base_color)
-		{
-			const PbrMatGroup materials(renderable.material_owners);
-			const auto* sampled = dynamic_cast<const SampledMaterial*>(
-				&materials.texture_owner(*pbr->textures.base_color)->get());
-			premultiplied_base_color = sampled && sampled->is_premultiplied();
-		}
 		const SDS::RasterizationPushConstant push_data{
 			.material = {
-				.alpha_cutoff = renderable_alpha_cutoff(renderable),
+				.alpha_cutoff = material.alpha_cutoff,
 				.opacity = renderable.opacity,
-				.premultiplied_base_color = premultiplied_base_color,
-				.alpha_mode = static_cast<int>(alpha_mode),
-				.double_sided = renderable_double_sided(renderable),
+				.premultiplied_base_color = material.premultiplied_base_color,
+				.alpha_mode = static_cast<int>(material.alpha_mode),
+				.double_sided = material.double_sided,
 			},
 			.light_index = light_index,
 		};
@@ -126,10 +118,12 @@ void Renderer::draw_renderable(VkCommandBuffer command_buffer,
 			0, sizeof(push_data), &push_data);
 	}
 
+	const auto first_index = static_cast<uint32_t>(
+		get_rsrc_mgr().get_index_buffer_offset(mesh.get_id()) / sizeof(uint32_t));
 	vkCmdDrawIndexed(command_buffer,
 					 mesh.get_num_vertex_indices(),
 					 1,		// instance count
-					 0,		// first index
-					 0,		// first vertex index (used for offsetting and defines the lowest value of gl_VertexIndex)
+					 first_index,
+					 0,		// vertex offset: the bound vertex buffer offset already points at the mesh
 					 0);	// first instance, used as offset for instance rendering, defines the lower value of gl_InstanceIndex
-};
+}

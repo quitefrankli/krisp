@@ -142,9 +142,11 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   attachments, particles, and highlighted IDs. Follow cameras update after
   physics and application ticks so camera and target share one pose.
 - Topology (draw lists, per-renderable resources) is rebuilt only when
-  membership changes. Draw lists are state-sorted to skip redundant pipeline
-  and vertex/index binds; transform and material descriptor sets are still bound
-  per draw.
+  membership changes, and each draw item caches its material state (alpha
+  mode, cutoff, sidedness, premultiplication) at rebuild. Draw lists are
+  state-sorted to skip redundant pipeline and vertex binds; the shared index
+  buffer is bound once per pass and addressed with `firstIndex`. Transform and
+  material descriptor sets are still bound per draw.
 - Host-visible buffers (per-object uniforms, bones, staging, readback) are
   mapped once and stay mapped; a write costs a copy plus a flush, which is a
   no-op on host-coherent memory.
