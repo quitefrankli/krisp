@@ -74,6 +74,13 @@ private:
 		std::optional<ObjectID> object_id, std::optional<SkeletonID> skeleton_id) const;
 	void notify_removing(RenderableID id);
 	void notify_replacing(RenderableID old_id, RenderableID new_id);
+	// Every change to `renderables` goes through these to keep the indices below in step.
+	void insert(RenderableID id, RenderableAttachment attachment);
+	AttachmentMap::node_type extract(RenderableID id);
+	void index(RenderableID id, const RenderableAttachment& attachment);
+	void unindex(RenderableID id, const RenderableAttachment& attachment);
 
 	AttachmentMap renderables;
+	std::unordered_map<ObjectID, std::vector<RenderableID>> object_renderables;
+	std::unordered_map<SkeletonID, std::size_t> skeleton_renderable_counts;
 };
