@@ -220,12 +220,22 @@ void validate_controller_definition(const CharacterControllerDefinition &definit
 class ::PhysicsSystem::Impl final : public ContactListener
 {
 public:
+	struct Pose
+	{
+		glm::vec3 position;
+		glm::quat rotation;
+	};
 	struct BodyRecord
 	{
 		BodyID body;
 		RigidBodyDefinition definition;
+		// The pose last written to the entity.
 		glm::vec3 published_position;
 		glm::quat published_rotation;
+		// Dynamic bodies publish a blend of the poses before and after the latest step,
+		// so motion stays smooth when ticks do not line up with fixed steps.
+		Pose previous_step;
+		Pose latest_step;
 		// A kinematic body moved to its entity's transform keeps that velocity
 		// until it is cleared once the entity stops moving.
 		bool following_transform = false;
@@ -480,7 +490,14 @@ public:
 		Body *body = world.GetBodyInterface().CreateBody(settings);
 		if (!body)
 			throw std::runtime_error("Jolt body capacity exhausted");
-		bodies.emplace(id, BodyRecord{body->GetID(), d, position, rotation});
+		bodies.emplace(id, BodyRecord{
+			.body = body->GetID(),
+			.definition = d,
+			.published_position = position,
+			.published_rotation = rotation,
+			.previous_step = {position, rotation},
+			.latest_step = {position, rotation},
+		});
 		if (d.enabled)
 			world.GetBodyInterface().AddBody(body->GetID(), d.motion == PhysicsMotionType::Dynamic
 			                                                    ? EActivation::Activate
@@ -666,7 +683,10 @@ void ::PhysicsSystem::set_body_enabled(EntityID id, bool enabled)
 	auto &r = impl->bodies.at(id);
 	auto &api = impl->world.GetBodyInterface();
 	if (enabled && !api.IsAdded(r.body))
+	{
 		api.AddBody(r.body, EActivation::Activate);
+		r.previous_step = r.latest_step = {r.published_position, r.published_rotation};
+	}
 	else if (!enabled && api.IsAdded(r.body))
 		api.RemoveBody(r.body);
 }
@@ -686,6 +706,7 @@ void ::PhysicsSystem::teleport_body(EntityID id, glm::vec3 p, glm::quat q, bool 
 	}
 	r.published_position = p;
 	r.published_rotation = q;
+	r.previous_step = r.latest_step = {p, q};
 	get_ecs().set_position_and_rotation(id, p, q);
 }
 void ::PhysicsSystem::set_linear_velocity(EntityID id, glm::vec3 v)
@@ -753,7 +774,12 @@ void ::PhysicsSystem::process(float dt)
 		if (r.definition.motion != PhysicsMotionType::Kinematic)
 		{
 			if (moved)
+			{
 				api.SetPositionAndRotation(r.body, to_jolt_r(p), to_jolt(q), EActivation::Activate);
+				r.published_position = p;
+				r.published_rotation = q;
+				r.previous_step = r.latest_step = {p, q};
+			}
 			continue;
 		}
 		// Kinematic bodies follow their entity by velocity, so contacts respond
@@ -771,6 +797,11 @@ void ::PhysicsSystem::process(float dt)
 			r.following_transform = false;
 		}
 	}
+	const auto simulated_pose = [&api](const BodyID body) {
+		const auto rotation = api.GetRotation(body);
+		return Impl::Pose{to_glm(Vec3(api.GetPosition(body))),
+		                  glm::quat(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ())};
+	};
 	for (int index = 0; index < steps; ++index)
 	{
 		for (auto &[id, controller] : impl->controllers)
@@ -778,18 +809,32 @@ void ::PhysicsSystem::process(float dt)
 			const auto position = impl->update_controller(id, controller, step, get_ecs().get_position(id));
 			get_ecs().set_position(id, position);
 		}
+		if (index == steps - 1)
+			for (auto &[id, r] : impl->bodies)
+				if (r.definition.motion == PhysicsMotionType::Dynamic && api.IsAdded(r.body))
+					r.previous_step = simulated_pose(r.body);
 		impl->world.Update(step, 1, &impl->allocator, impl->jobs.get());
 	}
 	impl->accumulator -= static_cast<float>(steps) * step;
+	const float blend = std::clamp(impl->accumulator / step, 0.0f, 1.0f);
 	for (auto &[id, r] : impl->bodies)
 	{
-		const bool simulated = r.definition.motion == PhysicsMotionType::Dynamic ||
-		                       (r.definition.motion == PhysicsMotionType::Kinematic && steps > 0);
-		if (!simulated || !api.IsAdded(r.body))
+		const bool dynamic = r.definition.motion == PhysicsMotionType::Dynamic;
+		const bool kinematic_stepped = r.definition.motion == PhysicsMotionType::Kinematic && steps > 0;
+		if ((!dynamic && !kinematic_stepped) || !api.IsAdded(r.body))
 			continue;
-		const auto rotation = api.GetRotation(r.body);
-		r.published_position = to_glm(Vec3(api.GetPosition(r.body)));
-		r.published_rotation = glm::quat(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
+		if (steps > 0)
+			r.latest_step = simulated_pose(r.body);
+		if (dynamic)
+		{
+			r.published_position = glm::mix(r.previous_step.position, r.latest_step.position, blend);
+			r.published_rotation = glm::slerp(r.previous_step.rotation, r.latest_step.rotation, blend);
+		}
+		else
+		{
+			r.published_position = r.latest_step.position;
+			r.published_rotation = r.latest_step.rotation;
+		}
 		get_ecs().set_position_and_rotation(id, r.published_position, r.published_rotation);
 	}
 	std::scoped_lock lock(impl->event_mutex);
