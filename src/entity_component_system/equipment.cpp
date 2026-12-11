@@ -1,5 +1,6 @@
 #include "equipment.hpp"
-#include "ecs.hpp"
+#include "renderable_system.hpp"
+#include "transformation_system.hpp"
 #include "serialization/serialization_helpers.hpp"
 #include "serialization/scene_resources.hpp"
 
@@ -25,10 +26,10 @@ bool EquipmentSystem::equip(
 {
 	if (!valid_slot(static_cast<std::uint64_t>(definition.slot)))
 		return false;
-	if (!get_ecs().has_renderable(source_renderable)
-		|| get_ecs().get_renderable(source_renderable).object_id != wearer)
+	if (!renderables->has_renderable(source_renderable)
+		|| renderables->get_renderable(source_renderable).object_id != wearer)
 		return false;
-	if (!get_ecs().attach_entity_to_bone(
+	if (!skeletons->attach_entity_to_bone(
 		item, source_renderable, definition.attachment_bone, definition.grip_transform))
 		return false;
 
@@ -47,7 +48,7 @@ bool EquipmentSystem::equip(
 	if (old_item && *old_item != item)
 	{
 		item_locations.erase(*old_item);
-		get_ecs().detach_entity_from_bone(*old_item);
+		skeletons->detach_entity_from_bone(*old_item);
 	}
 	return true;
 }
@@ -63,7 +64,7 @@ std::optional<Entity> EquipmentSystem::unequip(const Entity wearer, const Equipm
 	if (!equipped)
 		return std::nullopt;
 	const Entity item = equipped->item;
-	get_ecs().detach_entity_from_bone(item);
+	skeletons->detach_entity_from_bone(item);
 	equipped.reset();
 	item_locations.erase(item);
 	if (std::ranges::all_of(wearer_it->second, [](const auto& value) { return !value; }))
@@ -88,7 +89,7 @@ void EquipmentSystem::remove_entity(const Entity id)
 	{
 		for (const auto& equipped : wearer->second)
 			if (equipped) {
-				get_ecs().detach_entity_from_bone(equipped->item);
+				skeletons->detach_entity_from_bone(equipped->item);
 				item_locations.erase(equipped->item);
 			}
 		equipment.erase(wearer);
@@ -102,7 +103,7 @@ void EquipmentSystem::remove_entity(const Entity id)
 		if (std::ranges::all_of(slots, [](const auto& value) { return !value; }))
 			equipment.erase(wearer);
 	}
-	get_ecs().detach_entity_from_bone(id);
+	skeletons->detach_entity_from_bone(id);
 }
 
 void EquipmentSystem::on_renderable_removed(const RenderableID id)
@@ -135,11 +136,11 @@ void EquipmentSystem::serialize(Serializer& out) const
 	for (const auto wearer : wearers)
 		for (size_t index = 0; index < equipment.at(wearer).size(); ++index)
 			if (const auto& equipped = equipment.at(wearer)[index]) {
-				const auto& source = get_ecs().get_renderable(equipped->source_renderable);
-				if (get_ecs().is_transient_transformation(wearer)
-					|| get_ecs().is_transient_transformation(equipped->item)
+				const auto& source = renderables->get_renderable(equipped->source_renderable);
+				if (transforms->is_transient_transformation(wearer)
+					|| transforms->is_transient_transformation(equipped->item)
 					|| (source.object_id
-						&& get_ecs().is_transient_transformation(*source.object_id)))
+						&& transforms->is_transient_transformation(*source.object_id)))
 				{
 					continue;
 				}
@@ -158,7 +159,7 @@ void EquipmentSystem::deserialize(const Deserializer& in, SceneResourceReader& r
 	const auto keys = in.keys();
 	if (std::ranges::find(keys, "equipment_system") == keys.end()) {
 		for (const auto& [item, _] : item_locations)
-			get_ecs().detach_entity_from_bone(item);
+			skeletons->detach_entity_from_bone(item);
 		equipment.clear();
 		item_locations.clear();
 		return;
@@ -180,8 +181,8 @@ void EquipmentSystem::deserialize(const Deserializer& in, SceneResourceReader& r
 			throw SerializationError("Duplicate equipment entry at $.equipment_system[" + std::to_string(index) + "]");
 		const auto source_renderable = resources.read_renderable_id(
 			RenderableID(entry.read<std::uint64_t>("source_renderable_id")));
-		if (!get_ecs().has_renderable(source_renderable)
-			|| get_ecs().get_renderable(source_renderable).object_id != wearer)
+		if (!renderables->has_renderable(source_renderable)
+			|| renderables->get_renderable(source_renderable).object_id != wearer)
 			throw SerializationError("Invalid equipment source renderable at " + entry.path());
 		destination = EquippedItem{ item, source_renderable,
 			{ slot, entry.read<std::string>("attachment_bone"),
@@ -193,24 +194,24 @@ void EquipmentSystem::deserialize(const Deserializer& in, SceneResourceReader& r
 		for (const auto& [wearer, slots] : restored)
 			for (const auto& equipped : slots)
 				if (equipped) {
-					if (!get_ecs().attach_entity_to_bone(equipped->item, equipped->source_renderable,
+					if (!skeletons->attach_entity_to_bone(equipped->item, equipped->source_renderable,
 						equipped->definition.attachment_bone, equipped->definition.grip_transform))
 						throw SerializationError("Invalid equipment attachment");
 					attached.push_back(*equipped);
 				}
 	} catch (...) {
 		for (const auto& equipped : attached)
-			get_ecs().detach_entity_from_bone(equipped.item);
+			skeletons->detach_entity_from_bone(equipped.item);
 		for (const auto& [wearer, slots] : equipment)
 			for (const auto& equipped : slots)
 				if (equipped)
-					get_ecs().attach_entity_to_bone(equipped->item, equipped->source_renderable,
+					skeletons->attach_entity_to_bone(equipped->item, equipped->source_renderable,
 						equipped->definition.attachment_bone, equipped->definition.grip_transform);
 		throw;
 	}
 	for (const auto& [item, _] : item_locations)
 		if (!restored_locations.contains(item))
-			get_ecs().detach_entity_from_bone(item);
+			skeletons->detach_entity_from_bone(item);
 	equipment = std::move(restored);
 	item_locations = std::move(restored_locations);
 }

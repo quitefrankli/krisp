@@ -1,5 +1,6 @@
 #include "skeletal.hpp"
-#include "ecs.hpp"
+#include "renderable_system.hpp"
+#include "transformation_system.hpp"
 #include "serialization/resource_provenance.hpp"
 
 #include <stdexcept>
@@ -252,15 +253,21 @@ SkeletonID SkeletalSystem::add_skeleton(const std::vector<Bone>& bones)
 	return id;
 }
 
+void SkeletalSystem::notify_skeleton_removed(const SkeletonID id)
+{
+	for (auto* listener : listeners)
+		listener->on_skeleton_removed(id);
+}
+
 bool SkeletalSystem::remove_skeleton(const SkeletonID id)
 {
 	if (!skeletons.contains(id))
 		return false;
-	if (get_ecs().references_skeleton(id))
+	if (renderables->references_skeleton(id))
 		throw std::logic_error("SkeletalSystem::remove_skeleton: skeleton is still referenced");
-	get_ecs().stop_animation(id);
+	notify_skeleton_removed(id);
 	skeletons.erase(id);
-	get_ecs().provenance().erase_skeleton(id);
+	resource_provenance->erase_skeleton(id);
 	return true;
 }
 
@@ -279,10 +286,10 @@ bool SkeletalSystem::attach_entity_to_bone(
 	const std::string_view bone_name,
 	Maths::Transform local_transform)
 {
-	if (!get_ecs().has_transformation(attached)
-		|| !get_ecs().has_renderable(source_renderable))
+	if (!transforms->has_transformation(attached)
+		|| !renderables->has_renderable(source_renderable))
 		return false;
-	const auto& source = get_ecs().get_renderable(source_renderable);
+	const auto& source = renderables->get_renderable(source_renderable);
 	if (!source.skeleton_id || source.object_id == attached)
 		return false;
 	const auto& bones = get_skeletal_component(*source.skeleton_id).get_bones();
@@ -307,9 +314,9 @@ void SkeletalSystem::process(const float)
 	std::unordered_map<SkeletonID, std::vector<glm::mat4>> model_space_poses;
 	for (const auto& [attached, attachment] : bone_attachments)
 	{
-		if (!get_ecs().has_renderable(attachment.source_renderable))
+		if (!renderables->has_renderable(attachment.source_renderable))
 			continue;
-		const auto& source = get_ecs().get_renderable(attachment.source_renderable);
+		const auto& source = renderables->get_renderable(attachment.source_renderable);
 		if (!source.skeleton_id)
 			continue;
 		auto [pose, inserted] = model_space_poses.try_emplace(*source.skeleton_id);
@@ -318,8 +325,8 @@ void SkeletalSystem::process(const float)
 		if (attachment.bone_index >= pose->second.size())
 			continue;
 
-		get_ecs().set_transform(attached,
-			get_ecs().get_renderable_transform(attachment.source_renderable) *
+		transforms->set_transform(attached,
+			renderables->get_renderable_transform(attachment.source_renderable) *
 			pose->second[attachment.bone_index] *
 			attachment.local_transform.get_mat4());
 	}
@@ -374,7 +381,7 @@ void SkeletalAnimationSystem::process(const float delta_secs)
 		}
 		else if (state.current_animation_elapsed_secs > duration_secs)
 		{
-			get_ecs().get_skeletal_component(skeleton_id).reset_pose();
+			skeletons->get_skeletal_component(skeleton_id).reset_pose();
 			skeletons_to_remove.push_back(skeleton_id);
 			continue;
 		}
@@ -400,7 +407,7 @@ void SkeletalAnimationSystem::apply_animation_pose(const SkeletonID skeleton_id)
 	const auto animation_id = active_animations.at(skeleton_id);
 	const auto& animation = animations.at(animation_id);
 	auto& state = animation_states.at(skeleton_id);
-	auto& component = get_ecs().get_skeletal_component(skeleton_id);
+	auto& component = skeletons->get_skeletal_component(skeleton_id);
 	const auto& bones = component.get_bones();
 	std::vector<Maths::Transform> target_pose;
 	target_pose.reserve(bones.size());
@@ -460,7 +467,7 @@ bool SkeletalAnimationSystem::is_animation_compatible(
 	const SkeletonID skeleton_id,
 	const AnimationID animation_id) const
 {
-	const auto& bones = get_ecs().get_skeletal_component(skeleton_id).get_bones();
+	const auto& bones = skeletons->get_skeletal_component(skeleton_id).get_bones();
 	const auto& animation = animations.at(animation_id);
 	if (!animation.joint_order.empty())
 	{
@@ -487,7 +494,7 @@ bool SkeletalAnimationSystem::remove_skeletal_animation(const AnimationID animat
 		stop_animation(skeleton_id);
 
 	animations.erase(animation_id);
-	get_ecs().provenance().erase_animation(animation_id);
+	resource_provenance->erase_animation(animation_id);
 	return true;
 }
 
@@ -496,10 +503,10 @@ bool SkeletalAnimationSystem::play_animation(
 	const AnimationID animation_id,
 	const bool loop)
 {
-	if (!get_ecs().has_skeleton(skeleton_id) || !animations.contains(animation_id)
+	if (!skeletons->has_skeleton(skeleton_id) || !animations.contains(animation_id)
 		|| !is_animation_compatible(skeleton_id, animation_id))
 		return false;
-	get_ecs().get_skeletal_component(skeleton_id).reset_pose();
+	skeletons->get_skeletal_component(skeleton_id).reset_pose();
 	active_animations.insert_or_assign(skeleton_id, animation_id);
 	AnimationState state;
 	state.should_loop = loop;
@@ -516,13 +523,13 @@ bool SkeletalAnimationSystem::crossfade_animation(
 {
 	if (transition_secs <= 0.0f)
 		return play_animation(skeleton_id, animation_id, loop);
-	if (!get_ecs().has_skeleton(skeleton_id) || !animations.contains(animation_id)
+	if (!skeletons->has_skeleton(skeleton_id) || !animations.contains(animation_id)
 		|| !is_animation_compatible(skeleton_id, animation_id))
 		return false;
 
 	AnimationState::Fade fade;
 	fade.duration_secs = transition_secs;
-	auto& component = get_ecs().get_skeletal_component(skeleton_id);
+	auto& component = skeletons->get_skeletal_component(skeleton_id);
 	const auto& bones = component.get_bones();
 	fade.source_pose.reserve(bones.size());
 	for (const auto& bone : bones)
@@ -538,7 +545,7 @@ bool SkeletalAnimationSystem::crossfade_animation(
 
 void SkeletalAnimationSystem::stop_animation(const SkeletonID skeleton_id)
 {
-	get_ecs().get_skeletal_component(skeleton_id).reset_pose();
+	skeletons->get_skeletal_component(skeleton_id).reset_pose();
 	active_animations.erase(skeleton_id);
 	animation_states.erase(skeleton_id);
 }

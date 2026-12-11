@@ -364,13 +364,13 @@ void Experimental::process()
     // Generate the terrain texture
     LOG_INFO(Utility::get_logger(), "Generating terrain texture...");
     auto terrain_texture = generate_terrain_texture(
-		engine.get_ecs().get_material_system(), 512, 512);
+		engine.get_ecs().materials(), 512, 512);
 
     // Generate and spawn the terrain mesh with texture
     LOG_INFO(Utility::get_logger(), "Generating terrain mesh...");
     auto terrain_mesh = generate_terrain_mesh(
 		128, 0.05f, 8.0f, terrain_texture->get_id());
-    auto mesh_owner = engine.get_ecs().get_mesh_system().add(std::move(terrain_mesh));
+    auto mesh_owner = engine.get_ecs().meshes().add(std::move(terrain_mesh));
 
     // Create renderable with texture material
     Renderable renderable;
@@ -385,7 +385,7 @@ void Experimental::process()
     terrain_obj.set_name("Perlin Terrain");
 
     // Scale it for good visibility
-    auto& terrain_transform = engine.get_ecs().get_transformation(terrain_obj.get_id());
+    auto& terrain_transform = engine.get_ecs().transforms().get_transformation(terrain_obj.get_id());
     terrain_transform.set_scale(glm::vec3(0.5f, 1.0f, 0.5f));
 
     LOG_INFO(Utility::get_logger(), "Spawned Perlin noise terrain at position ({}, {}, {})",
@@ -418,7 +418,7 @@ void spawn_test_particles(GameEngine& engine)
     config.loop = false;  // One-shot burst
 
     auto& emitter1 = engine.spawn_particle_emitter(config);
-    engine.get_ecs().get_transformation(emitter1.get_id())
+    engine.get_ecs().transforms().get_transformation(emitter1.get_id())
         .set_position(engine.get_camera().get_position());
 
     // Also spawn a second emitter with different colors slightly offset
@@ -429,7 +429,7 @@ void spawn_test_particles(GameEngine& engine)
 
     auto& emitter2 = engine.spawn_particle_emitter(config);
     glm::vec3 offset_pos = engine.get_camera().get_position() + glm::vec3(0.5f, 0.0f, 0.0f);
-    engine.get_ecs().get_transformation(emitter2.get_id()).set_position(offset_pos);
+    engine.get_ecs().transforms().get_transformation(emitter2.get_id()).set_position(offset_pos);
 
     LOG_INFO(Utility::get_logger(), "Spawned test particles at camera position");
 }

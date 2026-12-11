@@ -44,7 +44,7 @@ void GuiDebug::process(GameEngine& engine)
 	// 	for (const auto entity : engine.get_ecs().get_all_skinned_entities())
 	// 	{
 	// 		engine.get_object(entity)->set_visibility(!show_bone_visualisers);
-	// 		for (const auto visualiser : engine.get_ecs().get_skeletal_component(entity).get_visualisers())
+	// 		for (const auto visualiser : engine.get_ecs().skeletons().get_skeletal_component(entity).get_visualisers())
 	// 		{
 	// 			engine.get_object(visualiser)->set_visibility(show_bone_visualisers);
 	// 		}
@@ -55,7 +55,7 @@ void GuiDebug::process(GameEngine& engine)
 
 	if (selected_object.changed)
 	{
-		const auto pos = engine.get_ecs().get_transformation(selected_object).get_position();
+		const auto pos = engine.get_ecs().transforms().get_transformation(selected_object).get_position();
 		engine.get_camera().look_at(pos);
 		engine.get_gizmo().select_object(engine.get_object(selected_object.value));
 		selected_object.changed = false;
@@ -179,12 +179,12 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 				glm::vec4(color, 1.0f), 0.0f, 1.0f,
 				PbrMaterial::TextureSlots{}, 1.0f,
 				PbrMaterial::Properties{ .alpha_mode = EAlphaMode::BLEND });
-			physics_visual_materials.push_back(ecs.get_material_system().add(std::move(material)));
+			physics_visual_materials.push_back(ecs.materials().add(std::move(material)));
 		}
 	}
 
 	std::unordered_set<EntityID> seen;
-	for (const auto& body : ecs.get_debug_bodies()) {
+	for (const auto& body : ecs.physics().get_debug_bodies()) {
 		seen.insert(body.entity);
 		auto found = physics_visuals.find(body.entity);
 		if (found != physics_visuals.end() && found->second.body_id != body.body_id) {
@@ -195,7 +195,7 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 		}
 		if (suppressed_physics_visuals.contains(body.entity)) continue;
 		if (found == physics_visuals.end()) {
-			const auto triangles = ecs.get_debug_shape_triangles(body.entity);
+			const auto triangles = ecs.physics().get_debug_shape_triangles(body.entity);
 			if (triangles.empty()) continue;
 			ColorVertices vertices;
 			VertexIndices indices;
@@ -218,7 +218,7 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 			renderable.opacity = physics_visual_opacity;
 			renderable.casts_shadow = false;
 			renderable.render_on_top = true;
-			renderable.mesh_owner = ecs.get_mesh_system().add(
+			renderable.mesh_owner = ecs.meshes().add(
 				std::make_unique<ColorMesh>(std::move(vertices), std::move(indices)));
 			renderable.material_owners.push_back(physics_visual_materials[
 				std::hash<EntityID>{}(body.entity) % physics_visual_materials.size()]);
@@ -226,7 +226,7 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 			found = physics_visuals.emplace(body.entity,
 				PhysicsVisual{object.get_id(), body.body_id}).first;
 		}
-		auto& transform = ecs.get_transformation(found->second.object);
+		auto& transform = ecs.transforms().get_transformation(found->second.object);
 		transform.set_position(body.position);
 		transform.set_rotation(body.rotation);
 	}

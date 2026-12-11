@@ -131,7 +131,7 @@ void GuiModelSpawner::process(GameEngine& engine)
 				for (size_t index = 0; index < loaded_mesh.renderables.size(); ++index)
 				{
 					auto renderable = loaded_mesh.renderables[index];
-					auto baked_mesh = bake_mesh_transform(engine.get_ecs().get_mesh_system(),
+					auto baked_mesh = bake_mesh_transform(engine.get_ecs().meshes(),
 						renderable.get_mesh_id(), renderable.local_transform.get_mat4());
 					renderable.mesh_owner = std::move(baked_mesh);
 					renderable.local_transform = {};
@@ -139,11 +139,11 @@ void GuiModelSpawner::process(GameEngine& engine)
 				}
 			}
 			Object& spawned_object = engine.spawn_object(std::move(object));
-			engine.get_ecs().get_transformation(spawned_object.get_id())
+			engine.get_ecs().transforms().get_transformation(spawned_object.get_id())
 				.set_transform(loaded_model.onload_transform.get_mat4());
 			engine.attach_renderables(spawned_object.get_id(), std::move(renderables));
 			engine.get_ecs().add_mesh_query_body(spawned_object.get_id());
-			engine.get_ecs().add_clickable_entity(spawned_object.get_id());
+			engine.get_ecs().clickables().add_clickable_entity(spawned_object.get_id());
 			return;
 		}
 
@@ -163,12 +163,12 @@ void GuiModelSpawner::process(GameEngine& engine)
 				for (auto& renderable : loaded_mesh.renderables)
 					renderable.local_transform = {};
 			}
-			engine.get_ecs().get_transformation(object.get_id())
+			engine.get_ecs().transforms().get_transformation(object.get_id())
 				.set_transform(object_transform);
 			engine.attach_renderables(
 				object.get_id(), std::move(loaded_mesh.renderables), loaded_mesh.skeleton_id);
 			engine.get_ecs().add_mesh_query_body(object.get_id());
-			engine.get_ecs().add_clickable_entity(object.get_id());
+			engine.get_ecs().clickables().add_clickable_entity(object.get_id());
 		}
 	}
 }

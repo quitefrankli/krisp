@@ -115,8 +115,8 @@ void PlayerCharacter::pre_update(const Keyboard& keyboard, const Camera& camera,
 	{
 		moving = false;
 		jump_requested = false;
-		if (ecs.has_character_controller(get_id()))
-			ecs.set_character_desired_velocity(get_id(), Maths::zero_vec);
+		if (ecs.physics().has_character_controller(get_id()))
+			ecs.physics().set_character_desired_velocity(get_id(), Maths::zero_vec);
 		return;
 	}
 
@@ -156,20 +156,20 @@ void PlayerCharacter::pre_update(const Keyboard& keyboard, const Camera& camera,
 		forward_pressed, backward_pressed, right_pressed, left_pressed, forward, right);
 	moving = glm::length2(direction) > Maths::ACCEPTABLE_FLOATING_PT_DIFF;
 	if (moving)
-		ecs.get_transformation(get_id()).set_rotation(Maths::Vec2Rot(forward));
+		ecs.transforms().get_transformation(get_id()).set_rotation(Maths::Vec2Rot(forward));
 	update_movement(ecs, direction * definition.movement_speed, delta_secs);
 
 	bool launched = false;
 	if (delta_secs > 0.0f && jump_requested)
 	{
-		if (ecs.has_character_controller(get_id())
-			&& ecs.is_character_grounded(get_id()))
-			launched = ecs.launch_character(get_id(), definition.jump_speed);
+		if (ecs.physics().has_character_controller(get_id())
+			&& ecs.physics().is_character_grounded(get_id()))
+			launched = ecs.physics().launch_character(get_id(), definition.jump_speed);
 		jump_requested = false;
 	}
 
-	const bool has_controller = ecs.has_character_controller(get_id());
-	const bool grounded = has_controller && ecs.is_character_grounded(get_id());
+	const bool has_controller = ecs.physics().has_character_controller(get_id());
+	const bool grounded = has_controller && ecs.physics().is_character_grounded(get_id());
 	const bool airborne = launched || (has_controller && !grounded);
 	const bool landed = was_airborne && grounded;
 	was_airborne = airborne;
@@ -177,7 +177,7 @@ void PlayerCharacter::pre_update(const Keyboard& keyboard, const Camera& camera,
 	bool action_playing = false;
 	if (animation_skeleton && action_animation)
 	{
-		const auto playback = ecs.get_animation_playback(*animation_skeleton);
+		const auto playback = ecs.animations().get_animation_playback(*animation_skeleton);
 		action_playing = playback && playback->animation_id == *action_animation;
 		if (action_playing && locomotion_animations && playback
 			&& !playback->looping && !playback->paused && playback->speed > 0.0f)
@@ -205,7 +205,7 @@ void PlayerCharacter::pre_update(const Keyboard& keyboard, const Camera& camera,
 		else if (airborne && animations.fall)
 		{
 			const glm::vec3 velocity = has_controller
-				? ecs.get_character_velocity(get_id()) : Maths::zero_vec;
+				? ecs.physics().get_character_velocity(get_id()) : Maths::zero_vec;
 			const bool descending = velocity.y <= 0.0f;
 			const bool takeoff_action_playing = action_playing
 				&& animations.jump_start && action_animation == animations.jump_start;
@@ -230,7 +230,7 @@ void PlayerCharacter::pre_update(const Keyboard& keyboard, const Camera& camera,
 
 void PlayerCharacter::set_noclip_enabled(ECS& ecs, bool enabled)
 {
-	if (ecs.has_character_controller(get_id())) ecs.set_character_noclip(get_id(), enabled);
+	if (ecs.physics().has_character_controller(get_id())) ecs.physics().set_character_noclip(get_id(), enabled);
 	else fallback_noclip = enabled;
 	jump_requested = false;
 	was_airborne = false;
@@ -238,20 +238,20 @@ void PlayerCharacter::set_noclip_enabled(ECS& ecs, bool enabled)
 
 bool PlayerCharacter::is_noclip_enabled(const ECS& ecs) const
 {
-	return ecs.has_character_controller(get_id()) ? ecs.is_character_noclip(get_id()) : fallback_noclip;
+	return ecs.physics().has_character_controller(get_id()) ? ecs.physics().is_character_noclip(get_id()) : fallback_noclip;
 }
 
 void PlayerCharacter::update_movement(
 	ECS& ecs, const glm::vec3 desired_velocity, const float delta_secs)
 {
-	if (ecs.has_character_controller(get_id()))
+	if (ecs.physics().has_character_controller(get_id()))
 	{
-		ecs.set_character_desired_velocity(get_id(), desired_velocity);
+		ecs.physics().set_character_desired_velocity(get_id(), desired_velocity);
 		return;
 	}
 	if (fallback_noclip)
 	{
-		ecs.set_position(get_id(), ecs.get_position(get_id()) + desired_velocity * delta_secs);
+		ecs.transforms().set_position(get_id(), ecs.transforms().get_position(get_id()) + desired_velocity * delta_secs);
 		return;
 	}
 	resolve_horizontal_movement(ecs, desired_velocity * delta_secs);
@@ -264,7 +264,7 @@ void PlayerCharacter::resolve_horizontal_movement(ECS& ecs, glm::vec3 displaceme
 	if (distance <= Maths::ACCEPTABLE_FLOATING_PT_DIFF)
 		return;
 	const glm::vec3 direction = displacement / distance;
-	const glm::vec3 position = ecs.get_transformation(get_id()).get_position();
+	const glm::vec3 position = ecs.transforms().get_transformation(get_id()).get_position();
 	// Three probes approximate the controller capsule's lower, middle, and upper
 	// sections. A blocked move is projected along the contact normal for sliding.
 	for (const float height : { definition.capsule_radius, definition.capsule_height * 0.5f,
@@ -273,7 +273,7 @@ void PlayerCharacter::resolve_horizontal_movement(ECS& ecs, glm::vec3 displaceme
 		const glm::vec3 probe_origin = position + Maths::up_vec * height;
 		Maths::Ray ray(probe_origin, direction);
 		ray.length = distance + definition.capsule_radius;
-		const auto hit = ecs.PhysicsSystem::raycast(ray, get_id());
+		const auto hit = ecs.physics().raycast(ray, get_id());
 		if (!hit.bCollided || glm::distance(probe_origin, hit.intersection) > ray.length)
 			continue;
 		glm::vec3 normal = position - hit.intersection;
@@ -284,17 +284,17 @@ void PlayerCharacter::resolve_horizontal_movement(ECS& ecs, glm::vec3 displaceme
 		displacement -= normal * glm::dot(displacement, normal);
 		break;
 	}
-	ecs.get_transformation(get_id()).set_position(position + displacement);
+	ecs.transforms().get_transformation(get_id()).set_position(position + displacement);
 }
 
 void PlayerCharacter::snap_to_ground(ECS& ecs)
 {
-	auto& transform = ecs.get_transformation(get_id());
+	auto& transform = ecs.transforms().get_transformation(get_id());
 	Maths::Ray ray(
 		transform.get_position() + Maths::up_vec * definition.ground_snap_distance,
 		-Maths::up_vec);
 	ray.length = definition.ground_snap_distance + definition.capsule_height;
-	const auto hit = ecs.PhysicsSystem::raycast(ray, get_id());
+	const auto hit = ecs.physics().raycast(ray, get_id());
 	if (hit.bCollided && glm::distance(ray.origin, hit.intersection) <= ray.length)
 	{
 		auto position = transform.get_position();

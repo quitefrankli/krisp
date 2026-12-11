@@ -127,15 +127,15 @@ RenderSkeletonDefinitionPtr GameEngine::get_render_skeleton_definition(
 
 void GameEngine::refresh_render_topology()
 {
-	const auto revision = ecs.get_renderable_topology_revision();
+	const auto revision = ecs.renderables().get_renderable_topology_revision();
 	if (render_topology_revision == revision)
 		return;
 
 	render_topology_renderables.clear();
 	std::vector<SkeletonID> attached_skeletons;
-	for (const RenderableID id : ecs.get_renderable_ids())
+	for (const RenderableID id : ecs.renderables().get_renderable_ids())
 	{
-		const auto& attachment = ecs.get_renderable(id);
+		const auto& attachment = ecs.renderables().get_renderable(id);
 		if (attachment.skeleton_id)
 			attached_skeletons.push_back(*attachment.skeleton_id);
 		render_topology_renderables.push_back(get_renderable_definition(id, attachment));
@@ -147,13 +147,13 @@ void GameEngine::refresh_render_topology()
 	render_topology_skeletons.clear();
 	for (const SkeletonID id : attached_skeletons)
 		render_topology_skeletons.push_back(get_render_skeleton_definition(
-			id, ecs.get_skeletal_component(id).snapshot_render_state()));
+			id, ecs.skeletons().get_skeletal_component(id).snapshot_render_state()));
 
 	std::erase_if(renderable_definitions, [this](const auto& entry) {
-		return !ecs.has_renderable(entry.first);
+		return !ecs.renderables().has_renderable(entry.first);
 	});
 	std::erase_if(render_skeleton_definitions, [this](const auto& entry) {
-		return !ecs.has_skeleton(entry.first);
+		return !ecs.skeletons().has_skeleton(entry.first);
 	});
 	render_topology_revision = revision;
 }
@@ -177,30 +177,30 @@ RenderFrame GameEngine::build_render_frame()
 	for (const auto& definition : render_topology_renderables)
 		frame.renderables.push_back({
 			.definition = definition,
-			.model_transform = ecs.get_renderable_transform(definition->id),
-			.visible = ecs.get_renderable_visibility(definition->id),
+			.model_transform = ecs.renderables().get_renderable_transform(definition->id),
+			.visible = ecs.renderables().get_renderable_visibility(definition->id),
 		});
 
 	frame.skeletons.reserve(render_topology_skeletons.size());
 	for (const auto& definition : render_topology_skeletons)
 		frame.skeletons.push_back({
 			.definition = definition,
-			.local_transforms = ecs.get_skeletal_component(definition->id).snapshot_local_transforms(),
+			.local_transforms = ecs.skeletons().get_skeletal_component(definition->id).snapshot_local_transforms(),
 		});
 
-	ecs.prepare_render_data(frame.particles);
-	const auto light_ids = ecs.get_light_source_ids();
+	ecs.particles().prepare_render_data(frame.particles);
+	const auto light_ids = ecs.lights().get_light_source_ids();
 	frame.lights.reserve(light_ids.size());
 	for (const ObjectID light_id : light_ids)
 	{
 		if (!ecs.has_object(light_id))
 			throw std::runtime_error(
 				"GameEngine::build_render_frame: light object is missing");
-		const LightComponent* component = ecs.get_light_component(light_id);
+		const LightComponent* component = ecs.lights().get_light_component(light_id);
 		validate_light_component(*component);
 		frame.lights.push_back(RenderLightState{
 			.object_id = light_id,
-			.position = glm::vec3(ecs.get_transform(light_id)[3]),
+			.position = glm::vec3(ecs.transforms().get_transform(light_id)[3]),
 			.intensity = component->intensity,
 			.color = component->color,
 			.enabled = component->enabled,

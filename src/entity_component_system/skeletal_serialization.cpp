@@ -1,6 +1,6 @@
 #include "skeletal.hpp"
-#include "ecs.hpp"
-#include "resource_loader/asset_registry.hpp"
+#include "renderable_system.hpp"
+#include "transformation_system.hpp"
 #include "serialization/serialization_helpers.hpp"
 #include "serialization/resource_provenance.hpp"
 #include "serialization/scene_resources.hpp"
@@ -125,7 +125,7 @@ void SkeletalSystem::serialize(Serializer& out, SceneResourceWriter& resources) 
 	for (const auto id : ids) {
 		auto entry = entries.append_map();
 		entry.write("skeleton_id", id.get_underlying());
-		if (const auto* provenance = get_ecs().provenance().skeleton(id)) {
+		if (const auto* provenance = resource_provenance->skeleton(id)) {
 			auto source = entry.map("imported_source");
 			resources.write_imported_source(source, *provenance);
 			continue;
@@ -149,10 +149,10 @@ void SkeletalSystem::serialize(Serializer& out, SceneResourceWriter& resources) 
 	std::ranges::sort(entities);
 	for (const auto entity : entities) {
 		const auto& attachment = bone_attachments.at(entity);
-		const auto& source = get_ecs().get_renderable(attachment.source_renderable);
-		if (get_ecs().is_transient_transformation(entity)
+		const auto& source = renderables->get_renderable(attachment.source_renderable);
+		if (transforms->is_transient_transformation(entity)
 			|| (source.object_id
-				&& get_ecs().is_transient_transformation(*source.object_id)))
+				&& transforms->is_transient_transformation(*source.object_id)))
 		{
 			continue;
 		}
@@ -176,7 +176,7 @@ void SkeletalSystem::deserialize(const Deserializer& in, SceneResourceReader& re
 		const SkeletonID saved_id(entry.read<std::uint64_t>("skeleton_id"));
 		const auto fields = entry.keys();
 		if (std::ranges::find(fields, "imported_source") != fields.end()) {
-			const auto restored_id = get_ecs().provenance().find_skeleton(
+			const auto restored_id = resource_provenance->find_skeleton(
 				resources.read_imported_source(entry.child("imported_source")));
 			if (!restored_id || !skeletons.contains(*restored_id))
 				throw SerializationError("Missing imported skeleton resource at " + entry.path());
@@ -213,7 +213,7 @@ void SkeletalSystem::deserialize(const Deserializer& in, SceneResourceReader& re
 	}
 	for (const auto& [id, _] : skeletons)
 		if (!restored.contains(id))
-			get_ecs().provenance().erase_skeleton(id);
+			resource_provenance->erase_skeleton(id);
 	skeletons = std::move(restored);
 	bone_attachments.clear();
 }
@@ -230,11 +230,11 @@ void SkeletalSystem::deserialize_bone_attachments(const Deserializer& in, SceneR
 		const Entity entity(entry.read<std::uint64_t>("entity_id"));
 		const auto source_id = resources.read_renderable_id(
 			RenderableID(entry.read<std::uint64_t>("source_renderable_id")));
-		if (!get_ecs().has_transformation(entity))
+		if (!transforms->has_transformation(entity))
 			throw SerializationError("Unknown attached entity at " + entry.path());
-		if (!get_ecs().has_renderable(source_id))
+		if (!renderables->has_renderable(source_id))
 			throw SerializationError("Unknown source renderable at " + entry.path());
-		const auto& source = get_ecs().get_renderable(source_id);
+		const auto& source = renderables->get_renderable(source_id);
 		if (!source.skeleton_id || !skeletons.contains(*source.skeleton_id))
 			throw SerializationError("Source renderable has no valid skeleton at " + entry.path());
 		const auto& bones = skeletons.at(*source.skeleton_id).get_bones();
@@ -264,7 +264,7 @@ void SkeletalAnimationSystem::serialize(Serializer& out, SceneResourceWriter& re
 		const auto& animation = animations.at(id);
 		auto entry = animations_out.append_map();
 		entry.write("animation_id", id.get_underlying());
-		if (const auto* provenance = get_ecs().provenance().animation(id)) {
+		if (const auto* provenance = resource_provenance->animation(id)) {
 			auto source = entry.map("imported_source");
 			resources.write_imported_source(source, *provenance);
 			write_joint_order(entry, animation.joint_order);
@@ -300,7 +300,7 @@ void SkeletalAnimationSystem::serialize(Serializer& out, SceneResourceWriter& re
 		if (state == animation_states.end())
 			throw SerializationError("Missing active animation state");
 		auto entry = active_out.append_map();
-		if (const auto* provenance = get_ecs().provenance().skeleton(skeleton_id))
+		if (const auto* provenance = resource_provenance->skeleton(skeleton_id))
 		{
 			auto source = entry.map("imported_skeleton_source");
 			resources.write_imported_source(source, *provenance);
@@ -329,7 +329,7 @@ void SkeletalAnimationSystem::deserialize(const Deserializer& in, SceneResourceR
 		if (std::ranges::find(fields, "imported_source") != fields.end()) {
 			const auto provenance = resources.read_imported_source(entry.child("imported_source"));
 			const auto saved_joint_order = read_joint_order(entry);
-			auto restored_id = get_ecs().provenance().find_animation(provenance);
+			auto restored_id = resource_provenance->find_animation(provenance);
 			const auto matches_saved_order = [&](const AnimationID candidate)
 			{
 				const auto animation = animations.find(candidate);
@@ -342,13 +342,12 @@ void SkeletalAnimationSystem::deserialize(const Deserializer& in, SceneResourceR
 			// were rebuilt.  Standalone animation files need to be imported against
 			// one of the restored scene skeletons here.
 			if (!restored_id) {
-				for (const auto skeleton_id : get_ecs().get_skeleton_ids()) {
-					const auto& bones = get_ecs().get_skeletal_component(skeleton_id).get_bones();
+				for (const auto skeleton_id : skeletons->get_skeleton_ids()) {
+					const auto& bones = skeletons->get_skeletal_component(skeleton_id).get_bones();
 					if (joint_order(bones) != saved_joint_order)
 						continue;
 					try {
-						const auto loaded = get_ecs().assets().restore_animations(
-							get_ecs(), provenance, skeleton_id);
+						const auto loaded = resources.restore_animations(provenance, skeleton_id);
 						for (const auto candidate : loaded.animations)
 							if (matches_saved_order(candidate))
 							{
@@ -359,7 +358,7 @@ void SkeletalAnimationSystem::deserialize(const Deserializer& in, SceneResourceR
 						continue;
 					}
 					if (!restored_id)
-						restored_id = get_ecs().provenance().find_animation(provenance);
+						restored_id = resource_provenance->find_animation(provenance);
 					if (restored_id && matches_saved_order(*restored_id))
 						break;
 					restored_id.reset();
@@ -402,7 +401,7 @@ void SkeletalAnimationSystem::deserialize(const Deserializer& in, SceneResourceR
 		const auto fields = entry.keys();
 		std::optional<SkeletonID> imported_skeleton;
 		if (std::ranges::find(fields, "imported_skeleton_source") != fields.end()) {
-			imported_skeleton = get_ecs().provenance().find_skeleton(
+			imported_skeleton = resource_provenance->find_skeleton(
 				resources.read_imported_source(entry.child("imported_skeleton_source")));
 			if (!imported_skeleton)
 				throw SerializationError("Missing imported skeleton resource at " + entry.path());
@@ -421,7 +420,7 @@ void SkeletalAnimationSystem::deserialize(const Deserializer& in, SceneResourceR
 			throw SerializationError("Unknown animation ID at $.skeletal_animation_system.active_animations["
 				+ std::to_string(index) + "].animation_id");
 		try {
-			const auto& bones = get_ecs().get_skeletal_component(skeleton_id).get_bones();
+			const auto& bones = skeletons->get_skeletal_component(skeleton_id).get_bones();
 			if (animation->second.bone_animations.size() != bones.size()
 				|| animation->second.rig_signature != make_skeletal_rig_signature(bones)
 				|| (!animation->second.joint_order.empty()

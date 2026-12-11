@@ -131,8 +131,8 @@ void GuiAnimationSelector::process(GameEngine& engine)
 	if (const auto* selected_object = engine.get_gizmo().get_selected_object())
 	{
 		std::vector<SkeletonID> skeletons;
-		for (const RenderableID id : engine.get_ecs().get_renderable_ids(selected_object->get_id()))
-			if (const auto skeleton = engine.get_ecs().get_renderable(id).skeleton_id)
+		for (const RenderableID id : engine.get_ecs().renderables().get_renderable_ids(selected_object->get_id()))
+			if (const auto skeleton = engine.get_ecs().renderables().get_renderable(id).skeleton_id)
 				skeletons.push_back(*skeleton);
 		std::ranges::sort(skeletons);
 		skeletons.erase(std::ranges::unique(skeletons).begin(), skeletons.end());
@@ -152,9 +152,9 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		if (selected_skeleton)
 		{
 			const auto rig_signature = make_skeletal_rig_signature(
-				engine.get_ecs().get_skeletal_component(*selected_skeleton).get_bones());
+				engine.get_ecs().skeletons().get_skeletal_component(*selected_skeleton).get_bones());
 			animation_choices = animation_choices_for_rig(
-				engine.get_ecs().get_skeletal_animations(), rig_signature);
+				engine.get_ecs().animations().get_skeletal_animations(), rig_signature);
 		}
 		else
 			animation_choices.clear();
@@ -172,7 +172,7 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		auto request = std::move(*pending_animation_file);
 		pending_animation_file.reset();
 		bool animation_choices_changed = false;
-		if (!engine.get_ecs().has_skeleton(request.skeleton))
+		if (!engine.get_ecs().skeletons().has_skeleton(request.skeleton))
 		{
 			load_error = report_resource_load_error(
 				"Animation Selector failed to load animation file",
@@ -181,8 +181,8 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		else
 		{
 			const auto rig_signature = make_skeletal_rig_signature(
-				engine.get_ecs().get_skeletal_component(request.skeleton).get_bones());
-			const auto& animations = engine.get_ecs().get_skeletal_animations();
+				engine.get_ecs().skeletons().get_skeletal_component(request.skeleton).get_bones());
+			const auto& animations = engine.get_ecs().animations().get_skeletal_animations();
 			const auto animation_source = "animations/" + request.path;
 			if (animation_source_is_loaded(animations, rig_signature, animation_source))
 			{
@@ -214,9 +214,9 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		if (animation_choices_changed && selected_skeleton == request.skeleton)
 		{
 			const auto rig_signature = make_skeletal_rig_signature(
-				engine.get_ecs().get_skeletal_component(request.skeleton).get_bones());
+				engine.get_ecs().skeletons().get_skeletal_component(request.skeleton).get_bones());
 			animation_choices = animation_choices_for_rig(
-				engine.get_ecs().get_skeletal_animations(), rig_signature);
+				engine.get_ecs().animations().get_skeletal_animations(), rig_signature);
 		}
 	}
 
@@ -237,9 +237,9 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		should_play = false;
 		if (!selected_skeleton || !selected_animation)
 			return;
-		if (engine.get_ecs().play_animation(*selected_skeleton, *selected_animation, loop))
+		if (engine.get_ecs().animations().play_animation(*selected_skeleton, *selected_animation, loop))
 		{
-			engine.get_ecs().set_animation_speed(*selected_skeleton, playback_speed);
+			engine.get_ecs().animations().set_animation_speed(*selected_skeleton, playback_speed);
 			load_error.reset();
 			playback_active = true;
 		}
@@ -256,46 +256,46 @@ void GuiAnimationSelector::process(GameEngine& engine)
 	{
 		should_stop = false;
 		if (selected_skeleton)
-			engine.get_ecs().stop_animation(*selected_skeleton);
+			engine.get_ecs().animations().stop_animation(*selected_skeleton);
 	}
 
 	if (pause_request)
 	{
 		if (selected_skeleton)
-			engine.get_ecs().set_animation_paused(*selected_skeleton, *pause_request);
+			engine.get_ecs().animations().set_animation_paused(*selected_skeleton, *pause_request);
 		pause_request.reset();
 	}
 
 	if (loop_request)
 	{
 		if (selected_skeleton)
-			engine.get_ecs().set_animation_looping(*selected_skeleton, *loop_request);
+			engine.get_ecs().animations().set_animation_looping(*selected_skeleton, *loop_request);
 		loop_request.reset();
 	}
 
 	if (speed_request)
 	{
 		if (selected_skeleton)
-			engine.get_ecs().set_animation_speed(*selected_skeleton, *speed_request);
+			engine.get_ecs().animations().set_animation_speed(*selected_skeleton, *speed_request);
 		speed_request.reset();
 	}
 
 	if (pending_step_secs != 0.0f)
 	{
 		if (selected_skeleton)
-			engine.get_ecs().step_animation(*selected_skeleton, pending_step_secs);
+			engine.get_ecs().animations().step_animation(*selected_skeleton, pending_step_secs);
 		pending_step_secs = 0.0f;
 	}
 
 	if (seek_request_secs)
 	{
 		if (selected_skeleton)
-			engine.get_ecs().seek_animation(*selected_skeleton, *seek_request_secs);
+			engine.get_ecs().animations().seek_animation(*selected_skeleton, *seek_request_secs);
 		seek_request_secs.reset();
 	}
 
 	const auto playback = selected_skeleton
-		? engine.get_ecs().get_animation_playback(*selected_skeleton)
+		? engine.get_ecs().animations().get_animation_playback(*selected_skeleton)
 		: std::nullopt;
 	playback_active = playback.has_value();
 	if (playback)
@@ -320,8 +320,8 @@ void GuiAnimationSelector::process(GameEngine& engine)
 		paused = false;
 		elapsed_secs = 0.0f;
 		duration_secs = selected_animation
-			&& engine.get_ecs().get_skeletal_animations().contains(*selected_animation)
-			? engine.get_ecs().get_animation_duration(*selected_animation)
+			&& engine.get_ecs().animations().get_skeletal_animations().contains(*selected_animation)
+			? engine.get_ecs().animations().get_animation_duration(*selected_animation)
 			: 0.0f;
 	}
 }

@@ -6,22 +6,19 @@
 class ClickableSystem
 {
 public:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	ClickableSystem(const ObjectRegistry& objects, const PhysicsSystem& physics) :
+		entities(objects, physics, "Clickable", "clickable_system") {}
 
-	void add_clickable_entity(EntityID id) { entities.add(get_ecs(), id); }
+	void add_clickable_entity(EntityID id) { entities.add(id); }
 	void remove_clickable_entity(EntityID id) { entities.remove(id); }
 
 	DetectedEntityCollision check_any_entity_clicked(const Maths::Ray& ray) const
 	{
-		return entities.raycast(get_ecs(), ray);
+		return entities.raycast(ray);
 	}
 	void serialize(Serializer& out) const { entities.serialize(out); }
-	void deserialize(const Deserializer& in) { entities.deserialize(get_ecs(), in); }
-
-protected:
-	void remove_entity(EntityID id) { entities.remove(id); }
+	void deserialize(const Deserializer& in) { entities.deserialize(in); }
 
 private:
-	PickableEntities entities{"Clickable", "clickable_system"};
+	PickableEntities entities;
 };

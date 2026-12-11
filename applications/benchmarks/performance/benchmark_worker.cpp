@@ -206,14 +206,14 @@ public:
 			spawn_cubes(engine);
 		engine.set_game_mode(options.interactive ? EGameMode::EDITOR : EGameMode::NORMAL);
 		if (!options.interactive
-			&& engine.get_ecs().get_renderable_ids().size() != state.scenario.at("renderables").get<size_t>())
+			&& engine.get_ecs().renderables().get_renderable_ids().size() != state.scenario.at("renderables").get<size_t>())
 			throw std::runtime_error("Scene renderable count differs from the workload definition");
 		size_t shadow_casting_lights = 0;
 		Json lighting = Json::array();
-		for (const auto id : engine.get_ecs().get_light_source_ids())
+		for (const auto id : engine.get_ecs().lights().get_light_source_ids())
 		{
-			const auto& light = *engine.get_ecs().get_light_component(id);
-			const auto position = engine.get_ecs().get_transformation(id).get_position();
+			const auto& light = *engine.get_ecs().lights().get_light_component(id);
+			const auto position = engine.get_ecs().transforms().get_transformation(id).get_position();
 			lighting.push_back({{"position", {position.x, position.y, position.z}},
 				{"intensity", light.intensity}, {"color", {light.color.r, light.color.g, light.color.b}},
 				{"enabled", light.enabled}, {"casts_shadow", light.casts_shadow}});
@@ -248,7 +248,7 @@ public:
 			if (options.scenario == "moving-transforms")
 			{
 				const auto rotation = BenchmarkScene::rotation_for_tick(engine.get_simulation_tick());
-				for (const auto id : moving) engine.get_ecs().get_transformation(id).set_rotation(rotation);
+				for (const auto id : moving) engine.get_ecs().transforms().get_transformation(id).set_rotation(rotation);
 			}
 			return;
 		}
@@ -300,7 +300,7 @@ public:
 		{
 			const auto tick = engine.get_simulation_tick() - first_measured_tick.value_or(0);
 			const auto rotation = BenchmarkScene::rotation_for_tick(tick);
-			for (const auto id : moving) engine.get_ecs().get_transformation(id).set_rotation(rotation);
+			for (const auto id : moving) engine.get_ecs().transforms().get_transformation(id).set_rotation(rotation);
 		}
 		if (now >= end)
 		{
@@ -322,17 +322,17 @@ private:
 	void light(GameEngine& engine, glm::vec3 position, float intensity, bool shadows)
 	{
 		auto& object = engine.spawn_object<Object>();
-		engine.get_ecs().get_transformation(object.get_id()).set_position(position);
-		engine.get_ecs().add_light_source(object.get_id(), LightComponent{.intensity = intensity, .casts_shadow = shadows});
+		engine.get_ecs().transforms().get_transformation(object.get_id()).set_position(position);
+		engine.get_ecs().lights().add_light_source(object.get_id(), LightComponent{.intensity = intensity, .casts_shadow = shadows});
 	}
 
 	void spawn_cubes(GameEngine& engine)
 	{
 		auto& ecs = engine.get_ecs();
-		const auto mesh = ecs.get_mesh_system().add(MeshFactory::cube());
+		const auto mesh = ecs.meshes().add(MeshFactory::cube());
 		std::array<MaterialHandle, 8> materials;
 		for (size_t i = 0; i < materials.size(); ++i)
-			materials[i] = ecs.get_material_system().add(std::make_unique<PbrMaterial>(
+			materials[i] = ecs.materials().add(std::make_unique<PbrMaterial>(
 				glm::vec4(0.2f + static_cast<float>(i) * 0.08f, 0.4f, 0.65f, 1.0f), 0.0f, 0.6f));
 		for (int i = 0; i < options.count; ++i)
 		{
@@ -340,7 +340,7 @@ private:
 			const auto id = object.get_id();
 			engine.attach_renderable(id, Renderable{.name = "Measured primitive", .mesh_owner = mesh,
 				.material_owners = {materials[i % materials.size()]}});
-			auto& transform = ecs.get_transformation(id);
+			auto& transform = ecs.transforms().get_transformation(id);
 			transform.set_position(BenchmarkScene::cube_position(i));
 			transform.set_scale(glm::vec3(0.3f));
 			moving.push_back(id);
@@ -348,7 +348,7 @@ private:
 		auto& floor = engine.spawn_object<Object>();
 		engine.attach_renderable(floor.get_id(), Renderable{.name = "Measured floor", .casts_shadow = false,
 			.mesh_owner = mesh, .material_owners = {materials.front()}});
-		auto& transform = ecs.get_transformation(floor.get_id());
+		auto& transform = ecs.transforms().get_transformation(floor.get_id());
 		transform.set_position({0.0f, -0.2f, 0.0f});
 		transform.set_scale({18.0f, 0.1f, 18.0f});
 		light(engine, {0.0f, 32.0f, 0.0f}, 5120.0f, options.scenario == "point-shadows");
@@ -392,7 +392,7 @@ private:
 		for (int i = 0; i < instances; ++i)
 		{
 			auto& object = engine.spawn_object<Object>();
-			auto& transform = engine.get_ecs().get_transformation(object.get_id());
+			auto& transform = engine.get_ecs().transforms().get_transformation(object.get_id());
 			transform.set_transform(model.onload_transform.get_mat4());
 			transform.set_scale(glm::vec3(asset.value("import_scale", 1.0f)));
 			if (!environment) transform.set_position({(static_cast<float>(i % 8) - 3.5f) * 1.5f, 0.0f, (static_cast<float>(i / 8) - 3.5f) * 1.5f});

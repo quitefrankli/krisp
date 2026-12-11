@@ -102,12 +102,12 @@ TEST_F(CameraTests, following_can_frame_target_to_the_left_with_a_horizontal_foc
 {
 	Object target;
 	ecs.add_object(target);
-	ecs.set_position(target.get_id(), { 4.0f, 2.0f, 3.0f });
+	ecs.transforms().set_position(target.get_id(), { 4.0f, 2.0f, 3.0f });
 
 	camera.follow(target, { 0.0f, 1.0f, 0.0f }, 1.25f);
 
 	EXPECT_TRUE(glm_equal(camera.get_focus(), { 5.25f, 3.0f, 3.0f }));
-	const glm::vec3 target_in_camera_space = camera.get_view() * glm::vec4(ecs.get_position(target.get_id()), 1.0f);
+	const glm::vec3 target_in_camera_space = camera.get_view() * glm::vec4(ecs.transforms().get_position(target.get_id()), 1.0f);
 	EXPECT_NEAR(target_in_camera_space.x, -1.25f, 0.001f);
 }
 
@@ -115,15 +115,15 @@ TEST_F(CameraTests, horizontal_follow_framing_remains_camera_relative_after_orbi
 {
 	Object target;
 	ecs.add_object(target);
-	ecs.set_position(target.get_id(), { 4.0f, 2.0f, 3.0f });
+	ecs.transforms().set_position(target.get_id(), { 4.0f, 2.0f, 3.0f });
 	camera.follow(target, { 0.0f, 1.0f, 0.0f }, 1.25f);
 
 	camera.rotate_camera({ 0.03f, -0.02f }, 0.1f);
-	const glm::vec3 camera_right = ecs.get_rotation(camera.focus_obj->get_id()) * Maths::right_vec;
+	const glm::vec3 camera_right = ecs.transforms().get_rotation(camera.focus_obj->get_id()) * Maths::right_vec;
 	camera.update_follow();
 
-	EXPECT_TRUE(glm_equal(camera.get_focus(), ecs.get_position(target.get_id()) + glm::vec3(0.0f, 1.0f, 0.0f) + camera_right * 1.25f));
-	const glm::vec3 target_in_camera_space = camera.get_view() * glm::vec4(ecs.get_position(target.get_id()), 1.0f);
+	EXPECT_TRUE(glm_equal(camera.get_focus(), ecs.transforms().get_position(target.get_id()) + glm::vec3(0.0f, 1.0f, 0.0f) + camera_right * 1.25f));
+	const glm::vec3 target_in_camera_space = camera.get_view() * glm::vec4(ecs.transforms().get_position(target.get_id()), 1.0f);
 	EXPECT_NEAR(target_in_camera_space.x, -1.25f, 0.001f);
 }
 
@@ -147,7 +147,7 @@ TEST_F(CameraTests, follow_position_constraint_changes_rendered_position_without
 	EXPECT_NEAR(glm::distance(camera.get_position(), camera.get_focus()), 1.0f, 0.001f);
 	EXPECT_NEAR(glm::distance(camera.get_desired_position(), camera.get_focus()), 1.6f, 0.001f);
 
-	ecs.set_position(target.get_id(), { 2.0f, 0.0f, 0.0f });
+	ecs.transforms().set_position(target.get_id(), { 2.0f, 0.0f, 0.0f });
 	camera.update_follow();
 	EXPECT_NEAR(glm::distance(camera.get_position(), camera.get_focus()), 1.0f, 0.001f);
 	EXPECT_NEAR(glm::distance(camera.get_desired_position(), camera.get_focus()), 1.6f, 0.001f);
@@ -274,10 +274,10 @@ TEST_F(CameraTests, orbit_rotation_remains_roll_free)
 	const glm::vec3 direction = glm::normalize(camera.get_focus() - camera.get_position());
 	const glm::vec3 expected_up = glm::normalize(
 		Maths::up_vec - glm::dot(Maths::up_vec, direction) * direction);
-	const glm::vec3 camera_up = ecs.get_rotation(camera.focus_obj->get_id()) * Maths::up_vec;
+	const glm::vec3 camera_up = ecs.transforms().get_rotation(camera.focus_obj->get_id()) * Maths::up_vec;
 
 	EXPECT_TRUE(glm_equal(camera_up, expected_up));
-	EXPECT_NEAR(glm::dot(ecs.get_rotation(camera.focus_obj->get_id()) * Maths::right_vec, Maths::up_vec), 0.0f, 0.00001f);
+	EXPECT_NEAR(glm::dot(ecs.transforms().get_rotation(camera.focus_obj->get_id()) * Maths::right_vec, Maths::up_vec), 0.0f, 0.00001f);
 }
 
 TEST_F(CameraTests, pitch_is_clamped_before_world_up_becomes_singular)

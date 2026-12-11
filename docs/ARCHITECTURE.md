@@ -115,6 +115,18 @@ state and the game thread never touches Vulkan. Draw commands carry opaque
 Screenshot, recording, and loading flags are atomics on the same channel, which
 lives in `GraphicsEngineBase` next to the render-frame mailbox.
 
+## Entity component system
+
+`ECS` owns one instance of each component system (transforms, renderables,
+skeletons, animations, equipment, lights, clickables, hoverables, physics,
+particles) and exposes them through accessors such as `ecs.physics()`. Each
+system is constructed with only the systems it reads. The two back-edges, from
+renderables to the skeleton and equipment systems and from skeletons to
+animations, are `RenderableListener` and `SkeletonListener` notifications. The
+ECS keeps cross-system operations: adding and removing objects, scene
+serialization, resets and dry runs. It is not movable; a reset rebuilds the
+systems in place, so references to them remain valid.
+
 ## Engine modules
 
 Behaviour that only some applications want is packaged as an `EngineModule`

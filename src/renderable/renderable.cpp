@@ -6,7 +6,7 @@
 
 Renderable Renderable::make_default(ECS& ecs)
 {
-	return make_default(ecs, ecs.get_mesh_system().add(MeshFactory::sphere()));
+	return make_default(ecs, ecs.meshes().add(MeshFactory::sphere()));
 }
 
 MeshID Renderable::get_mesh_id() const
@@ -33,7 +33,7 @@ Renderable Renderable::make_default(ECS& ecs, MeshHandle mesh_owner)
 	Renderable renderable;
 	renderable.mesh_owner = std::move(mesh_owner);
 	renderable.material_owners.push_back(
-		ecs.get_material_system().add(MaterialFactory::fetch_preset(EMaterialPreset::DEFAULT)));
+		ecs.materials().add(MaterialFactory::fetch_preset(EMaterialPreset::DEFAULT)));
 	renderable.pipeline_render_type = ERenderType::COLOR;
 	return renderable;
 }
