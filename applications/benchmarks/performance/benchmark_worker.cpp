@@ -195,7 +195,6 @@ class Workload final : public DummyApplication
 {
 public:
 	Workload(WorkerOptions options, WorkerState& state, Json assets) : options(std::move(options)), state(state), assets(std::move(assets)) {}
-	bool allows_playerless_normal_mode() const override { return true; }
 
 	void on_begin(GameEngine& engine) override
 	{

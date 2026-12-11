@@ -1,5 +1,6 @@
 #include <camera.hpp>
 #include <config.hpp>
+#include <gui/gui_windows/gui_windows.hpp>
 #include <entity_component_system/light_source.hpp>
 #include <entity_component_system/physics/physics.hpp>
 #include <game_engine.hpp>
@@ -11,6 +12,10 @@
 #include <renderable/mesh_factory.hpp>
 #include <utility.hpp>
 
+#include "experimental.hpp"
+
+#include <GLFW/glfw3.h>
+
 #include <imgui.h>
 #include <glm/common.hpp>
 
@@ -21,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -128,6 +134,16 @@ public:
 	{
 		panel = &engine.get_gui_manager().spawn_gui<LightPanel>(
 			[this](GameEngine& game) { process_lighting(game); });
+		engine.get_gui_manager().spawn_gui<GuiMusic>(engine.get_audio_engine().create_source());
+	}
+
+	void on_key_press(GameEngine& engine, const KeyInput& key_input) override
+	{
+		if (!key_input.eq(GLFW_KEY_X, EKeyModifier::NONE, EInputAction::PRESS))
+			return;
+		if (!experimental)
+			experimental.emplace(engine);
+		experimental->process();
 	}
 
 	void on_begin(GameEngine& engine) override
@@ -350,6 +366,7 @@ private:
 	}
 
 	LightPanel* panel = nullptr;
+	std::optional<Experimental> experimental;
 	MeshHandle marker_mesh;
 	std::unordered_map<ObjectID, RenderableID> marker_renderables;
 };

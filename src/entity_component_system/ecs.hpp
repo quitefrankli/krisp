@@ -8,7 +8,6 @@
 #include "hoverable.hpp"
 #include "physics/physics.hpp"
 #include "particle_system.hpp"
-#include "tile_system.hpp"
 #include "transformation_system.hpp"
 #include "objects/object.hpp"
 #include "material_system.hpp"
@@ -34,7 +33,6 @@ class ECS :
 	public HoverableSystem,
 	public PhysicsSystem,
 	public ParticleSystem,
-	public TileSystem,
 	public TransformationSystem
 {
 public:

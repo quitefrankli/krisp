@@ -47,8 +47,7 @@ ecs_sources = files('entity_component_system/skeletal_serialization.cpp',
 					'entity_component_system/equipment.cpp',
 					'entity_component_system/physics/physics.cpp',
 					'entity_component_system/particle_system.cpp',
-					'entity_component_system/transformation_system.cpp',
-					'entity_component_system/tile_system.cpp')
+					'entity_component_system/transformation_system.cpp')
 
 audio_sources = files('audio_engine/audio_engine.cpp',
 					  'audio_engine/audio_engine_pimpl.cpp',
@@ -100,7 +99,9 @@ sources = files('runtime_performance.cpp',
 				'renderable/material_factory.cpp',
 				'renderable/renderable.cpp',
 				'renderable/mesh_factory.cpp',
-				'experimental.cpp')
+				'modules/tiles/tile_system.cpp',
+				'modules/tiles/tiles_module.cpp',
+				'modules/player/player_module.cpp')
 
 all_sources = sources + graphics_sources + ecs_sources + audio_sources
 
@@ -182,9 +183,8 @@ engine_header_files = files(
 	'entity_component_system/physics/physics.hpp',
 	'entity_component_system/renderable_system.hpp',
 	'entity_component_system/skeletal.hpp',
-	'entity_component_system/tile_system.hpp',
 	'entity_component_system/transformation_system.hpp',
-	'experimental.hpp',
+	'engine_module.hpp',
 	'game_engine.hpp',
 	'game_objects/character.hpp',
 	'game_objects/player_character.hpp',
@@ -246,6 +246,9 @@ engine_header_files = files(
 	'interface/objects.hpp',
 	'iwindow_callbacks.hpp',
 	'maths.hpp',
+	'modules/player/player_module.hpp',
+	'modules/tiles/tile_system.hpp',
+	'modules/tiles/tiles_module.hpp',
 	'objects/object.hpp',
 	'objects/objects.hpp',
 	'objects/tracker.hpp',

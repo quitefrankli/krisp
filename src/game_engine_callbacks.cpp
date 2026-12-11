@@ -1,11 +1,9 @@
 #include "game_engine.hpp"
 
 #include "camera.hpp"
-#include "game_objects/player_character.hpp"
 #include "objects/objects.hpp"
 #include "graphics_engine/graphics_engine.hpp"
 #include "analytics.hpp"
-#include "experimental.hpp"
 #include "iapplication.hpp"
 #include "interface/gizmo.hpp"
 
@@ -37,6 +35,9 @@ void GameEngine::key_callback(const KeyInput& key_input)
 
 	if (application->handle_key_input(*this, key_input))
 		return;
+	for (const auto& module : modules)
+		if (module->handle_key_input(*this, key_input))
+			return;
 
 	if (get_gui_manager().handle_key_input(key_input, game_mode == EGameMode::EDITOR))
 		return;
@@ -61,11 +62,6 @@ void GameEngine::key_callback(const KeyInput& key_input)
 		load_scene("quicksave");
 		return;
 	}
-	else if (key_input.eq(GLFW_KEY_SPACE, NONE, PRESS)
-		&& game_mode == EGameMode::NORMAL && !is_paused() && active_player)
-		active_player->request_jump();
-	else if (key_input.eq(GLFW_KEY_X, NONE, PRESS))
-		experimental->process();
 	else if (key_input.eq(GLFW_KEY_BACKSPACE, NONE, PRESS) ||
 			 key_input.eq(GLFW_KEY_DELETE, NONE, PRESS))
 		gizmo->delete_object();

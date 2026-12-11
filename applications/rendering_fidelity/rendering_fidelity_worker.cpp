@@ -281,7 +281,6 @@ public:
 		options(std::move(options)), capture_session(std::move(capture_session))
 	{
 	}
-	bool allows_playerless_normal_mode() const override { return true; }
 
 	void on_begin(GameEngine &engine) override
 	{

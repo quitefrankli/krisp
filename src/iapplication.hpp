@@ -24,9 +24,6 @@ public:
 	// Called once before the graphics render thread starts. Register all game
 	// UI here; the application never owns the ImGui context.
 	virtual void create_ui(GameEngine&, ApplicationUiManager&) {}
-	// Non-character applications can opt into NORMAL mode without camera
-	// follow or player locomotion.
-	virtual bool allows_playerless_normal_mode() const { return false; }
 	// Return true to consume a key before default engine shortcuts and gameplay input.
 	virtual bool handle_key_input(GameEngine&, const KeyInput&) { return false; }
 	virtual void on_key_press(GameEngine& engine, const KeyInput& key_input) = 0;

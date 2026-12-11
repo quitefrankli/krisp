@@ -9,13 +9,14 @@
 #include <functional>
 
 class ECS;
+class TileSystem;
 
 class Board
 {
 public:
 	using PieceSpawner = std::function<Piece&(std::vector<Renderable>, Piece::Type, Piece::Side)>;
 
-	Board(PieceSpawner spawner, ECS& ecs);
+	Board(PieceSpawner spawner, ECS& ecs, TileSystem& tiles);
 
 	std::unordered_map<Piece::Type, Piece*> pieces;
 };

@@ -79,13 +79,15 @@ using TileSets = std::unordered_map<TileSetID, TileSet>;
 class Serializer;
 class Deserializer;
 
+// Square tile grids in the XZ plane. Tile objects come from the spawner and
+// are hoverable; other objects can occupy one tile per tileset.
 class TileSystem
 {
 public:
 	using TileObjectSpawner = std::function<Object&()>;
 
-	// called by game engine
-	void set_tile_spawner(TileObjectSpawner spawner) { tile_spawner = std::move(spawner); }
+	explicit TileSystem(ECS& ecs, TileObjectSpawner tile_spawner = {})
+		: ecs(&ecs), tile_spawner(std::move(tile_spawner)) {}
 
 	void spawn_tileset(int rows, int cols, float cell_size, const TileSetID& tileset_id = {});
 	void move_to_tile(const TileCoord& coord, const ObjectID& object_id, const TileSetID& tileset_id = {});
@@ -97,22 +99,15 @@ public:
 	glm::vec3 get_tile_center(const TileCoord& coord, const TileSetID& tileset_id = {}) const;
 
 	void remove_entity(const ObjectID& object_id);
+	void clear() { tilesets.clear(); }
 
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
-
-	struct HoverResult
-	{
-		std::optional<ObjectID> new_hovered;
-		std::optional<ObjectID> prev_hovered;
-	};
-	HoverResult process_hover(const Maths::Ray& ray);
 	void serialize(Serializer& out) const;
+	// Replaces all tilesets. Throws SerializationError for malformed state or
+	// objects that the ECS does not hold.
 	void deserialize(const Deserializer& in);
-	
+
 private:
+	ECS* ecs;
 	TileObjectSpawner tile_spawner;
 	TileSets tilesets;
-	std::optional<ObjectID> prev_hovered;
-	std::unordered_set<ObjectID> all_tiles;
 };
