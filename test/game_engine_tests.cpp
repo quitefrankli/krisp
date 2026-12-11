@@ -1144,18 +1144,15 @@ TEST_F(GameEngineTests, model_spawner_imports_each_mesh_node_as_clickable)
 		ASSERT_EQ(renderable_ids.size(), 1u);
 		const auto& renderable = engine.get_ecs()
 			.get_renderable(renderable_ids.front()).renderable;
-		const auto& pick_data = renderable.mesh_owner->get().get_pick_data();
-		ASSERT_TRUE(pick_data.has_triangles());
-		const auto& triangle = pick_data.get_triangles().front();
-		const auto& positions = pick_data.get_positions();
+		const Mesh& mesh = renderable.mesh_owner->get();
+		const auto& indices = mesh.get_indices();
+		ASSERT_GE(indices.size(), 3u);
+		const auto positions = mesh.copy_positions();
 		const glm::mat4 model_transform = renderable.get_model_transform(
 			engine.get_ecs().get_maths_transform(object_id).get_mat4());
-		const glm::vec3 a = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[0]], 1.0f));
-		const glm::vec3 b = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[1]], 1.0f));
-		const glm::vec3 c = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[2]], 1.0f));
+		const glm::vec3 a = glm::vec3(model_transform * glm::vec4(positions[indices[0]], 1.0f));
+		const glm::vec3 b = glm::vec3(model_transform * glm::vec4(positions[indices[1]], 1.0f));
+		const glm::vec3 c = glm::vec3(model_transform * glm::vec4(positions[indices[2]], 1.0f));
 		const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a));
 		const glm::vec3 centre = (a + b + c) / 3.0f;
 
@@ -1215,7 +1212,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_mesh_and_pbr_material)
 	Renderable renderable{ .pipeline_render_type = ERenderType::COLOR,
 		.mesh_owner = mesh_owner, .material_owners = { original_owner } };
 	auto& object = spawn_renderable_object(engine, renderable);
-	engine.get_ecs().add_mesh_collider(object.get_id());
+	engine.get_ecs().add_mesh_query_body(object.get_id());
 	const auto object_id = object.get_id();
 	const std::string save_name = "krisp_scene_material_test";
 	const auto path = save_path(save_name);
@@ -1234,7 +1231,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_mesh_and_pbr_material)
 	EXPECT_EQ(restored_material.data.base_color_factor, base_color);
 	EXPECT_EQ(restored_material.data.metallic_factor, metallic);
 	EXPECT_EQ(restored_material.data.roughness_factor, roughness);
-	EXPECT_NE(engine.get_ecs().get_collider(object_id), nullptr);
+	EXPECT_TRUE(engine.get_ecs().has_rigid_body(object_id));
 	std::filesystem::remove_all(path);
 }
 
@@ -1787,7 +1784,9 @@ TEST_F(GameEngineTests, scene_load_is_visible_in_the_next_completed_snapshot)
 {
 	auto& object = engine.spawn_object<Object>();
 	const ObjectID object_id = object.get_id();
-	engine.get_ecs().add_collider(object_id, std::make_unique<BoxCollider>());
+	engine.get_ecs().add_rigid_body(object_id, RigidBodyDefinition{
+		.participation = PhysicsParticipation::QueryOnly,
+	});
 	const std::string save_name = "krisp_scene_spawn_after_ecs_test";
 	const auto path = save_path(save_name);
 	engine.save_scene(save_name);
@@ -1796,7 +1795,7 @@ TEST_F(GameEngineTests, scene_load_is_visible_in_the_next_completed_snapshot)
 	engine.main_loop(0.1f);
 	std::filesystem::remove_all(path);
 
-	EXPECT_NE(engine.get_ecs().get_collider(object_id), nullptr);
+	EXPECT_TRUE(engine.get_ecs().has_rigid_body(object_id));
 	EXPECT_TRUE(engine.get_ecs().get_renderable_ids(object_id).empty());
 }
 
@@ -1982,25 +1981,18 @@ TEST_F(GameEngineTests, failed_scene_load_leaves_the_current_scene_intact)
 	EXPECT_EQ(engine.get_object(saved_id), nullptr);
 }
 
-TEST_F(GameEngineTests, reset_scene_reregisters_transient_gizmo_colliders)
+TEST_F(GameEngineTests, reset_scene_keeps_transient_gizmo_query_bodies)
 {
 	engine.get_gizmo().init();
-	const auto count_transient = [this]() {
-		return std::ranges::count_if(engine.get_ecs().get_all_colliders(), [](const auto& entry) {
-			return entry.second.persistence == ColliderPersistence::Transient;
+	const auto count_transient_bodies = [this]() {
+		return std::ranges::count_if(engine.get_objects(), [this](const auto& entry) {
+			return entry.second->is_transient() && engine.get_ecs().has_rigid_body(entry.first);
 		});
 	};
 
-	EXPECT_EQ(count_transient(), 10);
-	for (const auto& [id, collider] : engine.get_ecs().get_all_colliders())
-		if (collider.persistence == ColliderPersistence::Transient)
-		{
-			const auto* helper = engine.get_object(id);
-			ASSERT_NE(helper, nullptr);
-			EXPECT_TRUE(helper->is_transient());
-		}
+	EXPECT_EQ(count_transient_bodies(), 10);
 	engine.reset_scene();
-	EXPECT_EQ(count_transient(), 10);
+	EXPECT_EQ(count_transient_bodies(), 10);
 }
 
 TEST_F(GameEngineTests, reset_scene_preserves_transient_helpers_and_removes_scene_objects)
@@ -2058,7 +2050,7 @@ TEST_F(GameEngineTests, scene_serialization_omits_transient_helpers)
 	EXPECT_EQ(std::ranges::find(keys, "materials"), keys.end());
 }
 
-TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_ecs_colliders)
+TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_query_bodies)
 {
 	auto& object = engine.spawn_object<Object>();
 	auto& gizmo = engine.get_gizmo();
@@ -2069,7 +2061,7 @@ TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_ecs_colliders)
 	EXPECT_TRUE(gizmo.check_collision(ray));
 }
 
-TEST_F(GameEngineTests, centre_cube_ecs_collider_preserves_corner_hit_region)
+TEST_F(GameEngineTests, centre_cube_query_body_preserves_corner_hit_region)
 {
 	auto& object = engine.spawn_object<Object>();
 	auto& gizmo = engine.get_gizmo();
@@ -2102,7 +2094,6 @@ TEST_F(GameEngineTests, reset_scene_replaces_ecs_state_and_preserves_its_address
 	auto& object = engine.spawn_object<Object>();
 	const ObjectID object_id = object.get_id();
 	engine.get_ecs().add_light_source(object.get_id(), LightComponent{});
-	engine.get_ecs().add_collider(object.get_id(), std::make_unique<BoxCollider>());
 	engine.get_ecs().add_rigid_body(object.get_id(), RigidBodyDefinition{
 		.motion = PhysicsMotionType::Dynamic,
 	});
@@ -2118,7 +2109,6 @@ TEST_F(GameEngineTests, reset_scene_replaces_ecs_state_and_preserves_its_address
 	EXPECT_EQ(&engine.get_ecs(), original_ecs);
 	EXPECT_EQ(engine.get_object(object_id), nullptr);
 	EXPECT_FALSE(engine.get_ecs().has_light_source());
-	EXPECT_TRUE(engine.get_ecs().get_all_colliders().empty());
 	EXPECT_TRUE(engine.get_ecs().get_skeletal_animations().empty());
 	EXPECT_FALSE(engine.get_ecs().has_rigid_body(object_id));
 	std::vector<SDS::ParticleInstanceData> particles;

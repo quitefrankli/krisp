@@ -31,7 +31,7 @@ private:
 	std::vector<std::string> object_ids_strs;
 	GuiVar<ObjectID> selected_object = ObjectID(0);
 	GuiVar<bool> show_bone_visualisers = false;
-	GuiVar<bool> show_collider_visualisers = false;
+	GuiVar<bool> show_physics_visualisers = false;
 	std::unordered_map<EntityID, PhysicsVisual> physics_visuals;
 	std::unordered_set<EntityID> suppressed_physics_visuals;
 	std::vector<MaterialHandle> physics_visual_materials;

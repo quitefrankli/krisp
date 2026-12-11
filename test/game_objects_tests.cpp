@@ -3,7 +3,7 @@
 #include "test_helper.hpp"
 #include "camera.hpp"
 #include "entity_component_system/ecs.hpp"
-#include "collision/collider.hpp"
+#include "renderable/mesh_factory.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -351,6 +351,13 @@ TEST(player_character_tests, one_shot_action_overrides_then_returns_to_locomotio
 	ecs.remove_object(player.get_id());
 }
 
+namespace {
+void add_query_box(ECS& ecs, const EntityID id)
+{
+	ecs.add_rigid_body(id, RigidBodyDefinition{ .participation = PhysicsParticipation::QueryOnly });
+}
+}
+
 TEST(gameplay_collision_tests, raycast_returns_nearest_hit_and_honours_exclusion)
 {
 	ECS ecs;
@@ -360,8 +367,8 @@ TEST(gameplay_collision_tests, raycast_returns_nearest_hit_and_honours_exclusion
 	ecs.add_object(far_object);
 	ecs.set_position(near_object.get_id(), { 0.0f, 0.0f, 2.0f });
 	ecs.set_position(far_object.get_id(), { 0.0f, 0.0f, 5.0f });
-	ecs.add_collider(near_object.get_id(), std::make_unique<BoxCollider>());
-	ecs.add_collider(far_object.get_id(), std::make_unique<BoxCollider>());
+	add_query_box(ecs, near_object.get_id());
+	add_query_box(ecs, far_object.get_id());
 
 	const Maths::Ray ray(Maths::zero_vec, Maths::forward_vec);
 	EXPECT_EQ(ecs.raycast(ray).id, near_object.get_id());
@@ -380,7 +387,7 @@ TEST(gameplay_collision_tests, candidate_raycast_only_considers_supplied_entitie
 	for (Object* object : { &excluded_near, &included_near, &included_far })
 	{
 		ecs.add_object(*object);
-		ecs.add_collider(object->get_id(), std::make_unique<BoxCollider>());
+		add_query_box(ecs, object->get_id());
 	}
 	ecs.set_position(excluded_near.get_id(), { 0.0f, 0.0f, 1.0f });
 	ecs.set_position(included_near.get_id(), { 0.0f, 0.0f, 3.0f });
@@ -392,19 +399,29 @@ TEST(gameplay_collision_tests, candidate_raycast_only_considers_supplied_entitie
 	EXPECT_EQ(hit.id, included_near.get_id());
 }
 
-TEST(gameplay_collision_tests, transient_colliders_require_an_explicit_candidate_raycast)
+TEST(gameplay_collision_tests, mesh_query_bodies_follow_the_entity_scale)
 {
 	ECS ecs;
 	Object object;
-	const EntityID transient_id = object.get_id();
 	ecs.add_object(object);
-	ecs.set_position(transient_id, { 0.0f, 0.0f, 2.0f });
-	ecs.add_collider(transient_id, std::make_unique<BoxCollider>(), {}, ColliderPersistence::Transient);
+	ecs.add_renderable(
+		Renderable::make_default(ecs, ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))),
+		object.get_id());
+	ecs.set_position(object.get_id(), { 0.0f, 0.0f, 10.0f });
+	ecs.add_mesh_query_body(object.get_id());
 	const Maths::Ray ray(Maths::zero_vec, Maths::forward_vec);
+	const std::array candidates = { object.get_id() };
 
-	EXPECT_FALSE(ecs.raycast(ray).bCollided);
-	const std::array candidates = { transient_id };
-	EXPECT_EQ(ecs.raycast(ray, candidates).id, transient_id);
+	auto hit = ecs.raycast(ray, candidates);
+	ASSERT_TRUE(hit.bCollided);
+	EXPECT_NEAR(hit.intersection.z, 9.5f, 1e-3f);
+
+	ecs.set_scale(object.get_id(), glm::vec3(4.0f));
+	ecs.process(0.0f);
+	hit = ecs.raycast(ray, candidates);
+	ASSERT_TRUE(hit.bCollided);
+	EXPECT_NEAR(hit.intersection.z, 8.0f, 1e-3f);
+	EXPECT_NEAR(ecs.raycast(ray).intersection.z, 8.0f, 1e-3f);
 }
 
 TEST(skeletal_component_tests, model_space_transforms_compose_parent_hierarchy)

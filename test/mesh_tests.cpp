@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <barrier>
 #include <ranges>
 #include <thread>
@@ -83,10 +84,16 @@ TEST(MeshFactory, textured_cube_has_readable_face_uvs)
 TEST(MeshFactory, capsule_is_y_aligned_and_rests_at_zero)
 {
 	auto capsule = MeshFactory::capsule(0.5f, 2.0f, 16, 4);
-	const AABB& bounds = capsule->get_pick_data().get_bounds();
+	glm::vec3 min_bound(std::numeric_limits<float>::max());
+	glm::vec3 max_bound(std::numeric_limits<float>::lowest());
+	for (const glm::vec3 position : capsule->copy_positions())
+	{
+		min_bound = glm::min(min_bound, position);
+		max_bound = glm::max(max_bound, position);
+	}
 
-	EXPECT_TRUE(glm_equal(bounds.min_bound, { -0.5f, 0.0f, -0.5f }));
-	EXPECT_TRUE(glm_equal(bounds.max_bound, { 0.5f, 2.0f, 0.5f }));
+	EXPECT_TRUE(glm_equal(min_bound, { -0.5f, 0.0f, -0.5f }));
+	EXPECT_TRUE(glm_equal(max_bound, { 0.5f, 2.0f, 0.5f }));
 }
 
 TEST(MeshFactory, generated_meshes_have_independent_lifetimes)

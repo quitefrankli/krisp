@@ -55,8 +55,8 @@ writes both. Remaining format work:
 
 ## Expand Jolt integration
 
-- Add a native Jolt debug renderer for collision shapes and remove dependence
-  on the retired engine collider visualizer.
+- Add a native Jolt debug renderer for collision shapes in place of the debug
+  GUI's per-body triangle meshes.
 - Add engine-owned APIs for constraints, vehicles, ragdolls, and soft bodies
   when an application needs them.
 - Static triangle-mesh shapes and virtual capsule controllers are available through the physics API. Expand controller capabilities only when concrete requirements establish the need.

@@ -19,7 +19,7 @@ public:
 	virtual void init() = 0;
 	void set_visibility(bool) override;
 	void clear_active_axis() { active_axis = nullptr; }
-	virtual void register_colliders();
+	virtual void register_query_bodies();
 	
 protected:
 	Object* get_closest_clicked_axis(const Maths::Ray& ray) const;
@@ -77,7 +77,7 @@ public:
 	virtual void init() override;
 	virtual void set_visibility(bool) override;
 	bool check_collision(const Maths::Ray& ray);
-	void register_colliders() override;
+	void register_query_bodies() override;
 	void process(const Maths::Ray& r1, const Maths::Ray& r2);
 	
 private:
@@ -105,7 +105,7 @@ public:
 	// r1 is first mouse pos, and r2 is second mouse pos
 	void process(const Maths::Ray& r1, const Maths::Ray& r2);
 	bool check_collision(const Maths::Ray& ray);
-	void register_colliders();
+	void register_query_bodies();
 	void delete_object();
 	Object* get_selected_object() { return selected_object; }
 	void set_scale(const glm::vec3& new_scale);

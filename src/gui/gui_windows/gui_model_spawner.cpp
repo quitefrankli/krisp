@@ -142,7 +142,7 @@ void GuiModelSpawner::process(GameEngine& engine)
 			engine.get_ecs().get_transformation(spawned_object.get_id())
 				.set_transform(loaded_model.onload_transform.get_mat4());
 			engine.attach_renderables(spawned_object.get_id(), std::move(renderables));
-			engine.get_ecs().add_mesh_collider(spawned_object.get_id());
+			engine.get_ecs().add_mesh_query_body(spawned_object.get_id());
 			engine.get_ecs().add_clickable_entity(spawned_object.get_id());
 			return;
 		}
@@ -157,7 +157,7 @@ void GuiModelSpawner::process(GameEngine& engine)
 			{
 				// A LoadedMesh represents one glTF mesh node, so every primitive has
 				// the same node transform. Promote it to the owning object so rendering
-				// and the generated object-space mesh collider share one transform.
+				// and the generated mesh query body share one transform.
 				object_transform *=
 					loaded_mesh.renderables.front().local_transform.get_mat4();
 				for (auto& renderable : loaded_mesh.renderables)
@@ -167,7 +167,7 @@ void GuiModelSpawner::process(GameEngine& engine)
 				.set_transform(object_transform);
 			engine.attach_renderables(
 				object.get_id(), std::move(loaded_mesh.renderables), loaded_mesh.skeleton_id);
-			engine.get_ecs().add_mesh_collider(object.get_id());
+			engine.get_ecs().add_mesh_query_body(object.get_id());
 			engine.get_ecs().add_clickable_entity(object.get_id());
 		}
 	}

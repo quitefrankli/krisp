@@ -2,6 +2,8 @@
 
 #include "entity_component_system/ecs.hpp"
 #include "serialization/serialization_helpers.hpp"
+#include "serialization/scene_resources.hpp"
+#include "renderable/mesh.hpp"
 #include "constants.hpp"
 
 // Conan supplies Jolt as a release library even when Krisp itself is a debug
@@ -26,10 +28,13 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +71,7 @@ using JPH::ObjectLayer;
 using JPH::ObjectLayerPairFilter;
 using JPH::ObjectVsBroadPhaseLayerFilter;
 using JPH::Quat;
+using JPH::QuatArg;
 using JPH::RayCast;
 using JPH::RayCastResult;
 using JPH::RegisterDefaultAllocator;
@@ -112,6 +118,7 @@ Vec3 to_jolt(glm::vec3 v) { return {v.x, v.y, v.z}; }
 RVec3 to_jolt_r(glm::vec3 v) { return {v.x, v.y, v.z}; }
 Quat to_jolt(glm::quat q) { return {q.x, q.y, q.z, q.w}; }
 glm::vec3 to_glm(Vec3Arg v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+glm::quat to_glm(QuatArg q) { return {q.GetW(), q.GetX(), q.GetY(), q.GetZ()}; }
 class Layers final : public BroadPhaseLayerInterface, public ObjectVsBroadPhaseLayerFilter, public ObjectLayerPairFilter
 {
 public:
@@ -229,6 +236,9 @@ public:
 	{
 		BodyID body;
 		RigidBodyDefinition definition;
+		// The definition's shape; the body uses it scaled by the entity's world scale.
+		ShapeRefC unscaled_shape;
+		glm::vec3 scale;
 		// The pose last written to the entity.
 		glm::vec3 published_position;
 		glm::quat published_rotation;
@@ -414,6 +424,16 @@ public:
 		return BodyID();
 	}
 
+	static ShapeRefC create_mesh_shape(JPH::VertexList vertices, JPH::IndexedTriangleList triangles)
+	{
+		JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+		auto created = settings.Create();
+		if (created.HasError())
+			throw std::runtime_error("Jolt could not create triangle mesh shape: " +
+			                         std::string(created.GetError().c_str()));
+		return created.Get();
+	}
+
 	ShapeRefC shape(const RigidBodyDefinition &d)
 	{
 		ShapeRefC result = std::visit(
@@ -425,6 +445,32 @@ public:
 					return new SphereShape(s.radius);
 				else if constexpr (std::is_same_v<T, CapsulePhysicsShape>)
 					return new CapsuleShape(std::max(0.0f, s.height * 0.5f - s.radius), s.radius);
+				else if constexpr (std::is_same_v<T, MeshPhysicsShape>)
+				{
+					if (d.motion != PhysicsMotionType::Static)
+						throw std::invalid_argument("Mesh physics shapes must be static");
+					JPH::VertexList vertices;
+					JPH::IndexedTriangleList triangles;
+					for (const auto &mesh_owner : s.meshes)
+					{
+						const Mesh &mesh = mesh_owner->get();
+						const auto first_vertex = static_cast<JPH::uint32>(vertices.size());
+						for (const glm::vec3 position : mesh.copy_positions())
+							vertices.emplace_back(position.x, position.y, position.z);
+						const auto &indices = mesh.get_indices();
+						for (std::size_t offset = 0; offset + 2 < indices.size(); offset += 3)
+						{
+							JPH::IndexedTriangle triangle(first_vertex + indices[offset], first_vertex + indices[offset + 1],
+							                              first_vertex + indices[offset + 2], 0);
+							if (triangle.mIdx[0] < vertices.size() && triangle.mIdx[1] < vertices.size() &&
+							    triangle.mIdx[2] < vertices.size() && !triangle.IsDegenerate(vertices))
+								triangles.push_back(triangle);
+						}
+					}
+					if (triangles.empty())
+						throw std::invalid_argument("Mesh physics shape has no triangles");
+					return create_mesh_shape(std::move(vertices), std::move(triangles));
+				}
 				else
 				{
 					if (d.motion != PhysicsMotionType::Static)
@@ -454,12 +500,7 @@ public:
 							throw std::invalid_argument("Triangle mesh contains a degenerate triangle");
 						triangles.push_back(triangle);
 					}
-					JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
-					auto created = settings.Create();
-					if (created.HasError())
-						throw std::runtime_error("Jolt could not create triangle mesh shape: " +
-					                             std::string(created.GetError().c_str()));
-					return created.Get();
+					return create_mesh_shape(std::move(vertices), std::move(triangles));
 				}
 			},
 			d.shape);
@@ -468,11 +509,20 @@ public:
 		return result;
 	}
 
-	BodyID add_body(EntityID id, const RigidBodyDefinition &d, ShapeRefC body_shape, glm::vec3 position,
-	                glm::quat rotation)
+	static ShapeRefC scaled(const ShapeRefC &shape, glm::vec3 scale)
 	{
-		BodyCreationSettings settings(body_shape, to_jolt_r(position), to_jolt(rotation), motion_for(d.motion),
-		                              layer_for(d));
+		// Jolt approximates scales a shape cannot represent, such as non-uniform spheres.
+		auto result = shape->ScaleShape(shape->MakeScaleValid(to_jolt(scale)));
+		if (result.HasError())
+			throw std::runtime_error("Jolt could not scale shape: " + std::string(result.GetError().c_str()));
+		return result.Get();
+	}
+
+	BodyID add_body(EntityID id, const RigidBodyDefinition &d, ShapeRefC body_shape, glm::vec3 position,
+	                glm::quat rotation, glm::vec3 scale)
+	{
+		BodyCreationSettings settings(scaled(body_shape, scale), to_jolt_r(position), to_jolt(rotation),
+		                              motion_for(d.motion), layer_for(d));
 		settings.mUserData = id.get_underlying();
 		settings.mFriction = d.friction;
 		settings.mRestitution = d.restitution;
@@ -493,6 +543,8 @@ public:
 		bodies.emplace(id, BodyRecord{
 			.body = body->GetID(),
 			.definition = d,
+			.unscaled_shape = std::move(body_shape),
+			.scale = scale,
 			.published_position = position,
 			.published_rotation = rotation,
 			.previous_step = {position, rotation},
@@ -503,6 +555,21 @@ public:
 			                                                    ? EActivation::Activate
 			                                                    : EActivation::DontActivate);
 		return body->GetID();
+	}
+
+	void rescale_body(BodyRecord &record, glm::vec3 scale)
+	{
+		const ShapeRefC shape = scaled(record.unscaled_shape, scale);
+		world.GetBodyInterface().SetShape(record.body, shape, false, EActivation::Activate);
+		record.scale = scale;
+		if (record.definition.motion != PhysicsMotionType::Dynamic)
+			return;
+		// Keep the configured mass; only its distribution follows the new shape.
+		JPH::MassProperties mass = shape->GetMassProperties();
+		mass.ScaleToMass(record.definition.mass);
+		JPH::BodyLockWrite lock(world.GetBodyLockInterface(), record.body);
+		if (lock.Succeeded())
+			lock.GetBody().GetMotionProperties()->SetMassProperties(JPH::EAllowedDOFs::All, mass);
 	}
 
 	// Jolt reports each touching sub-shape pair (a triangle, a compound child)
@@ -573,7 +640,7 @@ void ::PhysicsSystem::add_rigid_body(EntityID id, const RigidBodyDefinition &d)
 	remove_rigid_body(id);
 	const auto position = get_ecs().get_position(id);
 	const auto rotation = get_ecs().get_rotation(id);
-	impl->add_body(id, d, body_shape, position, rotation);
+	impl->add_body(id, d, body_shape, position, rotation, get_ecs().get_scale(id));
 }
 
 void ::PhysicsSystem::remove_rigid_body(EntityID id)
@@ -767,6 +834,9 @@ void ::PhysicsSystem::process(float dt)
 	{
 		if (!api.IsAdded(r.body))
 			continue;
+		const glm::vec3 scale = get_ecs().get_scale(id);
+		if (glm::any(glm::greaterThan(glm::abs(scale - r.scale), glm::vec3(0.0001f))))
+			impl->rescale_body(r, scale);
 		const auto p = get_ecs().get_position(id);
 		const auto q = get_ecs().get_rotation(id);
 		const bool moved =
@@ -920,26 +990,34 @@ std::optional<SphereSweepHit> PhysicsSystem::sphere_sweep(glm::vec3 start, glm::
 
 DetectedEntityCollision PhysicsSystem::raycast(const Maths::Ray &ray, std::span<const EntityID> candidates) const
 {
+	constexpr float max_distance = 10000.0f;
 	DetectedEntityCollision best;
-	float distance = 10000.0f;
+	RayCastResult hit; // CastRay reports only hits closer than hit.mFraction.
 	for (EntityID id : candidates)
 	{
 		const BodyID body_id = impl->query_body(id);
 		if (body_id.IsInvalid())
 			continue;
-		RayCastResult hit;
 		BodyLockRead lock(impl->world.GetBodyLockInterface(), body_id);
 		if (!lock.Succeeded())
 			continue;
 		const Body &body = lock.GetBody();
-		const Quat inverse = body.GetRotation().Conjugated();
-		const RayCast cast(inverse * (to_jolt(ray.origin) - Vec3(body.GetCenterOfMassPosition())),
-		                   inverse * to_jolt(ray.direction * distance));
-		if (body.GetShape()->CastRay(cast, SubShapeIDCreator{}, hit))
-		{
-			distance *= hit.mFraction;
-			best = {true, id, ray.origin + ray.direction * distance};
-		}
+		const JPH::Shape &shape = *body.GetShape();
+		// Shapes are cast relative to their centre of mass. Rigid bodies are placed at
+		// their entity's current pose, so motion since the last step counts; a
+		// controller's proxy body is offset from its entity and keeps its simulated pose.
+		glm::mat4 to_local;
+		if (impl->bodies.contains(id))
+			to_local = glm::translate(glm::mat4(1.0f), -to_glm(shape.GetCenterOfMass())) *
+			           glm::inverse(glm::translate(glm::mat4(1.0f), get_ecs().get_position(id)) *
+			                        glm::mat4_cast(get_ecs().get_rotation(id)));
+		else
+			to_local = glm::inverse(glm::translate(glm::mat4(1.0f), to_glm(Vec3(body.GetCenterOfMassPosition()))) *
+			                        glm::mat4_cast(to_glm(body.GetRotation())));
+		const RayCast cast(to_jolt(glm::vec3(to_local * glm::vec4(ray.origin, 1.0f))),
+		                   to_jolt(glm::vec3(to_local * glm::vec4(ray.direction * max_distance, 0.0f))));
+		if (shape.CastRay(cast, SubShapeIDCreator{}, hit))
+			best = {true, id, ray.origin + ray.direction * (max_distance * hit.mFraction)};
 	}
 	return best;
 }
@@ -1007,7 +1085,7 @@ std::vector<PhysicsDebugTriangle> PhysicsSystem::get_debug_shape_triangles(Entit
 	return triangles;
 }
 
-void ::PhysicsSystem::serialize(Serializer &out) const
+void ::PhysicsSystem::serialize(Serializer &out, SceneResourceWriter &resources) const
 {
 	auto system = out.map("physics_system");
 	Serialization::write_vec3(system, "gravity", get_gravity());
@@ -1031,6 +1109,12 @@ void ::PhysicsSystem::serialize(Serializer &out) const
 				{
 					body.write("radius", shape.radius);
 					body.write("height", shape.height);
+				}
+				else if constexpr (std::is_same_v<T, MeshPhysicsShape>)
+				{
+					auto meshes = body.sequence("meshes");
+					for (const auto &mesh : shape.meshes)
+						resources.write_mesh_reference(meshes.append_map(), mesh->get_id());
 				}
 				else
 				{
@@ -1102,7 +1186,7 @@ void ::PhysicsSystem::serialize(Serializer &out) const
 		entry.write("restitution", restitution);
 	}
 }
-void ::PhysicsSystem::deserialize(const Deserializer &in)
+void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &resources)
 {
 	const auto system = in.child("physics_system");
 	auto replacement = std::make_unique<Impl>();
@@ -1122,6 +1206,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 		bool enabled;
 		bool active;
 		ShapeRefC shape;
+		glm::vec3 scale;
 	};
 	std::vector<Restored> restored;
 	for (const auto &entry : entries)
@@ -1135,7 +1220,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 		if (get_ecs().is_transient_transformation(id))
 			throw SerializationError("Persistent physics body conflicts with transient entity at " + path);
 		const int shape = entry.read<int>("shape");
-		if (shape < 0 || shape > 3)
+		if (shape < 0 || shape >= static_cast<int>(std::variant_size_v<PhysicsShape>))
 			throw SerializationError("Invalid physics shape at " + physics_entry_path(entry, "shape"));
 		RigidBodyDefinition d;
 		if (shape == 0)
@@ -1144,6 +1229,13 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 			d.shape = SpherePhysicsShape{entry.read<float>("radius")};
 		else if (shape == 2)
 			d.shape = CapsulePhysicsShape{entry.read<float>("radius"), entry.read<float>("height")};
+		else if (shape == 4)
+		{
+			MeshPhysicsShape mesh;
+			for (const auto &reference : entry.child("meshes").elements())
+				mesh.meshes.push_back(resources.read_mesh_reference(reference));
+			d.shape = std::move(mesh);
+		}
 		else
 		{
 			TriangleMeshPhysicsShape mesh;
@@ -1219,7 +1311,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 		const glm::vec3 position = get_ecs().get_position(id);
 		const glm::quat rotation = get_ecs().get_rotation(id);
 		restored.push_back({id, d, position, rotation, linear, angular, d.enabled, entry.read<bool>("active"),
-		                    std::move(cooked_shape)});
+		                    std::move(cooked_shape), get_ecs().get_scale(id)});
 	}
 	struct RestoredController
 	{
@@ -1310,7 +1402,8 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 		                     to_glm(api.GetAngularVelocity(record.body)),
 		                     api.IsAdded(record.body),
 		                     api.IsActive(record.body),
-		                     impl->shape(record.definition)});
+		                     record.unscaled_shape,
+		                     record.scale});
 	}
 	std::vector<RestoredController> transient_controllers;
 	for (const auto &[id, record] : impl->controllers)
@@ -1323,7 +1416,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in)
 		     record.noclip ? glm::vec3(0.0f) : to_glm(record.character->GetLinearVelocity())});
 	}
 	auto install = [&](const Restored &state) {
-		replacement->add_body(state.id, state.definition, state.shape, state.position, state.rotation);
+		replacement->add_body(state.id, state.definition, state.shape, state.position, state.rotation, state.scale);
 		auto &record = replacement->bodies.at(state.id);
 		auto &api = replacement->world.GetBodyInterface();
 		if (!state.enabled && api.IsAdded(record.body))

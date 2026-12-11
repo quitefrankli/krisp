@@ -2,6 +2,7 @@
 #include <objects/object.hpp>
 #include <serialization/serializer.hpp>
 #include <serialization/serialization_helpers.hpp>
+#include "../serialization_test_helper.hpp"
 
 #include <algorithm>
 #include <array>
@@ -327,7 +328,7 @@ TEST(JoltPhysicsSerialization, TriangleMeshRoundTripsAndMalformedMeshPreservesCu
 	source.add_rigid_body(id, RigidBodyDefinition{.shape = make_floor_mesh()});
 	Serializer serialized;
 	source.TransformationSystem::serialize(serialized);
-	source.PhysicsSystem::serialize(serialized);
+	serialize_physics(source, serialized);
 	const auto saved = Deserializer::parse(serialized.emit());
 	const auto body = saved.child("physics_system").child("bodies").elements().front();
 	EXPECT_EQ(body.read<int>("shape"), 3);
@@ -336,7 +337,7 @@ TEST(JoltPhysicsSerialization, TriangleMeshRoundTripsAndMalformedMeshPreservesCu
 
 	PhysicsECS restored;
 	restored.TransformationSystem::deserialize(saved);
-	restored.PhysicsSystem::deserialize(saved);
+	deserialize_physics(restored, saved);
 	const Maths::Ray floor_ray({0.0f, 2.0f, 0.0f}, {0.0f, -1.0f, 0.0f});
 	const auto restored_hit = restored.PhysicsSystem::raycast(floor_ray);
 	ASSERT_TRUE(restored_hit.bCollided);
@@ -372,7 +373,7 @@ TEST(JoltPhysicsSerialization, TriangleMeshRoundTripsAndMalformedMeshPreservesCu
 	Serialization::write_vec3(entry, "linear_velocity", {0.0f, 0.0f, 0.0f});
 	Serialization::write_vec3(entry, "angular_velocity", {0.0f, 0.0f, 0.0f});
 	system.sequence("contact_restitution_overrides");
-	EXPECT_THROW(existing.PhysicsSystem::deserialize(Deserializer::parse(malformed.emit())), SerializationError);
+	EXPECT_THROW(deserialize_physics(existing, Deserializer::parse(malformed.emit())), SerializationError);
 	EXPECT_TRUE(existing.has_rigid_body(existing_id));
 	const auto existing_hit = existing.PhysicsSystem::raycast(Maths::Ray({0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, 1.0f}));
 	ASSERT_TRUE(existing_hit.bCollided);
@@ -489,7 +490,7 @@ TEST(JoltPhysicsSerialization, RestoresBodyDefinitionsAndRuntimeState)
 
 	Serializer serializer;
 	source.TransformationSystem::serialize(serializer);
-	source.PhysicsSystem::serialize(serializer);
+	serialize_physics(source, serializer);
 	const auto saved = Deserializer::parse(serializer.emit());
 	const auto saved_bodies = saved.child("physics_system").child("bodies").elements();
 	ASSERT_EQ(saved_bodies.size(), 3);
@@ -514,7 +515,7 @@ TEST(JoltPhysicsSerialization, RestoresBodyDefinitionsAndRuntimeState)
 		.persistence = PhysicsPersistence::Transient,
 	});
 	restored.add_rigid_body(transient_owner, RigidBodyDefinition{});
-	restored.PhysicsSystem::deserialize(saved);
+	deserialize_physics(restored, saved);
 
 	EXPECT_TRUE(restored.has_rigid_body(moving));
 	EXPECT_TRUE(restored.has_rigid_body(disabled));
@@ -531,7 +532,7 @@ TEST(JoltPhysicsSerialization, RestoresBodyDefinitionsAndRuntimeState)
 
 	Serializer roundtrip;
 	restored.TransformationSystem::serialize(roundtrip);
-	restored.PhysicsSystem::serialize(roundtrip);
+	serialize_physics(restored, roundtrip);
 	const auto restored_saved = Deserializer::parse(roundtrip.emit());
 	EXPECT_FLOAT_EQ(restored_saved.child("physics_system").child("contact_restitution_overrides")
 		.elements().front().read<float>("restitution"), 0.05f);
@@ -546,7 +547,7 @@ TEST(JoltPhysicsSerialization, RejectsMissingBodySequenceAndDuplicateEntities)
 	Serializer missing;
 	auto missing_system = missing.map("physics_system");
 	Serialization::write_vec3(missing_system, "gravity", {0.0f, -9.8f, 0.0f});
-	EXPECT_THROW(ecs.PhysicsSystem::deserialize(Deserializer::parse(missing.emit())), SerializationError);
+	EXPECT_THROW(deserialize_physics(ecs, Deserializer::parse(missing.emit())), SerializationError);
 
 	Serializer duplicate;
 	auto system = duplicate.map("physics_system");
@@ -569,14 +570,14 @@ TEST(JoltPhysicsSerialization, RejectsMissingBodySequenceAndDuplicateEntities)
 		auto entry = bodies.append_map();
 		add_valid_body(entry, body, static_cast<int>(PhysicsMotionType::Static));
 	}
-	EXPECT_THROW(ecs.PhysicsSystem::deserialize(Deserializer::parse(duplicate.emit())), SerializationError);
+	EXPECT_THROW(deserialize_physics(ecs, Deserializer::parse(duplicate.emit())), SerializationError);
 
 	Serializer invalid_enum;
 	auto invalid_system = invalid_enum.map("physics_system");
 	Serialization::write_vec3(invalid_system, "gravity", {0.0f, -9.8f, 0.0f});
 	auto invalid_entry = invalid_system.sequence("bodies").append_map();
 	add_valid_body(invalid_entry, body, 99);
-	EXPECT_THROW(ecs.PhysicsSystem::deserialize(Deserializer::parse(invalid_enum.emit())), SerializationError);
+	EXPECT_THROW(deserialize_physics(ecs, Deserializer::parse(invalid_enum.emit())), SerializationError);
 }
 
 TEST(JoltPhysics, ShapeOffsetRotatesWithEntityAndPreservesEntityOrigin)
@@ -604,11 +605,11 @@ TEST(JoltPhysics, ShapeOffsetRotatesWithEntityAndPreservesEntityOrigin)
 
 	Serializer saved;
 	ecs.TransformationSystem::serialize(saved);
-	ecs.PhysicsSystem::serialize(saved);
+	serialize_physics(ecs, saved);
 	PhysicsECS restored;
 	const auto document = Deserializer::parse(saved.emit());
 	restored.TransformationSystem::deserialize(document);
-	restored.PhysicsSystem::deserialize(document);
+	deserialize_physics(restored, document);
 	EXPECT_EQ(restored.get_position(id), origin);
 	EXPECT_TRUE(restored.PhysicsSystem::raycast(ray, candidates).bCollided);
 	EXPECT_NEAR(restored.get_debug_bodies().front().position.x, 3.0f, 0.001f);
@@ -996,11 +997,11 @@ TEST(JoltCharacterControllerSerialization, RestoresGroundedAndMidairControllerSt
 
 	Serializer serialized;
 	source.TransformationSystem::serialize(serialized);
-	source.PhysicsSystem::serialize(serialized);
+	serialize_physics(source, serialized);
 	const auto saved = Deserializer::parse(serialized.emit());
 	PhysicsECS restored;
 	restored.TransformationSystem::deserialize(saved);
-	restored.PhysicsSystem::deserialize(saved);
+	deserialize_physics(restored, saved);
 	EXPECT_TRUE(restored.has_character_controller(grounded));
 	EXPECT_TRUE(restored.has_character_controller(airborne));
 	EXPECT_TRUE(restored.is_character_grounded(grounded));
@@ -1025,7 +1026,7 @@ TEST(JoltCharacterControllerSerialization, NoclipRuntimeStateIsResetWhenRestored
 
 	Serializer serialized;
 	source.TransformationSystem::serialize(serialized);
-	source.PhysicsSystem::serialize(serialized);
+	serialize_physics(source, serialized);
 	const auto saved = Deserializer::parse(serialized.emit());
 	const auto controller = saved.child("physics_system").child("character_controllers").elements().front();
 	EXPECT_EQ(Serialization::read_vec3(controller, "desired_velocity"), glm::vec3(0.0f));
@@ -1033,7 +1034,7 @@ TEST(JoltCharacterControllerSerialization, NoclipRuntimeStateIsResetWhenRestored
 
 	PhysicsECS restored;
 	restored.TransformationSystem::deserialize(saved);
-	restored.PhysicsSystem::deserialize(saved);
+	deserialize_physics(restored, saved);
 	ASSERT_TRUE(restored.has_character_controller(character));
 	EXPECT_FALSE(restored.PhysicsSystem::is_character_noclip(character));
 	EXPECT_EQ(restored.get_character_velocity(character), glm::vec3(0.0f));
@@ -1068,7 +1069,7 @@ TEST(JoltCharacterControllerSerialization, MalformedControllerRestorePreservesEx
 	Serialization::write_vec3(entry, "desired_velocity", {0.0f, 0.0f, 0.0f});
 	Serialization::write_vec3(entry, "linear_velocity", {0.0f, 0.0f, 0.0f});
 
-	EXPECT_THROW(ecs.PhysicsSystem::deserialize(Deserializer::parse(malformed.emit())), SerializationError);
+	EXPECT_THROW(deserialize_physics(ecs, Deserializer::parse(malformed.emit())), SerializationError);
 	EXPECT_TRUE(ecs.has_character_controller(id));
 	EXPECT_EQ(ecs.get_position(id), old_position);
 	EXPECT_EQ(ecs.get_character_velocity(id), old_velocity);

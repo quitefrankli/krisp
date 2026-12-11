@@ -422,7 +422,7 @@ void GameEngine::main_loop(const float time_delta)
 		// I just realised there is a MUCH more efficient method of doing this
 		// all we need to do is find intersection point of ray with plane of tileset
 		// and check if that point is within bounds of tileset, then we can calculate hovered tile coord from that point
-		// and take into account gaps between tiles as well, this is way more efficient than checking ray intersection with every single tile's collider
+		// and take into account gaps between tiles as well, this is way more efficient than checking ray intersection with every single tile's shape
 		const auto hover_result = ecs.process_hover(get_mouse_ray());
 		if (hover_result.prev_hovered)
 		{
@@ -693,7 +693,7 @@ void GameEngine::reset_scene_state()
 	for (const auto& [_, object] : objects)
 		if (!ecs.has_object(object->get_id()))
 			ecs.add_object(*object);
-	gizmo->register_colliders();
+	gizmo->register_query_bodies();
 
 	camera->set_mode(Camera::Mode::ORBIT);
 	camera->look_at(Maths::zero_vec, glm::vec3(0.0f, 3.0f, -3.0f));

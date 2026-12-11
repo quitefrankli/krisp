@@ -78,7 +78,7 @@ and never casts. Output is still scene-linear, so exposure and tone mapping
 apply. Shading policy (`Lit`/`Unlit`) is independent of pass modifiers such as
 selection stencil and wireframe; both are part of pipeline identity.
 
-Editor helpers (gizmos, collider and camera helpers, light handles) are always
+Editor helpers (gizmos, physics-shape and camera helpers, light handles) are always
 unlit. Gizmos render on top; light handles are depth tested. The global
 **Unlit Base Color** debug mode applies unlit shading to all scene geometry.
 

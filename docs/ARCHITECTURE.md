@@ -115,6 +115,17 @@ state and the game thread never touches Vulkan. Draw commands carry opaque
 Screenshot, recording, and loading flags are atomics on the same channel, which
 lives in `GraphicsEngineBase` next to the render-frame mailbox.
 
+## Physics and picking
+
+Jolt is the only collision system. Clickable and hoverable entities, tiles and
+gizmo handles are picked by casting rays against their Jolt shapes; entities
+that should be pickable without taking part in the simulation get a static
+`QueryOnly` body, and `ECS::add_mesh_query_body` shapes one from the entity's
+renderable meshes. Bodies are scaled by their entity's world scale, refreshed
+when the scale changes. Candidate raycasts place rigid bodies at their entity's
+current pose, so entities moved since the last physics step pick where they
+are drawn.
+
 ## Graphics engine components
 
 | Area | Responsibility |

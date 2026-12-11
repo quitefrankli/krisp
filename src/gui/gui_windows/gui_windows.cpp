@@ -274,7 +274,10 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
 					engine.get_ecs().get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<BoxCollider>());
+				engine.get_ecs().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 			})
 		},
@@ -288,7 +291,10 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				renderable.material_owners = { std::move(material_owner) };
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), std::move(renderable));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<BoxCollider>());
+				engine.get_ecs().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 			})
 		},
@@ -318,7 +324,10 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				};
 				auto& object = engine.spawn_object<Object>();
 				engine.attach_renderable(object.get_id(), std::move(renderable));
-				ecs.add_collider(object.get_id(), std::make_unique<BoxCollider>());
+				ecs.add_rigid_body(object.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
 				ecs.add_clickable_entity(object.get_id());
 			})
 		},
@@ -330,7 +339,10 @@ GuiObjectSpawner::GuiObjectSpawner() :
 						MeshFactory::EVertexType::COLOR,
 						MeshFactory::GenerationMethod::ICO_SPHERE,
 						100))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<SphereCollider>());
+				engine.get_ecs().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = SpherePhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 			})
 		},
@@ -341,7 +353,6 @@ GuiObjectSpawner::GuiObjectSpawner() :
 					engine.get_ecs().get_mesh_system().add(MeshFactory::sphere(
 						MeshFactory::EVertexType::COLOR,
 						MeshFactory::GenerationMethod::ICO_SPHERE))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<SphereCollider>());
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 				engine.get_ecs().add_rigid_body(obj.get_id(), RigidBodyDefinition{
 					.shape = SpherePhysicsShape{0.5f},
