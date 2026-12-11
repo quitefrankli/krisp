@@ -84,54 +84,19 @@ void GraphicsEngine::complete_graphics_submission(const SubmissionSerial serial)
 	ui_renderer.release_completed(completed_submission_serial);
 }
 
-QueueFamilyIndices GraphicsEngine::findQueueFamilies(VkPhysicalDevice device) {
-	QueueFamilyIndices indices;
-	uint32_t queueFamilyCount = 0;
-	vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
+QueueFamilyIndices GraphicsEngine::findQueueFamilies(VkPhysicalDevice device)
+{
+	uint32_t family_count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(device, &family_count, nullptr);
+	std::vector<VkQueueFamilyProperties> families(family_count);
+	vkGetPhysicalDeviceQueueFamilyProperties(device, &family_count, families.data());
 
-	std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
-	vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
-
-	const auto check_present_support = [&](const uint32_t qFamilyIndex)
+	return select_queue_families(families, [&](const uint32_t family)
 	{
-		VkBool32 present_support = false;
-		vkGetPhysicalDeviceSurfaceSupportKHR(device, qFamilyIndex, get_window_surface(), &present_support);
-		return present_support;
-	};
-
-	if (queueFamilyCount == 0)
-	{
-		throw std::runtime_error("failed to find any vulkan queue families!");
-	}
-
-	// if there is only one queue family, we can use it for both graphics and present
-	if (queueFamilyCount == 1)
-	{
-		if (!(queueFamilies[0].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !check_present_support(0))
-		{
-			throw std::runtime_error("single queue family does not support graphics or present operations!");
-		}
-
-		indices.graphicsFamily = 0;
-		indices.presentFamily = 0;
-		return indices;
-	}
-
-	for (uint32_t i = 0; i < queueFamilies.size(); i++)
-	{
-		if (!indices.graphicsFamily.has_value() && queueFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) // GRAPHICS_BIT also implicitly supports VK_QUEUE_TRANSFER_BIT
-		{
-			indices.graphicsFamily = i;
-			continue;
-		}
-		if (!indices.presentFamily.has_value() && check_present_support(i))
-		{
-			indices.presentFamily = i;
-			continue;
-		}
-	}
-
-	return indices;
+		VkBool32 present_support = VK_FALSE;
+		vkGetPhysicalDeviceSurfaceSupportKHR(device, family, get_window_surface(), &present_support);
+		return present_support == VK_TRUE;
+	});
 }
 
 uint32_t GraphicsEngine::get_timestamp_valid_bits()
