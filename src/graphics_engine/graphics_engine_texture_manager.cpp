@@ -430,6 +430,8 @@ GraphicsEngineTexture GraphicsEngineTextureManager::create_environment_texture(
 	}
 	catch (...)
 	{
+		// The pending upload batch may reference the image, so it must complete before destruction.
+		get_rsrc_mgr().flush_uploads();
 		if (texture_image_view)
 			vkDestroyImageView(get_logical_device(), texture_image_view, nullptr);
 		if (texture_image && allocation)
@@ -495,6 +497,8 @@ glm::uvec3 GraphicsEngineTextureManager::create_texture_image(
 	}
 	catch (...)
 	{
+		// The pending upload batch may reference the image, so it must complete before destruction.
+		get_rsrc_mgr().flush_uploads();
 		if (texture_image && allocation)
 			vmaDestroyImage(get_graphics_engine().get_allocator(), texture_image, allocation);
 		texture_image = VK_NULL_HANDLE;
@@ -573,6 +577,8 @@ void GraphicsEngineTextureManager::create_cubemap_texture_image(
 	}
 	catch (...)
 	{
+		// The pending upload batch may reference the image, so it must complete before destruction.
+		get_rsrc_mgr().flush_uploads();
 		if (texture_image && allocation)
 			vmaDestroyImage(get_graphics_engine().get_allocator(), texture_image, allocation);
 		texture_image = VK_NULL_HANDLE;

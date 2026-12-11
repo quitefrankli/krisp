@@ -168,10 +168,11 @@ private:
 
 public: // swap chain
 	void recreate_swap_chain(); // useful for when size of window is changing
+	// Single-time commands flush pending uploads first, then wait for the graphics queue to idle.
 	VkCommandBuffer begin_single_time_commands();
 	void end_single_time_commands(VkCommandBuffer command_buffer);
 
-	// utilizes vkQueueWaitIdle to ensure that once the function returns, the data is copied into the staging buffer
+	// Completes the copy before returning.
 	void copy_buffer(VkBuffer src_buffer, VkBuffer dest_buffer, size_t size);
 
 	// an image is an actual piece of data memory, similar to a buffer
@@ -201,7 +202,7 @@ public: // swap chain
 		VkImage image, 
 		VkImageLayout old_layout, 
 		VkImageLayout new_layout, 
-		VkCommandBuffer command_buffer = nullptr,
+		VkCommandBuffer command_buffer = nullptr, // nullptr records into the pending upload batch
 		const uint32_t layer_count = 1,
 		const uint32_t mip_levels = 1); // for cubemaps
 								  
