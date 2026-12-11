@@ -114,6 +114,23 @@ TEST_F(GraphicsBufferFixture, buffer_two_way_defragmentation)
 	ASSERT_EQ(buffer1.reserve_slot(id++, 100), 0);
 }
 
+TEST_F(GraphicsBufferFixture, reserves_the_smallest_free_range_that_fits)
+{
+	// Free ranges of 30 bytes at 0, 10 bytes at 40 and 40 bytes at 60.
+	ASSERT_EQ(buffer1.reserve_slot(0, 30), 0);
+	ASSERT_EQ(buffer1.reserve_slot(1, 10), 30);
+	ASSERT_EQ(buffer1.reserve_slot(2, 10), 40);
+	ASSERT_EQ(buffer1.reserve_slot(3, 10), 50);
+	buffer1.free_slot(0);
+	buffer1.free_slot(2);
+
+	EXPECT_EQ(buffer1.reserve_slot(4, 10), 40);
+	EXPECT_EQ(buffer1.reserve_slot(5, 35), 60);
+	EXPECT_EQ(buffer1.reserve_slot(6, 30), 0);
+	EXPECT_FALSE(buffer1.fits(6));
+	EXPECT_TRUE(buffer1.fits(5));
+}
+
 TEST_F(GraphicsBufferFixture, alignment)
 {
 	uint32_t id = 0;

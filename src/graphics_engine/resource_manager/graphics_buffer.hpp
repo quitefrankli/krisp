@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -66,11 +67,18 @@ public:
 	bool has_slot(SlotID id) const { return filled_slots.contains(id); }
 
 private:
-	void add_free_slot(Slot slot);
+	using FreeRanges = std::map<uint32_t, uint32_t>;
+	// Returns a range to the free lists, merging it with adjacent free ranges.
+	void release_range(uint32_t offset, uint32_t size);
+	void insert_free_range(uint32_t offset, uint32_t size);
+	void erase_free_range(FreeRanges::iterator range);
 	uint32_t aligned_size(uint32_t size) const;
 
 	std::unordered_map<SlotID, Slot> filled_slots;
-	std::map<uint32_t, Slot> free_slots;
+	// Free ranges by offset (offset -> size) for merging, and by (size, offset) for
+	// best-fit allocation. Both always hold the same ranges.
+	FreeRanges free_ranges;
+	std::set<std::pair<uint32_t, uint32_t>> free_ranges_by_size;
 
 	VkBuffer buffer = VK_NULL_HANDLE;
 	VmaAllocation allocation = VK_NULL_HANDLE;
