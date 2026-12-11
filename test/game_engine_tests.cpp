@@ -2500,6 +2500,39 @@ TEST(GameEngineRuntime, retains_application_startup_error_after_orderly_shutdown
 	catch (const std::runtime_error& error) { EXPECT_STREQ(error.what(), "fixture startup failure"); }
 }
 
+TEST(GameEngineRuntime, graphics_failure_releases_a_pending_recording_capture)
+{
+	class RecordingApplication final : public DummyApplication
+	{
+	public:
+		void on_begin(GameEngine& engine) override
+		{
+			engine.get_graphics_engine().get_recording_session().start(60);
+		}
+	};
+	class FailingGraphics final : public MockGraphicsEngine
+	{
+	public:
+		void run() override
+		{
+			// Fail after the game thread is waiting for a capture that never arrives.
+			Utility::sleep(std::chrono::milliseconds(100));
+			throw std::runtime_error("fixture graphics failure");
+		}
+	};
+	class Engine final : public GameEngine
+	{
+	public:
+		Engine() : GameEngine(std::make_unique<MockWindow>(), std::make_unique<RecordingApplication>(),
+			std::make_unique<FailingGraphics>()) {}
+	};
+	Engine engine;
+	engine.run();
+	ASSERT_TRUE(engine.get_run_failure());
+	try { std::rethrow_exception(engine.get_run_failure()); }
+	catch (const std::runtime_error& error) { EXPECT_STREQ(error.what(), "fixture graphics failure"); }
+}
+
 TEST(GameEngineRuntime, retains_graphics_thread_error_after_orderly_shutdown)
 {
 	class FailingGraphics final : public MockGraphicsEngine

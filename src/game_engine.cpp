@@ -195,7 +195,8 @@ void GameEngine::run(std::function<void(GameEngine&)> initialize_scene)
 		try { graphics_engine->run(); }
 		catch (...) {
 			graphics_failure = std::current_exception();
-			should_shutdown.store(true);
+			// Release game-thread waits on graphics (recording, captures).
+			shutdown_impl();
 		}
 	});
 
@@ -535,12 +536,8 @@ void GameEngine::set_exposure_ev(const float exposure_ev)
 
 void GameEngine::shutdown_impl()
 {
-	if (should_shutdown)
-	{
+	if (should_shutdown.exchange(true))
 		return;
-	}
-
-	should_shutdown = true;
 	graphics_engine->get_recording_session().stop();
 	graphics_engine->request_shutdown();
 	if (runtime_options.frame_capture)
