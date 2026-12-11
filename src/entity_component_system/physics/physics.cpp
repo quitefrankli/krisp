@@ -398,22 +398,34 @@ public:
 		return body->GetID();
 	}
 
-	void OnContactAdded(const Body& a, const Body& b, const ContactManifold&, ContactSettings& settings) override
+	// Jolt reports each touching sub-shape pair (a triangle, a compound child)
+	// separately. Entities receive one Begin when their first sub-shape contact
+	// appears and one End when their last disappears.
+	void OnContactAdded(const Body& a, const Body& b, const ContactManifold& manifold, ContactSettings& settings) override
 	{
-		const auto override = restitution_overrides.find(ordered_pair(EntityID(a.GetUserData()), EntityID(b.GetUserData())));
+		const EntityID first(a.GetUserData()), second(b.GetUserData());
+		const auto override = restitution_overrides.find(ordered_pair(first, second));
 		if (override != restitution_overrides.end()) settings.mCombinedRestitution = override->second;
-		add_event(PhysicsContactType::Begin, a, b);
+		const SubShapeIDPair key(a.GetID(), manifold.mSubShapeID1, b.GetID(), manifold.mSubShapeID2);
+		std::scoped_lock lock(event_mutex);
+		sub_shape_contacts.emplace(key, EntityPair{first, second});
+		if (++entity_contacts[ordered_pair(first, second)] == 1)
+			pending_events.push_back({PhysicsContactType::Begin, first, second});
 	}
-	void OnContactRemoved(const SubShapeIDPair& pair) override
-	{
-		const auto& lock = world.GetBodyLockInterfaceNoLock();
-		BodyLockRead a(lock, pair.GetBody1ID()), b(lock, pair.GetBody2ID());
-		if (a.Succeeded() && b.Succeeded()) add_event(PhysicsContactType::End, a.GetBody(), b.GetBody());
-	}
-	void add_event(PhysicsContactType type, const Body& a, const Body& b)
+	// Bodies may already be destroyed here, so entities come from the cache.
+	void OnContactRemoved(const SubShapeIDPair& key) override
 	{
 		std::scoped_lock lock(event_mutex);
-		pending_events.push_back({type, EntityID(a.GetUserData()), EntityID(b.GetUserData())});
+		const auto contact = sub_shape_contacts.find(key);
+		if (contact == sub_shape_contacts.end()) return;
+		const auto [first, second] = contact->second;
+		sub_shape_contacts.erase(contact);
+		const auto pair = entity_contacts.find(ordered_pair(first, second));
+		if (--pair->second == 0)
+		{
+			entity_contacts.erase(pair);
+			pending_events.push_back({PhysicsContactType::End, first, second});
+		}
 	}
 
 	Runtime& runtime_ref;
@@ -424,6 +436,12 @@ public:
 	std::unordered_map<EntityID, BodyRecord> bodies;
 	std::unordered_map<EntityID, ControllerRecord> controllers;
 	std::unordered_map<EntityPair, float, EntityPairHash> restitution_overrides;
+	struct SubShapeIDPairHash
+	{
+		std::size_t operator()(const SubShapeIDPair& pair) const { return pair.GetHash(); }
+	};
+	std::unordered_map<SubShapeIDPair, EntityPair, SubShapeIDPairHash> sub_shape_contacts;
+	std::unordered_map<EntityPair, int, EntityPairHash> entity_contacts;
 	std::vector<PhysicsContactEvent> events, pending_events;
 	std::mutex event_mutex;
 	float accumulator = 0.0f;

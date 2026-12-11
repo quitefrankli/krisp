@@ -58,6 +58,39 @@ TEST(JoltPhysics, SphereSweepFindsFloorAndTransformedTriangleMeshWall)
 	EXPECT_NEAR(wall_hit->position.x, 4.75f, 0.03f);
 }
 
+TEST(JoltPhysics, ContactEventsAreReportedOncePerEntityPair)
+{
+	PhysicsECS ecs;
+	const EntityID floor(7192);
+	const auto box = ecs.object.get_id();
+	ecs.add_transformation(floor);
+	ecs.add_rigid_body(floor, RigidBodyDefinition{.shape = make_floor_mesh()});
+	// The box straddles the floor's diagonal, touching both of its triangles.
+	ecs.set_position(box, {0.0f, 0.6f, 0.0f});
+	ecs.add_rigid_body(box, RigidBodyDefinition{.motion = PhysicsMotionType::Dynamic});
+
+	const auto count = [&](PhysicsContactType type) {
+		return std::ranges::count_if(ecs.get_contact_events(), [&](const PhysicsContactEvent& event) {
+			return event.type == type
+				&& ((event.first == floor && event.second == box) || (event.first == box && event.second == floor));
+		});
+	};
+	std::ptrdiff_t begins = 0, ends = 0;
+	// Stay below Jolt's sleep delay: a body that falls asleep ends its contacts.
+	for (int step = 0; step < 20; ++step)
+	{
+		ecs.process(1.0f / 60.0f);
+		begins += count(PhysicsContactType::Begin);
+		ends += count(PhysicsContactType::End);
+	}
+	EXPECT_EQ(begins, 1);
+	EXPECT_EQ(ends, 0);
+
+	ecs.remove_rigid_body(box);
+	ecs.process(1.0f / 60.0f);
+	EXPECT_EQ(count(PhysicsContactType::End), 1);
+}
+
 TEST(JoltPhysics, KinematicBodyFollowsItsEntityByVelocity)
 {
 	PhysicsECS ecs;
