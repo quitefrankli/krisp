@@ -2118,8 +2118,6 @@ TEST_F(GameEngineTests, spawning_and_deleting_objects)
 
 TEST_F(GameEngineTests, resource_cleanup)
 {
-	engine.get_ecs().get_mesh_system().take_retired();
-	engine.get_ecs().get_material_system().take_retired();
 	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
 	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
@@ -2134,16 +2132,16 @@ TEST_F(GameEngineTests, resource_cleanup)
 	const auto obj_id = obj.get_id();
 
 	engine.delete_object(obj_id);
+	// The previous frame retains the deleted object's resources for one more tick.
+	engine.main_loop(1.0f);
 	engine.main_loop(1.0f);
 
-	EXPECT_EQ(engine.get_ecs().get_mesh_system().take_retired(), (std::vector<MeshID>{ mesh_id }));
-	EXPECT_EQ(engine.get_ecs().get_material_system().take_retired(), (std::vector<MaterialID>{ material_id }));
+	EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
+	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
 }
 
 TEST_F(GameEngineTests, dont_cleanup_resource_if_not_ready)
 {
-	engine.get_ecs().get_mesh_system().take_retired();
-	engine.get_ecs().get_material_system().take_retired();
 	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
 	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
@@ -2160,17 +2158,16 @@ TEST_F(GameEngineTests, dont_cleanup_resource_if_not_ready)
 
 	engine.delete_object(obj_id);
 	engine.main_loop(1.0f);
+	engine.main_loop(1.0f);
 
-	EXPECT_EQ(engine.get_ecs().get_mesh_system().take_retired(), (std::vector<MeshID>{ mesh_id }));
-	EXPECT_TRUE(engine.get_ecs().get_material_system().take_retired().empty());
+	EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
+	EXPECT_TRUE(engine.get_ecs().get_material_system().contains(material_id));
 	external_material_owner.reset();
-	EXPECT_EQ(engine.get_ecs().get_material_system().take_retired(), (std::vector<MaterialID>{ material_id }));
+	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
 }
 
 TEST_F(GameEngineTests, shared_renderable_resources_are_retained_for_each_spawned_object)
 {
-	engine.get_ecs().get_mesh_system().take_retired();
-	engine.get_ecs().get_material_system().take_retired();
 	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
 	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
@@ -2209,15 +2206,10 @@ TEST_F(GameEngineTests, shared_renderable_resources_are_retained_for_each_spawne
 	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
 	EXPECT_TRUE(mesh_lifetime.expired());
 	EXPECT_TRUE(material_lifetime.expired());
-
-	EXPECT_EQ(engine.get_ecs().get_mesh_system().take_retired(), (std::vector<MeshID>{ mesh_id }));
-	EXPECT_EQ(engine.get_ecs().get_material_system().take_retired(), (std::vector<MaterialID>{ material_id }));
 }
 
-TEST_F(GameEngineTests, deleting_multiple_objects_destroys_each_resource_once)
+TEST_F(GameEngineTests, deleting_multiple_objects_releases_each_resource)
 {
-	engine.get_ecs().get_mesh_system().take_retired();
-	engine.get_ecs().get_material_system().take_retired();
 	std::vector<MeshID> mesh_ids;
 	std::vector<MaterialID> material_ids;
 	std::vector<ObjectID> object_ids;
@@ -2236,15 +2228,12 @@ TEST_F(GameEngineTests, deleting_multiple_objects_destroys_each_resource_once)
 	for (const auto object_id : object_ids)
 		engine.delete_object(object_id);
 	engine.main_loop(1.0f);
+	engine.main_loop(1.0f);
 
-	auto retired_meshes = engine.get_ecs().get_mesh_system().take_retired();
-	auto retired_materials = engine.get_ecs().get_material_system().take_retired();
-	std::ranges::sort(retired_meshes);
-	std::ranges::sort(retired_materials);
-	std::ranges::sort(mesh_ids);
-	std::ranges::sort(material_ids);
-	EXPECT_EQ(retired_meshes, mesh_ids);
-	EXPECT_EQ(retired_materials, material_ids);
+	for (const auto mesh_id : mesh_ids)
+		EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
+	for (const auto material_id : material_ids)
+		EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
 }
 
 TEST_F(GameEngineTests, deleting_object_during_skeletal_animation_is_safe)

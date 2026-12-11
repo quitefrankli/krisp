@@ -32,6 +32,7 @@ sources = [
 	'video_recorder_tests.cpp',
 	'render_draw_list_tests.cpp',
 	'submission_retirement_queue_tests.cpp',
+	'gpu_resource_references_tests.cpp',
 	'graphics_buffer_tests.cpp',
 	'environment_map_processor_tests.cpp',
 	'camera_tests.cpp',

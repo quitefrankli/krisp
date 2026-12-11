@@ -1630,8 +1630,6 @@ TEST(ResourceLoaderTexturedPbr, rejects_invalid_texture_image_references)
 		MutatedGltf resource(mutate, "static_mesh_textured.gltf", false);
 		ECS ecs;
 		EXPECT_THROW(TestAssets::load_model(ecs, resource.filename()), ResourceLoadError);
-		EXPECT_TRUE(ecs.get_material_system().take_retired().empty());
-		EXPECT_TRUE(ecs.get_mesh_system().take_retired().empty());
 	}
 }
 

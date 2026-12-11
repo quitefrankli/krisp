@@ -186,6 +186,12 @@ bone-buffer slot per swap-chain image, shared by every renderable bound to it.
 CPU mesh/material data and GPU buffers/textures are shared through their
 managers.
 
+Graphics counts its own users of each mesh and material (graphics renderables,
+composition layers and UI material images); it never reads the game's mesh or
+material stores. Asset caches register the same content, with the same ID, each
+time it is instantiated, so each ID's use count carries a generation: a retired
+ID that is reacquired before its retirement completes keeps its GPU data.
+
 Each graphics submission receives a monotonically increasing serial tied to its
 frame fence. Removed renderable, skeleton, mesh, and material allocations move
 to a retirement batch tagged with the latest submitted serial and are freed once

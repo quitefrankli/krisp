@@ -178,7 +178,6 @@ TEST(MeshFactory, check_different_id_when_different_params)
 TEST(MeshSystem, check_num_owners)
 {
 	MeshSystem meshes;
-	meshes.take_retired();
 	auto first = meshes.add(MeshFactory::circle());
 	const MeshID first_id = first->get_id();
 	ASSERT_EQ(first.use_count(), 1);
@@ -194,12 +193,9 @@ TEST(MeshSystem, check_num_owners)
 	}
 
 	ASSERT_EQ(first.use_count(), 1);
-	EXPECT_TRUE(meshes.take_retired().empty());
 
 	first = {};
 	EXPECT_FALSE(meshes.contains(first_id));
-	EXPECT_EQ(meshes.take_retired(), (std::vector<MeshID>{ first_id }));
-	EXPECT_TRUE(meshes.take_retired().empty());
 }
 
 TEST(MeshFactory, owner_controls_generated_mesh_lifetime)

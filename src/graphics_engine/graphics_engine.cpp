@@ -10,6 +10,7 @@
 #include "entity_component_system/material_system.hpp"
 #include "constants.hpp"
 #include "renderable/material_group.hpp"
+#include "renderable/composited_texture_material.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/string_cast.hpp>
@@ -222,7 +223,6 @@ void GraphicsEngine::run() {
 			const auto work_start = runtime_options.observation ? runtime_now_ns() : 0;
 
 			accept_latest_render_frame();
-			retire_unused_resources();
 			if (!accepted_render_frame)
 			{
 				analytics.stop();
@@ -394,6 +394,7 @@ void GraphicsEngine::reconcile_topology(const RenderFrame& frame)
 			continue;
 		}
 		auto removed = renderables.extract(it++);
+		release_renderable_resources(*removed.mapped(), retired);
 		retired.renderables.push_back(removed.mapped()->take_graphics_resources());
 	}
 
@@ -421,6 +422,7 @@ void GraphicsEngine::reconcile_topology(const RenderFrame& frame)
 
 		auto graphics_renderable =
 			std::make_unique<GraphicsRenderable>(*this, state.definition);
+		acquire_renderable_resources(*graphics_renderable);
 		create_renderable_buffers(*graphics_renderable);
 		create_renderable_dsets(*graphics_renderable);
 		renderables.emplace(state.definition->id, std::move(graphics_renderable));
@@ -483,6 +485,7 @@ bool GraphicsEngine::prepare_loading_frame(const RenderFramePtr& frame)
 		const auto& state = frame->renderables[loading_renderable_index++];
 		if (renderables.contains(state.definition->id)) continue;
 		auto graphics_renderable = std::make_unique<GraphicsRenderable>(*this, state.definition);
+		acquire_renderable_resources(*graphics_renderable);
 		create_renderable_buffers(*graphics_renderable);
 		create_renderable_dsets(*graphics_renderable);
 		loading_renderables.emplace(state.definition->id, std::move(graphics_renderable));
@@ -542,17 +545,59 @@ void GraphicsEngine::configure_environment_lighting(const RenderFrame& frame)
 	environment_lighting_initialized = true;
 }
 
-void GraphicsEngine::retire_unused_resources()
+namespace
 {
-	auto retired_materials = get_material_system().take_retired();
-	auto retired_meshes = get_mesh_system().take_retired();
-	if (retired_materials.empty() && retired_meshes.empty())
-		return;
+void collect_material_ids(const MaterialHandle& material, std::vector<MaterialID>& ids)
+{
+	ids.push_back(material->get_id());
+	if (const auto* composition = dynamic_cast<const CompositedTextureMaterial*>(&material->get()))
+		for (const auto& layer : composition->layers)
+			collect_material_ids(layer.source, ids);
+}
+}
 
+std::vector<MaterialID> GraphicsEngine::acquire_material(const MaterialHandle& material)
+{
+	std::vector<MaterialID> ids;
+	collect_material_ids(material, ids);
+	for (const MaterialID id : ids)
+		material_references.acquire(id);
+	return ids;
+}
+
+void GraphicsEngine::release_materials(const std::span<const MaterialID> ids)
+{
 	RetiredGraphicsResources retired;
-	retired.materials = std::move(retired_materials);
-	retired.meshes = std::move(retired_meshes);
+	for (const MaterialID id : ids)
+		release_material(id, retired);
 	enqueue_retirement(std::move(retired));
+}
+
+void GraphicsEngine::release_material(const MaterialID id, RetiredGraphicsResources& retired)
+{
+	if (const auto generation = material_references.release(id))
+		retired.materials.push_back({ id, *generation });
+}
+
+void GraphicsEngine::acquire_renderable_resources(const GraphicsRenderable& renderable)
+{
+	const auto& definition = renderable.get_definition();
+	mesh_references.acquire(definition.mesh_owner->get_id());
+	for (const auto& material : definition.material_owners)
+		acquire_material(material);
+}
+
+void GraphicsEngine::release_renderable_resources(
+	const GraphicsRenderable& renderable, RetiredGraphicsResources& retired)
+{
+	const auto& definition = renderable.get_definition();
+	if (const auto generation = mesh_references.release(definition.mesh_owner->get_id()))
+		retired.meshes.push_back({ definition.mesh_owner->get_id(), *generation });
+	std::vector<MaterialID> ids;
+	for (const auto& material : definition.material_owners)
+		collect_material_ids(material, ids);
+	for (const MaterialID id : ids)
+		release_material(id, retired);
 }
 
 void GraphicsEngine::enqueue_retirement(RetiredGraphicsResources resources)
@@ -587,14 +632,18 @@ void GraphicsEngine::release_retired_resources(RetiredGraphicsResources resource
 				SkeletonFrameID{skeleton.id, frame_index});
 		}
 	}
-	for (const MaterialID id : resources.materials)
+	// A resource reacquired after it was retired keeps its GPU data.
+	for (const auto& [id, generation] : resources.materials)
 	{
+		if (!material_references.take_if_unused(id, generation))
+			continue;
 		get_rsrc_mgr().free_buffer(id);
 		get_texture_mgr().free_texture(id);
 		get_texture_compositor().free_texture(id);
 	}
-	for (const MeshID id : resources.meshes)
-		get_rsrc_mgr().free_buffer(id);
+	for (const auto& [id, generation] : resources.meshes)
+		if (mesh_references.take_if_unused(id, generation))
+			get_rsrc_mgr().free_buffer(id);
 }
 
 void GraphicsEngine::recreate_swap_chain()
