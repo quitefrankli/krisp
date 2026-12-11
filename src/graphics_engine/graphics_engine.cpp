@@ -1,4 +1,5 @@
 #include "graphics_engine.hpp"
+#include "graphics_engine/vulkan_result.hpp"
 #include "dynamic_rendering.hpp"
 #include "video_recorder.hpp"
 
@@ -48,7 +49,8 @@ GraphicsEngine::GraphicsEngine(App::Window& window_, RuntimeOptions options) :
 GraphicsEngine::~GraphicsEngine()
 {
 	fmt::print("GraphicsEngine: cleaning up\n");
-	vkDeviceWaitIdle(get_logical_device());
+	if (const auto result = vkDeviceWaitIdle(get_logical_device()); result != VK_SUCCESS)
+		fmt::print("GraphicsEngine: vkDeviceWaitIdle failed with VkResult {}\n", static_cast<int>(result));
 	try { swap_chain.drain(); }
 	catch (const std::exception& error) { fmt::print("Presentation cleanup failed: {}\n", error.what()); }
 	renderables.clear();
@@ -614,7 +616,7 @@ void GraphicsEngine::recreate_swap_chain()
 	const auto state = window.get_presentation_state();
 	if (state.framebuffer_width <= 0 || state.framebuffer_height <= 0) return;
 	const auto recreation_begin = runtime_now_ns();
-	vkDeviceWaitIdle(get_logical_device());
+	check_vk(vkDeviceWaitIdle(get_logical_device()), "vkDeviceWaitIdle");
 	swap_chain.drain();
 	if (auto* capture = get_frame_capture_session())
 		capture->fail_all("Presentation resources changed before capture submission");
@@ -674,14 +676,14 @@ VkCommandBuffer GraphicsEngine::begin_single_time_commands()
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
  	// start recording the command buffer
-    vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    check_vk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer");
 
     return commandBuffer;
 }
 
 void GraphicsEngine::end_single_time_commands(VkCommandBuffer command_buffer)
 {
-    vkEndCommandBuffer(command_buffer);
+    check_vk(vkEndCommandBuffer(command_buffer), "vkEndCommandBuffer");
 
     VkCommandBufferSubmitInfo command_buffer_info{
 		VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
@@ -691,8 +693,8 @@ void GraphicsEngine::end_single_time_commands(VkCommandBuffer command_buffer)
 	submit_info.pCommandBufferInfos = &command_buffer_info;
 
 	// note that unlike draw stage, we don't need to wait for anything here except for the queue to become idle
-    vkQueueSubmit2(graphics_queue, 1, &submit_info, VK_NULL_HANDLE);
-    vkQueueWaitIdle(graphics_queue);
+    check_vk(vkQueueSubmit2(graphics_queue, 1, &submit_info, VK_NULL_HANDLE), "vkQueueSubmit2");
+    check_vk(vkQueueWaitIdle(graphics_queue), "vkQueueWaitIdle");
 
     vkFreeCommandBuffers(get_logical_device(), get_command_pool(), 1, &command_buffer);
 }

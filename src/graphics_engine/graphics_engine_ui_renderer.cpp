@@ -1,4 +1,6 @@
 #include "graphics_engine_ui_renderer.hpp"
+#include "utility.hpp"
+#include <quill/LogMacros.h>
 #include "graphics_engine.hpp"
 #include "renderers/renderers.hpp"
 
@@ -39,7 +41,9 @@ void UiRenderer::stop()
 {
 	if (!context)
 		return;
-	vkDeviceWaitIdle(get_graphics_engine().get_logical_device());
+	// Runs from a session destructor, so a failure is logged rather than thrown.
+	if (const auto result = vkDeviceWaitIdle(get_graphics_engine().get_logical_device()); result != VK_SUCCESS)
+		LOG_ERROR(Utility::get_logger(), "UiRenderer: vkDeviceWaitIdle failed with VkResult {}", static_cast<int>(result));
 	resolved_lists.clear();
 	resolved_draw_data.Clear();
 	resolved_frame = nullptr;
