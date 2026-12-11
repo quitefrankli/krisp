@@ -87,14 +87,14 @@ Camera::Camera(ECS& ecs, Listener&& listener, float aspect_ratio, Object& focus,
 	aspect_ratio(aspect_ratio),
 	ecs(ecs)
 {
-	ecs.add_transformation(get_id(), TransformationPersistence::Transient);
+	ecs.transforms().add_transformation(get_id(), TransformationPersistence::Transient);
 	perspective_matrix = glm::perspectiveLH(fov, aspect_ratio, near_clipping, far_clipping);
 	set_orthographic_projection({ -aspect_ratio, aspect_ratio });
 	focus_obj = &focus;
 	upvector_obj = &upvector;
-	ecs.get_transformation(focus_obj->get_id()).set_scale(glm::vec3(0.3f));
+	ecs.transforms().get_transformation(focus_obj->get_id()).set_scale(glm::vec3(0.3f));
 	focus_obj->set_visibility(false);
-	ecs.get_transformation(upvector_obj->get_id()).set_position(get_focus());
+	ecs.transforms().get_transformation(upvector_obj->get_id()).set_position(get_focus());
 	upvector_obj->set_visibility(false);
 	set_mode(Mode::ORBIT);
 	set_visibility(false);
@@ -127,17 +127,17 @@ Camera::Camera(ECS& ecs, Listener&& listener, float aspect_ratio, Object& focus,
 
 Camera::~Camera()
 {
-	ecs.remove_transformation(get_id());
+	ecs.transforms().remove_transformation(get_id());
 }
 
 TransformationComponent& Camera::transformation()
 {
-	return ecs.get_transformation(get_id());
+	return ecs.transforms().get_transformation(get_id());
 }
 
 const TransformationComponent& Camera::transformation() const
 {
-	return std::as_const(ecs).get_transformation(get_id());
+	return std::as_const(ecs).transforms().get_transformation(get_id());
 }
 
 glm::vec3 Camera::sync_to_camera(const glm::vec2& axis)
@@ -249,7 +249,7 @@ void Camera::set_orthographic_projection(const glm::vec2& horizontal_span)
 
 void Camera::update_tracker()
 {
-	const auto& focus_transform = ecs.get_transformation(focus_obj->get_id());
+	const auto& focus_transform = ecs.transforms().get_transformation(focus_obj->get_id());
 	set_old_position(focus_transform.get_position());
 	set_old_rotation(focus_transform.get_rotation());
 	set_old_scale(get_scale());
@@ -257,7 +257,7 @@ void Camera::update_tracker()
 
 glm::vec3 Camera::get_focus() const
 {
-	return ecs.get_transformation(focus_obj->get_id()).get_position();
+	return ecs.transforms().get_transformation(focus_obj->get_id()).get_position();
 }
 
 void Camera::sync_audio_listener()
@@ -269,7 +269,7 @@ void Camera::sync_audio_listener()
 void Camera::look_at(const glm::vec3& focus, const glm::vec3& from)
 {
 	const glm::vec3 view_dir = glm::normalize(focus - from);
-	auto& focus_transform = ecs.get_transformation(focus_obj->get_id());
+	auto& focus_transform = ecs.transforms().get_transformation(focus_obj->get_id());
 	focus_transform.set_position(focus);
 	focus_transform.set_rotation(make_roll_free_orientation(view_dir));
 	set_position(from);
@@ -287,7 +287,7 @@ void Camera::pan(const glm::vec3& relative_axis, const float magnitude)
 	// already moves the camera. Preserve its pre-pan world position to avoid
 	// applying the translation twice and changing the camera-focus direction.
 	const glm::vec3 camera_position = get_desired_position();
-	ecs.get_transformation(focus_obj->get_id()).set_position(get_focus() + offset);
+	ecs.transforms().get_transformation(focus_obj->get_id()).set_position(get_focus() + offset);
 	transformation().set_position(camera_position + offset);
 	if (follow_target)
 		resolve_follow_position();
@@ -313,7 +313,7 @@ void Camera::process_keyboard_movement(const Keyboard& keyboard, const float del
 
 void Camera::follow(Object& target, const glm::vec3& focus_offset, const float horizontal_focus_offset)
 {
-	ecs.get_transformation(focus_obj->get_id()).detach_from();
+	ecs.transforms().get_transformation(focus_obj->get_id()).detach_from();
 	follow_target = &target;
 	follow_offset = focus_offset;
 	follow_horizontal_offset = horizontal_focus_offset;
@@ -331,7 +331,7 @@ void Camera::update_follow()
 	if (follow_target)
 	{
 		const auto basis = make_roll_free_basis(get_focus() - get_desired_position());
-		const glm::vec3 desired_focus = ecs.get_transformation(follow_target->get_id()).get_position()
+		const glm::vec3 desired_focus = ecs.transforms().get_transformation(follow_target->get_id()).get_position()
 			+ follow_offset + basis.right * follow_horizontal_offset;
 		pan(desired_focus - get_focus(), 1.0f);
 	}
@@ -405,7 +405,7 @@ void Camera::zoom_in(float length)
 	const float target_focal_len = glm::clamp(focal_len - length * sensitivity, zoom_limits.x, zoom_limits.y);
 	const float applied_length = focal_len - target_focal_len;
 	const glm::vec3 offset =
-		ecs.get_transformation(focus_obj->get_id()).get_rotation() * Maths::forward_vec * applied_length;
+		ecs.transforms().get_transformation(focus_obj->get_id()).get_rotation() * Maths::forward_vec * applied_length;
 	set_position(get_desired_position() + offset);
 	length = -applied_length;
 
@@ -447,7 +447,7 @@ void Camera::rotate_camera(const glm::vec2& offset, float delta_time)
 	{
 		case Mode::ORBIT:
 		{
-			ecs.get_transformation(focus_obj->get_id()).set_rotation(orientation);
+			ecs.transforms().get_transformation(focus_obj->get_id()).set_rotation(orientation);
 			break;
 		}
 		case Mode::FPV:
@@ -471,14 +471,14 @@ void Camera::set_mode(Mode new_mode)
 {
 	if (new_mode == Mode::ORBIT)
 	{
-		auto& focus_transform = ecs.get_transformation(focus_obj->get_id());
+		auto& focus_transform = ecs.transforms().get_transformation(focus_obj->get_id());
 		focus_transform.detach_from();
-		ecs.get_transformation(upvector_obj->get_id()).attach_to(focus_transform);
+		ecs.transforms().get_transformation(upvector_obj->get_id()).attach_to(focus_transform);
 		transformation().attach_to(focus_transform);
 	} else if (new_mode == Mode::FPV) {
 		auto& camera_transform = transformation();
 		camera_transform.detach_from();
-		ecs.get_transformation(focus_obj->get_id()).attach_to(camera_transform);
+		ecs.transforms().get_transformation(focus_obj->get_id()).attach_to(camera_transform);
 	} else {
 		assert(false);
 	}

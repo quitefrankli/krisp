@@ -57,10 +57,10 @@ TEST(character_tests, looping_animation_is_retained_until_the_clip_changes)
 	Bone root;
 	root.name = "Root";
 	root.original_transform = root.relative_transform;
-	const SkeletonID skeleton = ecs.add_skeleton({ root });
-	const auto rig = make_skeletal_rig_signature(ecs.get_skeletal_component(skeleton).get_bones());
-	const AnimationID idle = ecs.add_skeletal_animation("Idle", { BoneAnimation{} }, rig);
-	const AnimationID walk = ecs.add_skeletal_animation("Walk", { BoneAnimation{} }, rig);
+	const SkeletonID skeleton = ecs.skeletons().add_skeleton({ root });
+	const auto rig = make_skeletal_rig_signature(ecs.skeletons().get_skeletal_component(skeleton).get_bones());
+	const AnimationID idle = ecs.animations().add_skeletal_animation("Idle", { BoneAnimation{} }, rig);
+	const AnimationID walk = ecs.animations().add_skeletal_animation("Walk", { BoneAnimation{} }, rig);
 	Character character;
 	ecs.add_object(character);
 
@@ -92,11 +92,11 @@ TEST(player_character_tests, player_moves_at_configured_speed_and_changes_state)
 	player.pre_update(keyboard, camera, ecs, 0.5f);
 
 	EXPECT_TRUE(player.is_moving());
-	EXPECT_TRUE(glm_equal(ecs.get_position(player.get_id()), Maths::forward_vec));
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_position(player.get_id()), Maths::forward_vec));
 	keyboard.update_key({ GLFW_KEY_W, EKeyModifier::NONE, EInputAction::RELEASE });
 	player.pre_update(keyboard, camera, ecs, 0.5f);
 	EXPECT_FALSE(player.is_moving());
-	EXPECT_TRUE(glm_equal(ecs.get_position(player.get_id()), Maths::forward_vec));
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_position(player.get_id()), Maths::forward_vec));
 
 	ecs.remove_object(player.get_id());
 }
@@ -120,8 +120,8 @@ TEST(player_character_tests, disabled_locomotion_stops_input_and_reenables_curre
 	keyboard.update_key({ GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS });
 	player.pre_update(keyboard, camera, ecs, 0.5f);
 	ASSERT_TRUE(player.is_moving());
-	const auto position_before_disable = ecs.get_position(player.get_id());
-	const auto rotation_before_disable = ecs.get_rotation(player.get_id());
+	const auto position_before_disable = ecs.transforms().get_position(player.get_id());
+	const auto rotation_before_disable = ecs.transforms().get_rotation(player.get_id());
 
 	player.request_jump();
 	player.set_locomotion_enabled(false);
@@ -131,14 +131,14 @@ TEST(player_character_tests, disabled_locomotion_stops_input_and_reenables_curre
 	player.pre_update(keyboard, camera, ecs, 0.5f);
 
 	EXPECT_FALSE(player.is_moving());
-	EXPECT_TRUE(glm_equal(ecs.get_position(player.get_id()), position_before_disable));
-	EXPECT_TRUE(glm_equal(ecs.get_rotation(player.get_id()), rotation_before_disable));
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_position(player.get_id()), position_before_disable));
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_rotation(player.get_id()), rotation_before_disable));
 
 	player.set_locomotion_enabled(true);
 	EXPECT_TRUE(player.is_locomotion_enabled());
 	player.pre_update(keyboard, camera, ecs, 0.5f);
 	EXPECT_TRUE(player.is_moving());
-	EXPECT_TRUE(glm_equal(ecs.get_position(player.get_id()),
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_position(player.get_id()),
 		position_before_disable + Maths::right_vec));
 
 	ecs.remove_object(player.get_id());
@@ -149,7 +149,7 @@ TEST(player_character_tests, disabled_locomotion_clears_pending_and_ignores_jump
 	ECS ecs;
 	Object floor;
 	ecs.add_object(floor);
-	ecs.add_rigid_body(floor.get_id(), RigidBodyDefinition{
+	ecs.physics().add_rigid_body(floor.get_id(), RigidBodyDefinition{
 		.shape = TriangleMeshPhysicsShape{
 			.vertices = {
 				{ -4.0f, 0.0f, -4.0f }, { -4.0f, 0.0f, 4.0f },
@@ -160,7 +160,7 @@ TEST(player_character_tests, disabled_locomotion_clears_pending_and_ignores_jump
 	});
 	PlayerCharacter player(PlayerDefinition{});
 	ecs.add_object(player);
-	ecs.add_character_controller(player.get_id(), CharacterControllerDefinition{
+	ecs.physics().add_character_controller(player.get_id(), CharacterControllerDefinition{
 		.radius = 0.35f,
 		.height = 1.9f,
 		.max_slope_angle = glm::radians(45.0f),
@@ -168,7 +168,7 @@ TEST(player_character_tests, disabled_locomotion_clears_pending_and_ignores_jump
 		.ground_snap_distance = 0.1f,
 	});
 	ecs.process(1.0f / 60.0f);
-	ASSERT_TRUE(ecs.is_character_grounded(player.get_id()));
+	ASSERT_TRUE(ecs.physics().is_character_grounded(player.get_id()));
 
 	Object camera_focus;
 	Object camera_upvector;
@@ -183,14 +183,14 @@ TEST(player_character_tests, disabled_locomotion_clears_pending_and_ignores_jump
 	player.request_jump();
 	player.pre_update(keyboard, camera, ecs, 1.0f / 60.0f);
 	ecs.process(1.0f / 60.0f);
-	EXPECT_TRUE(ecs.is_character_grounded(player.get_id()));
-	EXPECT_NEAR(ecs.get_position(player.get_id()).y, 0.0f, 0.05f);
+	EXPECT_TRUE(ecs.physics().is_character_grounded(player.get_id()));
+	EXPECT_NEAR(ecs.transforms().get_position(player.get_id()).y, 0.0f, 0.05f);
 
 	player.set_locomotion_enabled(true);
 	player.pre_update(keyboard, camera, ecs, 1.0f / 60.0f);
 	ecs.process(1.0f / 60.0f);
-	EXPECT_TRUE(ecs.is_character_grounded(player.get_id()));
-	EXPECT_NEAR(ecs.get_position(player.get_id()).y, 0.0f, 0.05f);
+	EXPECT_TRUE(ecs.physics().is_character_grounded(player.get_id()));
+	EXPECT_NEAR(ecs.transforms().get_position(player.get_id()).y, 0.0f, 0.05f);
 
 	ecs.remove_object(player.get_id());
 	ecs.remove_object(floor.get_id());
@@ -201,20 +201,20 @@ TEST(player_character_tests, disabled_locomotion_preserves_actions_and_physics)
 	ECS ecs;
 	PlayerCharacter player(PlayerDefinition{});
 	ecs.add_object(player);
-	ecs.set_position(player.get_id(), { 0.0f, 5.0f, 0.0f });
-	ecs.add_character_controller(player.get_id());
+	ecs.transforms().set_position(player.get_id(), { 0.0f, 5.0f, 0.0f });
+	ecs.physics().add_character_controller(player.get_id());
 	Bone root;
 	root.name = "Root";
 	root.original_transform = root.relative_transform;
-	const SkeletonID skeleton = ecs.add_skeleton({ root });
-	const auto rig = make_skeletal_rig_signature(ecs.get_skeletal_component(skeleton).get_bones());
+	const SkeletonID skeleton = ecs.skeletons().add_skeleton({ root });
+	const auto rig = make_skeletal_rig_signature(ecs.skeletons().get_skeletal_component(skeleton).get_bones());
 	BoneAnimation action_clip;
 	action_clip.animation_start_secs = 0.0f;
 	action_clip.animation_end_secs = 1.0f;
 	action_clip.translation_track.keys = {
 		{ 0.0f, glm::vec3(0.0f) }, { 1.0f, glm::vec3(0.0f) },
 	};
-	const AnimationID action = ecs.add_skeletal_animation(
+	const AnimationID action = ecs.animations().add_skeletal_animation(
 		"NeutralAction", { action_clip }, rig);
 	player.configure_locomotion(skeleton, PlayerLocomotionAnimations{
 		.idle = action,
@@ -237,16 +237,16 @@ TEST(player_character_tests, disabled_locomotion_preserves_actions_and_physics)
 	player.set_locomotion_enabled(false);
 	ASSERT_TRUE(player.play_action_animation(ecs, action));
 	player.pre_update(keyboard, camera, ecs, 0.1f);
-	auto playback = ecs.get_animation_playback(skeleton);
+	auto playback = ecs.animations().get_animation_playback(skeleton);
 	ASSERT_TRUE(playback);
 	EXPECT_EQ(playback->animation_id, action);
 	EXPECT_FALSE(playback->looping);
 
-	const float height_before_physics = ecs.get_position(player.get_id()).y;
+	const float height_before_physics = ecs.transforms().get_position(player.get_id()).y;
 	ecs.process(0.1f);
-	EXPECT_LT(ecs.get_position(player.get_id()).y, height_before_physics);
-	EXPECT_LT(ecs.get_character_velocity(player.get_id()).y, 0.0f);
-	playback = ecs.get_animation_playback(skeleton);
+	EXPECT_LT(ecs.transforms().get_position(player.get_id()).y, height_before_physics);
+	EXPECT_LT(ecs.physics().get_character_velocity(player.get_id()).y, 0.0f);
+	playback = ecs.animations().get_animation_playback(skeleton);
 	ASSERT_TRUE(playback);
 	EXPECT_EQ(playback->animation_id, action);
 
@@ -259,11 +259,11 @@ TEST(player_character_tests, configured_locomotion_plays_idle_and_camera_relativ
 	Bone root;
 	root.name = "Root";
 	root.original_transform = root.relative_transform;
-	const SkeletonID skeleton = ecs.add_skeleton({ root });
-	const auto rig = make_skeletal_rig_signature(ecs.get_skeletal_component(skeleton).get_bones());
+	const SkeletonID skeleton = ecs.skeletons().add_skeleton({ root });
+	const auto rig = make_skeletal_rig_signature(ecs.skeletons().get_skeletal_component(skeleton).get_bones());
 	const auto clip = [&ecs, &rig](const char* name)
 	{
-		return ecs.add_skeletal_animation(name, { BoneAnimation{} }, rig);
+		return ecs.animations().add_skeletal_animation(name, { BoneAnimation{} }, rig);
 	};
 	PlayerLocomotionAnimations animations{
 		.idle = clip("idle"),
@@ -294,7 +294,7 @@ TEST(player_character_tests, configured_locomotion_plays_idle_and_camera_relativ
 	keyboard.update_key({ GLFW_KEY_D, EKeyModifier::NONE, EInputAction::PRESS });
 	player.pre_update(keyboard, camera, ecs, 0.01f);
 	EXPECT_EQ(player.get_active_animation(), animations.walk_forward_right);
-	EXPECT_TRUE(glm_equal(ecs.get_rotation(player.get_id()) * Maths::forward_vec, Maths::forward_vec));
+	EXPECT_TRUE(glm_equal(ecs.transforms().get_rotation(player.get_id()) * Maths::forward_vec, Maths::forward_vec));
 
 	ecs.remove_object(player.get_id());
 }
@@ -305,12 +305,12 @@ TEST(player_character_tests, one_shot_action_overrides_then_returns_to_locomotio
 	Bone root;
 	root.name = "Root";
 	root.original_transform = root.relative_transform;
-	const SkeletonID skeleton = ecs.add_skeleton({ root });
+	const SkeletonID skeleton = ecs.skeletons().add_skeleton({ root });
 	const auto rig = make_skeletal_rig_signature(
-		ecs.get_skeletal_component(skeleton).get_bones());
+		ecs.skeletons().get_skeletal_component(skeleton).get_bones());
 	const auto clip = [&ecs, &rig](const char* name)
 	{
-		return ecs.add_skeletal_animation(name, { BoneAnimation{} }, rig);
+		return ecs.animations().add_skeletal_animation(name, { BoneAnimation{} }, rig);
 	};
 	PlayerLocomotionAnimations animations{
 		.idle = clip("idle"),
@@ -338,15 +338,15 @@ TEST(player_character_tests, one_shot_action_overrides_then_returns_to_locomotio
 
 	ASSERT_TRUE(player.play_action_animation(ecs, attack));
 	player.pre_update(keyboard, camera, ecs, 0.01f);
-	ASSERT_TRUE(ecs.get_animation_playback(skeleton));
-	EXPECT_EQ(ecs.get_animation_playback(skeleton)->animation_id, attack);
-	EXPECT_FALSE(ecs.get_animation_playback(skeleton)->looping);
+	ASSERT_TRUE(ecs.animations().get_animation_playback(skeleton));
+	EXPECT_EQ(ecs.animations().get_animation_playback(skeleton)->animation_id, attack);
+	EXPECT_FALSE(ecs.animations().get_animation_playback(skeleton)->looping);
 
 	ecs.process(0.01f);
 	player.pre_update(keyboard, camera, ecs, 0.01f);
-	ASSERT_TRUE(ecs.get_animation_playback(skeleton));
-	EXPECT_EQ(ecs.get_animation_playback(skeleton)->animation_id, animations.idle);
-	EXPECT_TRUE(ecs.get_animation_playback(skeleton)->looping);
+	ASSERT_TRUE(ecs.animations().get_animation_playback(skeleton));
+	EXPECT_EQ(ecs.animations().get_animation_playback(skeleton)->animation_id, animations.idle);
+	EXPECT_TRUE(ecs.animations().get_animation_playback(skeleton)->looping);
 
 	ecs.remove_object(player.get_id());
 }
@@ -354,7 +354,7 @@ TEST(player_character_tests, one_shot_action_overrides_then_returns_to_locomotio
 namespace {
 void add_query_box(ECS& ecs, const EntityID id)
 {
-	ecs.add_rigid_body(id, RigidBodyDefinition{ .participation = PhysicsParticipation::QueryOnly });
+	ecs.physics().add_rigid_body(id, RigidBodyDefinition{ .participation = PhysicsParticipation::QueryOnly });
 }
 }
 
@@ -365,14 +365,14 @@ TEST(gameplay_collision_tests, raycast_returns_nearest_hit_and_honours_exclusion
 	Object far_object;
 	ecs.add_object(near_object);
 	ecs.add_object(far_object);
-	ecs.set_position(near_object.get_id(), { 0.0f, 0.0f, 2.0f });
-	ecs.set_position(far_object.get_id(), { 0.0f, 0.0f, 5.0f });
+	ecs.transforms().set_position(near_object.get_id(), { 0.0f, 0.0f, 2.0f });
+	ecs.transforms().set_position(far_object.get_id(), { 0.0f, 0.0f, 5.0f });
 	add_query_box(ecs, near_object.get_id());
 	add_query_box(ecs, far_object.get_id());
 
 	const Maths::Ray ray(Maths::zero_vec, Maths::forward_vec);
-	EXPECT_EQ(ecs.raycast(ray).id, near_object.get_id());
-	EXPECT_EQ(ecs.raycast(ray, near_object.get_id()).id, far_object.get_id());
+	EXPECT_EQ(ecs.physics().raycast(ray).id, near_object.get_id());
+	EXPECT_EQ(ecs.physics().raycast(ray, near_object.get_id()).id, far_object.get_id());
 
 	ecs.remove_object(near_object.get_id());
 	ecs.remove_object(far_object.get_id());
@@ -389,12 +389,12 @@ TEST(gameplay_collision_tests, candidate_raycast_only_considers_supplied_entitie
 		ecs.add_object(*object);
 		add_query_box(ecs, object->get_id());
 	}
-	ecs.set_position(excluded_near.get_id(), { 0.0f, 0.0f, 1.0f });
-	ecs.set_position(included_near.get_id(), { 0.0f, 0.0f, 3.0f });
-	ecs.set_position(included_far.get_id(), { 0.0f, 0.0f, 6.0f });
+	ecs.transforms().set_position(excluded_near.get_id(), { 0.0f, 0.0f, 1.0f });
+	ecs.transforms().set_position(included_near.get_id(), { 0.0f, 0.0f, 3.0f });
+	ecs.transforms().set_position(included_far.get_id(), { 0.0f, 0.0f, 6.0f });
 
 	const std::array candidates = { included_far.get_id(), included_near.get_id() };
-	const auto hit = ecs.raycast(Maths::Ray(Maths::zero_vec, Maths::forward_vec), candidates);
+	const auto hit = ecs.physics().raycast(Maths::Ray(Maths::zero_vec, Maths::forward_vec), candidates);
 	ASSERT_TRUE(hit.bCollided);
 	EXPECT_EQ(hit.id, included_near.get_id());
 }
@@ -404,24 +404,24 @@ TEST(gameplay_collision_tests, mesh_query_bodies_follow_the_entity_scale)
 	ECS ecs;
 	Object object;
 	ecs.add_object(object);
-	ecs.add_renderable(
-		Renderable::make_default(ecs, ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))),
+	ecs.renderables().add_renderable(
+		Renderable::make_default(ecs, ecs.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))),
 		object.get_id());
-	ecs.set_position(object.get_id(), { 0.0f, 0.0f, 10.0f });
+	ecs.transforms().set_position(object.get_id(), { 0.0f, 0.0f, 10.0f });
 	ecs.add_mesh_query_body(object.get_id());
 	const Maths::Ray ray(Maths::zero_vec, Maths::forward_vec);
 	const std::array candidates = { object.get_id() };
 
-	auto hit = ecs.raycast(ray, candidates);
+	auto hit = ecs.physics().raycast(ray, candidates);
 	ASSERT_TRUE(hit.bCollided);
 	EXPECT_NEAR(hit.intersection.z, 9.5f, 1e-3f);
 
-	ecs.set_scale(object.get_id(), glm::vec3(4.0f));
+	ecs.transforms().set_scale(object.get_id(), glm::vec3(4.0f));
 	ecs.process(0.0f);
-	hit = ecs.raycast(ray, candidates);
+	hit = ecs.physics().raycast(ray, candidates);
 	ASSERT_TRUE(hit.bCollided);
 	EXPECT_NEAR(hit.intersection.z, 8.0f, 1e-3f);
-	EXPECT_NEAR(ecs.raycast(ray).intersection.z, 8.0f, 1e-3f);
+	EXPECT_NEAR(ecs.physics().raycast(ray).intersection.z, 8.0f, 1e-3f);
 }
 
 TEST(skeletal_component_tests, model_space_transforms_compose_parent_hierarchy)
@@ -450,7 +450,7 @@ TEST(skeletal_component_tests, bone_attachment_follows_animated_model_space_pose
 	hand.name = "Hand";
 	hand.parent_node = 0;
 	hand.relative_transform.set_pos({ 0.0f, 2.0f, 0.0f });
-	const SkeletonID skeleton = ecs.add_skeleton({ root, hand });
+	const SkeletonID skeleton = ecs.skeletons().add_skeleton({ root, hand });
 
 	Renderable renderable = Renderable::make_default(ecs);
 	renderable.pipeline_render_type = ERenderType::SKINNED_COLOR;
@@ -459,29 +459,29 @@ TEST(skeletal_component_tests, bone_attachment_follows_animated_model_space_pose
 	Object prop;
 	ecs.add_object(character);
 	ecs.add_object(prop);
-	ecs.set_position(character.get_id(), { 4.0f, 0.0f, 0.0f });
-	const RenderableID source_renderable = ecs.add_renderable(
+	ecs.transforms().set_position(character.get_id(), { 4.0f, 0.0f, 0.0f });
+	const RenderableID source_renderable = ecs.renderables().add_renderable(
 		std::move(renderable), character.get_id(), skeleton);
 
 	Maths::Transform grip;
 	grip.set_pos({ 1.0f, 0.0f, 0.0f });
-	ASSERT_TRUE(ecs.attach_entity_to_bone(
+	ASSERT_TRUE(ecs.skeletons().attach_entity_to_bone(
 		prop.get_id(), source_renderable, "Hand", grip));
 	ecs.process(0.0f);
 
 	EXPECT_TRUE(glm_equal(
-		ecs.get_position(prop.get_id()), glm::vec3(5.0f, 2.0f, 3.0f)));
+		ecs.transforms().get_position(prop.get_id()), glm::vec3(5.0f, 2.0f, 3.0f)));
 
-	ecs.get_skeletal_component(skeleton).get_bone_local_transform(1)
+	ecs.skeletons().get_skeletal_component(skeleton).get_bone_local_transform(1)
 		.set_pos({ 0.0f, 4.0f, 0.0f });
 	ecs.process(0.0f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_position(prop.get_id()), glm::vec3(5.0f, 4.0f, 3.0f)));
+		ecs.transforms().get_position(prop.get_id()), glm::vec3(5.0f, 4.0f, 3.0f)));
 
-	ASSERT_TRUE(ecs.detach_entity_from_bone(prop.get_id()));
-	ecs.get_skeletal_component(skeleton).get_bone_local_transform(1)
+	ASSERT_TRUE(ecs.skeletons().detach_entity_from_bone(prop.get_id()));
+	ecs.skeletons().get_skeletal_component(skeleton).get_bone_local_transform(1)
 		.set_pos({ 0.0f, 6.0f, 0.0f });
 	ecs.process(0.0f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_position(prop.get_id()), glm::vec3(5.0f, 4.0f, 3.0f)));
+		ecs.transforms().get_position(prop.get_id()), glm::vec3(5.0f, 4.0f, 3.0f)));
 }

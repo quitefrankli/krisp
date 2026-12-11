@@ -192,23 +192,23 @@ int main()
 	engine.attach_renderable(light_source.get_id(), Renderable{
 		.pipeline_render_type = ERenderType::COLOR,
 		.casts_shadow = false,
-		.mesh_owner = ecs.get_mesh_system().add(MeshFactory::sphere()),
-		.material_owners = { ecs.get_material_system().add(
+		.mesh_owner = ecs.meshes().add(MeshFactory::sphere()),
+		.material_owners = { ecs.materials().add(
 			MaterialFactory::fetch_preset(EMaterialPreset::LIGHT_SOURCE)) },
 	});
-	ecs.get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
-	ecs.get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));
+	ecs.transforms().get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
+	ecs.transforms().get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));
 
-	ecs.add_rigid_body(light_source.get_id(), RigidBodyDefinition{
+	ecs.physics().add_rigid_body(light_source.get_id(), RigidBodyDefinition{
 		.shape = SpherePhysicsShape{},
 		.participation = PhysicsParticipation::QueryOnly,
 	});
-	ecs.add_clickable_entity(light_source.get_id());
+	ecs.clickables().add_clickable_entity(light_source.get_id());
 
 	LightComponent light;
 	light.intensity = 1.0f;
 	light.color = glm::vec3(1.0f, 0.95f, 0.9f);
-	ecs.add_light_source(light_source.get_id(), light);
+	ecs.lights().add_light_source(light_source.get_id(), light);
 
 	engine.run();
 }

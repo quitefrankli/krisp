@@ -109,12 +109,12 @@ private:
 		// the origin of the grid is at the bottom left
 
 		auto& ecs = engine.get_ecs();
-		const auto mesh = ecs.get_mesh_system().add(MeshFactory::cube());
-		const auto edge_mesh = ecs.get_mesh_system().add(MeshFactory::cube_edges());
+		const auto mesh = ecs.meshes().add(MeshFactory::cube());
+		const auto edge_mesh = ecs.meshes().add(MeshFactory::cube_edges());
 		auto cube_material = std::make_unique<PbrMaterial>(glm::vec4(color, 1.0f), 0.0f, 0.7f);
 		cube_material->data.emissive_factor = color;
-		const auto material = ecs.get_material_system().add(std::move(cube_material));
-		const auto edge_material = ecs.get_material_system().add(
+		const auto material = ecs.materials().add(std::move(cube_material));
+		const auto edge_material = ecs.materials().add(
 			std::make_unique<PbrMaterial>(glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), 0.0f, 0.9f));
 
 		for (auto location : locations)
@@ -123,7 +123,7 @@ private:
 			const auto y = 3 - location / 4;
 
 			auto& cell = engine.spawn_object<TetrisCell>();
-			auto& transform = ecs.get_transformation(cell.get_id());
+			auto& transform = ecs.transforms().get_transformation(cell.get_id());
 			transform.set_position(glm::vec3(x, y, 0.0f) + translation);
 			transform.attach_to(get_id());
 			engine.attach_renderable(cell.get_id(), Renderable{

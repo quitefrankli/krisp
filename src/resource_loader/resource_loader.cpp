@@ -754,10 +754,10 @@ ResourceLoader::LoadedModel ResourceLoader::load_model_document(
 {
 	const std::vector<Bone>* target_bones = nullptr;
 	if (options.target_skeleton)
-		target_bones = &ecs.get_skeletal_component(*options.target_skeleton).get_bones();
+		target_bones = &ecs.skeletons().get_skeletal_component(*options.target_skeleton).get_bones();
 	auto decoded = decode_model(
 		document, provenance_source, options,
-		ecs.get_mesh_system(), ecs.get_material_system(), target_bones);
+		ecs.meshes(), ecs.materials(), target_bones);
 	const int scene_index = options.scene_index.value_or(static_cast<int>(
 		document.gltf ? document.gltf->asset.defaultScene.value_or(0) : 0));
 	for (auto& mesh : decoded.model.meshes)
@@ -768,7 +768,7 @@ ResourceLoader::LoadedModel ResourceLoader::load_model_document(
 			mesh.skeleton_id = *options.target_skeleton;
 		else
 		{
-			mesh.skeleton_id = ecs.add_skeleton(decoded.skins.at(mesh.source_skin));
+			mesh.skeleton_id = ecs.skeletons().add_skeleton(decoded.skins.at(mesh.source_skin));
 			ecs.provenance().register_skeleton(*mesh.skeleton_id, {
 				.kind = EExternalResourceKind::Model,
 				.source = std::string(provenance_source), .scene = scene_index,
@@ -798,7 +798,7 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 		if (model.skins.empty())
 			throw ResourceLoadError("ResourceLoader: animation file contains no skins");
 
-		const auto& target_bones = ecs.get_skeletal_component(target_skeleton).get_bones();
+		const auto& target_bones = ecs.skeletons().get_skeletal_component(target_skeleton).get_bones();
 		const auto target_by_name = require_named_target_bones(target_bones);
 		const auto node_parents = get_parent_nodes(model);
 
@@ -825,7 +825,7 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 		const auto signature = make_skeletal_rig_signature(target_bones);
 		for (auto& animation : imported)
 		{
-			const auto animation_id = ecs.add_skeletal_animation(
+			const auto animation_id = ecs.animations().add_skeletal_animation(
 				animation.name,
 				std::move(animation.bone_animations),
 				signature,

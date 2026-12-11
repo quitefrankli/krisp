@@ -1,6 +1,6 @@
 #include "physics.hpp"
 
-#include "entity_component_system/ecs.hpp"
+#include "entity_component_system/transformation_system.hpp"
 #include "serialization/serialization_helpers.hpp"
 #include "serialization/scene_resources.hpp"
 #include "renderable/mesh.hpp"
@@ -624,7 +624,7 @@ public:
 	float accumulator = 0.0f;
 };
 
-::PhysicsSystem::PhysicsSystem() : impl(std::make_unique<Impl>()) {}
+::PhysicsSystem::PhysicsSystem(TransformationSystem &transforms) : transforms(&transforms), impl(std::make_unique<Impl>()) {}
 ::PhysicsSystem::~PhysicsSystem() = default;
 ::PhysicsSystem::PhysicsSystem(PhysicsSystem &&) noexcept = default;
 ::PhysicsSystem & ::PhysicsSystem::operator=(::PhysicsSystem &&) noexcept = default;
@@ -634,13 +634,13 @@ void ::PhysicsSystem::add_rigid_body(EntityID id, const RigidBodyDefinition &d)
 	require_finite(d.shape_offset, "shape_offset");
 	if (has_character_controller(id))
 		throw std::invalid_argument("Entity already has a character controller");
-	if (!get_ecs().has_transformation(id))
+	if (!transforms->has_transformation(id))
 		throw std::invalid_argument("Rigid body entity has no transformation");
 	const ShapeRefC body_shape = impl->shape(d);
 	remove_rigid_body(id);
-	const auto position = get_ecs().get_position(id);
-	const auto rotation = get_ecs().get_rotation(id);
-	impl->add_body(id, d, body_shape, position, rotation, get_ecs().get_scale(id));
+	const auto position = transforms->get_position(id);
+	const auto rotation = transforms->get_rotation(id);
+	impl->add_body(id, d, body_shape, position, rotation, transforms->get_scale(id));
 }
 
 void ::PhysicsSystem::remove_rigid_body(EntityID id)
@@ -662,11 +662,11 @@ void ::PhysicsSystem::add_character_controller(EntityID id, const CharacterContr
 {
 	if (has_rigid_body(id))
 		throw std::invalid_argument("Entity already has a rigid body");
-	if (!get_ecs().has_transformation(id))
+	if (!transforms->has_transformation(id))
 		throw std::invalid_argument("Character controller entity has no transformation");
 	validate_controller_definition(definition);
 	remove_character_controller(id);
-	impl->add_controller(id, definition, get_ecs().get_position(id));
+	impl->add_controller(id, definition, transforms->get_position(id));
 }
 
 void ::PhysicsSystem::remove_character_controller(EntityID id)
@@ -695,7 +695,7 @@ void PhysicsSystem::set_character_noclip(EntityID id, bool enabled)
 	record.noclip = enabled;
 	impl->world.GetBodyInterface().SetObjectLayer(record.character->GetInnerBodyID(),
 	                                              enabled ? NOCLIP_LAYER : MOVING_LAYER);
-	teleport_character_controller(id, get_ecs().get_position(id));
+	teleport_character_controller(id, transforms->get_position(id));
 }
 
 bool PhysicsSystem::is_character_noclip(EntityID id) const { return impl->controllers.at(id).noclip; }
@@ -736,7 +736,7 @@ void ::PhysicsSystem::teleport_character_controller(EntityID id, glm::vec3 posit
 	record.desired_velocity = glm::vec3(0.0f);
 	record.launch_locked = false;
 	record.published_position = position;
-	get_ecs().set_position(id, position);
+	transforms->set_position(id, position);
 	const NonSensorBroadPhaseFilter broad_phase;
 	const SolidObjectLayerFilter object_layer(impl->layers);
 	const Impl::QueryBodyFilter body_filter(record.character->GetInnerBodyID(), impl->bodies);
@@ -774,7 +774,7 @@ void ::PhysicsSystem::teleport_body(EntityID id, glm::vec3 p, glm::quat q, bool 
 	r.published_position = p;
 	r.published_rotation = q;
 	r.previous_step = r.latest_step = {p, q};
-	get_ecs().set_position_and_rotation(id, p, q);
+	transforms->set_position_and_rotation(id, p, q);
 }
 void ::PhysicsSystem::set_linear_velocity(EntityID id, glm::vec3 v)
 {
@@ -834,11 +834,11 @@ void ::PhysicsSystem::process(float dt)
 	{
 		if (!api.IsAdded(r.body))
 			continue;
-		const glm::vec3 scale = get_ecs().get_scale(id);
+		const glm::vec3 scale = transforms->get_scale(id);
 		if (glm::any(glm::greaterThan(glm::abs(scale - r.scale), glm::vec3(0.0001f))))
 			impl->rescale_body(r, scale);
-		const auto p = get_ecs().get_position(id);
-		const auto q = get_ecs().get_rotation(id);
+		const auto p = transforms->get_position(id);
+		const auto q = transforms->get_rotation(id);
 		const bool moved =
 			glm::distance(p, r.published_position) > 0.0001f || std::abs(glm::dot(q, r.published_rotation)) < 0.99999f;
 		if (r.definition.motion != PhysicsMotionType::Kinematic)
@@ -876,8 +876,8 @@ void ::PhysicsSystem::process(float dt)
 	{
 		for (auto &[id, controller] : impl->controllers)
 		{
-			const auto position = impl->update_controller(id, controller, step, get_ecs().get_position(id));
-			get_ecs().set_position(id, position);
+			const auto position = impl->update_controller(id, controller, step, transforms->get_position(id));
+			transforms->set_position(id, position);
 		}
 		if (index == steps - 1)
 			for (auto &[id, r] : impl->bodies)
@@ -905,7 +905,7 @@ void ::PhysicsSystem::process(float dt)
 			r.published_position = r.latest_step.position;
 			r.published_rotation = r.latest_step.rotation;
 		}
-		get_ecs().set_position_and_rotation(id, r.published_position, r.published_rotation);
+		transforms->set_position_and_rotation(id, r.published_position, r.published_rotation);
 	}
 	std::scoped_lock lock(impl->event_mutex);
 	impl->events = std::move(impl->pending_events);
@@ -1009,8 +1009,8 @@ DetectedEntityCollision PhysicsSystem::raycast(const Maths::Ray &ray, std::span<
 		glm::mat4 to_local;
 		if (impl->bodies.contains(id))
 			to_local = glm::translate(glm::mat4(1.0f), -to_glm(shape.GetCenterOfMass())) *
-			           glm::inverse(glm::translate(glm::mat4(1.0f), get_ecs().get_position(id)) *
-			                        glm::mat4_cast(get_ecs().get_rotation(id)));
+			           glm::inverse(glm::translate(glm::mat4(1.0f), transforms->get_position(id)) *
+			                        glm::mat4_cast(transforms->get_rotation(id)));
 		else
 			to_local = glm::inverse(glm::translate(glm::mat4(1.0f), to_glm(Vec3(body.GetCenterOfMassPosition()))) *
 			                        glm::mat4_cast(to_glm(body.GetRotation())));
@@ -1093,7 +1093,7 @@ void ::PhysicsSystem::serialize(Serializer &out, SceneResourceWriter &resources)
 	const auto &api = impl->world.GetBodyInterface();
 	for (const auto &[id, record] : impl->bodies)
 	{
-		if (record.definition.persistence == PhysicsPersistence::Transient || get_ecs().is_transient_transformation(id))
+		if (record.definition.persistence == PhysicsPersistence::Transient || transforms->is_transient_transformation(id))
 			continue;
 		auto body = bodies.append_map();
 		body.write("entity_id", id.get_underlying());
@@ -1151,7 +1151,7 @@ void ::PhysicsSystem::serialize(Serializer &out, SceneResourceWriter &resources)
 	auto character_controllers = system.sequence("character_controllers");
 	for (const auto &[id, record] : impl->controllers)
 	{
-		if (get_ecs().has_transformation(id) && get_ecs().is_transient_transformation(id))
+		if (transforms->has_transformation(id) && transforms->is_transient_transformation(id))
 			continue;
 		auto character = character_controllers.append_map();
 		character.write("entity_id", id.get_underlying());
@@ -1177,8 +1177,8 @@ void ::PhysicsSystem::serialize(Serializer &out, SceneResourceWriter &resources)
 		                                   ? second->second.definition.persistence == PhysicsPersistence::Persistent
 		                                   : impl->controllers.contains(pair.second);
 		if (!first_persistent || !second_persistent ||
-		    (get_ecs().has_transformation(pair.first) && get_ecs().is_transient_transformation(pair.first)) ||
-		    (get_ecs().has_transformation(pair.second) && get_ecs().is_transient_transformation(pair.second)))
+		    (transforms->has_transformation(pair.first) && transforms->is_transient_transformation(pair.first)) ||
+		    (transforms->has_transformation(pair.second) && transforms->is_transient_transformation(pair.second)))
 			continue;
 		auto entry = overrides.append_map();
 		entry.write("first", pair.first.get_underlying());
@@ -1215,9 +1215,9 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 		const EntityID id(entry.read<std::uint64_t>("entity_id"));
 		if (!seen.emplace(id, true).second)
 			throw SerializationError("Duplicate physics entity at " + path);
-		if (!get_ecs().has_transformation(id))
+		if (!transforms->has_transformation(id))
 			throw SerializationError("Physics body has no entity transformation at " + path);
-		if (get_ecs().is_transient_transformation(id))
+		if (transforms->is_transient_transformation(id))
 			throw SerializationError("Persistent physics body conflicts with transient entity at " + path);
 		const int shape = entry.read<int>("shape");
 		if (shape < 0 || shape >= static_cast<int>(std::variant_size_v<PhysicsShape>))
@@ -1308,10 +1308,10 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 		const glm::vec3 angular = Serialization::read_vec3(entry, "angular_velocity");
 		require_finite(linear, physics_entry_path(entry, "linear_velocity"));
 		require_finite(angular, physics_entry_path(entry, "angular_velocity"));
-		const glm::vec3 position = get_ecs().get_position(id);
-		const glm::quat rotation = get_ecs().get_rotation(id);
+		const glm::vec3 position = transforms->get_position(id);
+		const glm::quat rotation = transforms->get_rotation(id);
 		restored.push_back({id, d, position, rotation, linear, angular, d.enabled, entry.read<bool>("active"),
-		                    std::move(cooked_shape), get_ecs().get_scale(id)});
+		                    std::move(cooked_shape), transforms->get_scale(id)});
 	}
 	struct RestoredController
 	{
@@ -1331,9 +1331,9 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 			const EntityID id(entry.read<std::uint64_t>("entity_id"));
 			if (!seen.emplace(id, true).second)
 				throw SerializationError("Duplicate physics entity at " + path);
-			if (!get_ecs().has_transformation(id))
+			if (!transforms->has_transformation(id))
 				throw SerializationError("Character controller has no entity transformation at " + path);
-			if (get_ecs().is_transient_transformation(id))
+			if (transforms->is_transient_transformation(id))
 				throw SerializationError("Persistent character controller conflicts with transient entity at " + path);
 			CharacterControllerDefinition definition;
 			definition.radius = entry.read<float>("radius");
@@ -1355,14 +1355,14 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 			if (std::abs(desired.y) > 0.0001f)
 				throw SerializationError("Character desired velocity must be planar at " +
 				                         physics_entry_path(entry, "desired_velocity"));
-			restored_controllers.push_back({id, definition, get_ecs().get_position(id), desired, linear});
+			restored_controllers.push_back({id, definition, transforms->get_position(id), desired, linear});
 		}
 	}
 	for (const auto &state : restored)
 	{
 		const auto old = impl->bodies.find(state.id);
 		if ((old != impl->bodies.end() && old->second.definition.persistence == PhysicsPersistence::Transient) ||
-		    (get_ecs().has_transformation(state.id) && get_ecs().is_transient_transformation(state.id)))
+		    (transforms->has_transformation(state.id) && transforms->is_transient_transformation(state.id)))
 			throw SerializationError("Persistent physics body conflicts with transient body at " +
 			                         std::to_string(state.id.get_underlying()));
 	}
@@ -1370,7 +1370,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 	{
 		const auto old = impl->bodies.find(state.id);
 		if ((old != impl->bodies.end() && old->second.definition.persistence == PhysicsPersistence::Transient) ||
-		    (get_ecs().has_transformation(state.id) && get_ecs().is_transient_transformation(state.id)))
+		    (transforms->has_transformation(state.id) && transforms->is_transient_transformation(state.id)))
 			throw SerializationError("Persistent character controller conflicts with transient body at " +
 			                         std::to_string(state.id.get_underlying()));
 	}
@@ -1390,7 +1390,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 	for (const auto &[id, record] : impl->bodies)
 	{
 		if (record.definition.persistence != PhysicsPersistence::Transient &&
-		    (!get_ecs().has_transformation(id) || !get_ecs().is_transient_transformation(id)))
+		    (!transforms->has_transformation(id) || !transforms->is_transient_transformation(id)))
 			continue;
 		const auto &api = impl->world.GetBodyInterface();
 		const auto q = api.GetRotation(record.body);
@@ -1408,7 +1408,7 @@ void ::PhysicsSystem::deserialize(const Deserializer &in, SceneResourceReader &r
 	std::vector<RestoredController> transient_controllers;
 	for (const auto &[id, record] : impl->controllers)
 	{
-		if (get_ecs().has_transformation(id) && !get_ecs().is_transient_transformation(id))
+		if (transforms->has_transformation(id) && !transforms->is_transient_transformation(id))
 			continue;
 		transient_controllers.push_back(
 			{id, record.definition, to_glm(Vec3(record.character->GetPosition())),

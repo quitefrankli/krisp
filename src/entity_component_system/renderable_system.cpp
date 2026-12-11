@@ -1,6 +1,10 @@
 #include "renderable_system.hpp"
 
-#include "ecs.hpp"
+#include "object_registry.hpp"
+#include "transformation_system.hpp"
+#include "mesh_system.hpp"
+#include "material_system.hpp"
+#include "skeletal.hpp"
 #include "serialization/resource_provenance.hpp"
 #include "serialization/scene_resources.hpp"
 #include "serialization/serialization_helpers.hpp"
@@ -14,14 +18,26 @@
 #include <ranges>
 #include <stdexcept>
 
+RenderableSystem::RenderableSystem(const ObjectRegistry& objects, const TransformationSystem& transforms,
+	const ResourceProvenance& provenance, const MeshSystem& meshes,
+	const MaterialSystem& materials, const SkeletalSystem& skeletons) :
+	objects(&objects),
+	transforms(&transforms),
+	resource_provenance(&provenance),
+	meshes(&meshes),
+	materials(&materials),
+	skeletons(&skeletons)
+{
+}
+
 void RenderableSystem::validate_attachment(
 	const Renderable& renderable,
 	const std::optional<ObjectID> object_id,
 	const std::optional<SkeletonID> skeleton_id) const
 {
-	if (object_id && !get_ecs().has_object(*object_id))
+	if (object_id && !objects->contains(*object_id))
 		throw std::out_of_range("RenderableSystem: object group not found");
-	if (skeleton_id && !get_ecs().has_skeleton(*skeleton_id))
+	if (skeleton_id && !skeletons->has_skeleton(*skeleton_id))
 		throw std::out_of_range("RenderableSystem: skeleton not found");
 	if (is_skinned_render_type(renderable.pipeline_render_type) != skeleton_id.has_value())
 		throw std::invalid_argument(
@@ -40,10 +56,10 @@ void RenderableSystem::validate_attachment(
 		|| renderable.opacity < 0.0f || renderable.opacity > 1.0f)
 		throw std::invalid_argument(
 			"RenderableSystem: opacity must be finite and in [0, 1]");
-	if (!get_ecs().get_mesh_system().owns(renderable.mesh_owner))
+	if (!meshes->owns(renderable.mesh_owner))
 		throw std::invalid_argument("RenderableSystem: mesh belongs to another ECS");
 	for (const auto& material : renderable.material_owners)
-		if (!get_ecs().get_material_system().owns(material))
+		if (!materials->owns(material))
 			throw std::invalid_argument("RenderableSystem: material belongs to another ECS");
 	if (renderable.pipeline_render_type == ERenderType::COLOR
 		|| renderable.pipeline_render_type == ERenderType::STANDARD
@@ -180,15 +196,15 @@ std::vector<RenderableID> RenderableSystem::get_renderable_ids(const ObjectID ob
 
 void RenderableSystem::notify_removing(const RenderableID id)
 {
-	get_ecs().SkeletalSystem::on_renderable_removed(id);
-	get_ecs().EquipmentSystem::on_renderable_removed(id);
+	for (auto* listener : listeners)
+		listener->on_renderable_removed(id);
 }
 
 void RenderableSystem::notify_replacing(
 	const RenderableID old_id, const RenderableID new_id)
 {
-	get_ecs().SkeletalSystem::on_renderable_replaced(old_id, new_id);
-	get_ecs().EquipmentSystem::on_renderable_replaced(old_id, new_id);
+	for (auto* listener : listeners)
+		listener->on_renderable_replaced(old_id, new_id);
 }
 
 bool RenderableSystem::remove_renderable(const RenderableID id)
@@ -280,14 +296,14 @@ glm::mat4 RenderableSystem::get_renderable_transform(const RenderableID id) cons
 {
 	const auto& attachment = renderables.at(id);
 	const auto local = attachment.renderable.local_transform.get_mat4();
-	return attachment.object_id ? get_ecs().get_transform(*attachment.object_id) * local : local;
+	return attachment.object_id ? transforms->get_transform(*attachment.object_id) * local : local;
 }
 
 bool RenderableSystem::get_renderable_visibility(const RenderableID id) const
 {
 	const auto& attachment = renderables.at(id);
 	return attachment.visible
-		&& (!attachment.object_id || get_ecs().get_object(*attachment.object_id).get_visibility());
+		&& (!attachment.object_id || objects->get(*attachment.object_id).get_visibility());
 }
 
 bool RenderableSystem::references_skeleton(const SkeletonID id) const
@@ -302,7 +318,7 @@ void RenderableSystem::serialize(Serializer& out, SceneResourceWriter& resources
 	{
 		const auto& attachment = renderables.at(id);
 		if (attachment.object_id
-			&& get_ecs().is_transient_transformation(*attachment.object_id))
+			&& transforms->is_transient_transformation(*attachment.object_id))
 			continue;
 		auto entry = entries.append_map();
 		entry.write("renderable_id", id.get_underlying());
@@ -313,7 +329,7 @@ void RenderableSystem::serialize(Serializer& out, SceneResourceWriter& resources
 			entry.write_null("object_id");
 		if (attachment.skeleton_id)
 		{
-			if (const auto* source = get_ecs().provenance().skeleton(*attachment.skeleton_id))
+			if (const auto* source = resource_provenance->skeleton(*attachment.skeleton_id))
 				resources.write_imported_source(entry.map("skeleton_source"), *source);
 			else
 				entry.write("skeleton_id", attachment.skeleton_id->get_underlying());
@@ -363,7 +379,7 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 		const auto fields = entry.keys();
 		if (std::ranges::find(fields, "skeleton_source") != fields.end())
 		{
-			skeleton_id = get_ecs().provenance().find_skeleton(
+			skeleton_id = resource_provenance->find_skeleton(
 				resources.read_imported_source(entry.child("skeleton_source")));
 			if (!skeleton_id)
 				throw SerializationError("Missing imported skeleton resource at " + entry.path());
@@ -385,7 +401,7 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 	}
 	for (const auto& [id, attachment] : renderables)
 		if (attachment.object_id
-			&& get_ecs().is_transient_transformation(*attachment.object_id)
+			&& transforms->is_transient_transformation(*attachment.object_id)
 			&& restored.contains(id))
 		{
 			throw SerializationError(
@@ -395,7 +411,7 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 	for (auto& [id, attachment] : renderables)
 	{
 		if (attachment.object_id
-			&& get_ecs().is_transient_transformation(*attachment.object_id))
+			&& transforms->is_transient_transformation(*attachment.object_id))
 		{
 			restored.emplace(id, std::move(attachment));
 		}

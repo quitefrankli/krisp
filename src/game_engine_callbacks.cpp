@@ -113,7 +113,7 @@ void GameEngine::mouse_button_callback(const MouseInput& mouse_input, bool gui_w
 	} else if (mouse_input.eq(LEFT, NONE, PRESS)) {
 		mouse->update_pos();
 		const Maths::Ray ray = camera->get_ray(mouse->curr_pos);
-		const auto clicked_entity = ecs.check_any_entity_clicked(ray);
+		const auto clicked_entity = ecs.clickables().check_any_entity_clicked(ray);
 		if (clicked_entity.bCollided)
 		{
 			application->on_click(*this, ecs.get_object(clicked_entity.id));
@@ -129,7 +129,7 @@ void GameEngine::mouse_button_callback(const MouseInput& mouse_input, bool gui_w
 	} else if (mouse_input.eq(LEFT, SHIFT, PRESS)) {
 		mouse->update_pos();
 		const Maths::Ray ray = camera->get_ray(mouse->curr_pos);
-		auto clicked_entity = ecs.check_any_entity_clicked(ray);
+		auto clicked_entity = ecs.clickables().check_any_entity_clicked(ray);
 		
 		if (clicked_entity.bCollided)
 		{

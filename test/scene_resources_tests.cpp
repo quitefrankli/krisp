@@ -64,8 +64,8 @@ template<typename MeshType> void expect_same_mesh(const Mesh &expected, const Me
 TEST_F(SceneResourcesTests, round_trips_all_generated_mesh_layouts_and_deduplicates_references)
 {
 	ECS source;
-	auto color = source.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
-	auto textured = source.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
+	auto color = source.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
+	auto textured = source.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
 	SkinnedVertices vertices(3);
 	vertices[0].pos = {0.0f, 0.0f, 0.0f};
 	vertices[1].pos = {1.0f, 0.0f, 0.0f};
@@ -79,7 +79,7 @@ TEST_F(SceneResourcesTests, round_trips_all_generated_mesh_layouts_and_deduplica
 	// Unequal vertex/index counts verify that the binary header fields are
 	// encoded independently.
 	auto skinned =
-		source.get_mesh_system().add(std::make_unique<SkinnedMesh>(vertices, VertexIndices{0, 1, 2, 0, 2, 1}));
+		source.meshes().add(std::make_unique<SkinnedMesh>(vertices, VertexIndices{0, 1, 2, 0, 2, 1}));
 
 	Serializer document;
 	SceneResourceWriter writer(document, source, directory);
@@ -151,7 +151,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 	const std::vector<std::byte> pixels{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
 	                                    std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8}};
 	texture->data = std::make_unique<OwnedTextureData>(pixels);
-	auto texture_owner = source.get_material_system().add(std::move(texture));
+	auto texture_owner = source.materials().add(std::move(texture));
 	auto occlusion = std::make_unique<TextureMaterial>();
 	occlusion->width = 2;
 	occlusion->height = 1;
@@ -161,7 +161,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 	occlusion->semantic = ETextureSemantic::LINEAR;
 	occlusion->source = "generated occlusion";
 	occlusion->data = std::make_unique<OwnedTextureData>(pixels);
-	auto occlusion_owner = source.get_material_system().add(std::move(occlusion));
+	auto occlusion_owner = source.materials().add(std::move(occlusion));
 	PbrMaterial::TextureSlots slots;
 	auto sampler = PbrMaterial::TextureSampler::clamp_to_edge(
 		PbrMaterial::TextureSampler::MipmapMode::LINEAR);
@@ -181,7 +181,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 			.emissive_factor = glm::vec3(0.15f, 0.25f, 0.35f),
 			.occlusion_strength = 0.5f,
 		});
-	auto pbr_owner = source.get_material_system().add(std::move(pbr));
+	auto pbr_owner = source.materials().add(std::move(pbr));
 
 	Serializer document;
 	SceneResourceWriter writer(document, source, directory);
@@ -213,7 +213,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_material_and_raw_texture)
 	EXPECT_EQ(pbr_value.properties.occlusion_strength, 0.5f);
 	ASSERT_TRUE(pbr_value.textures.occlusion.has_value());
 	const auto &occlusion_value = dynamic_cast<const TextureMaterial &>(
-		restored.get_material_system().get(pbr_value.textures.occlusion->texture));
+		restored.materials().get(pbr_value.textures.occlusion->texture));
 	EXPECT_EQ(occlusion_value.semantic, ETextureSemantic::LINEAR);
 	EXPECT_EQ(occlusion_value.source, "generated occlusion");
 	EXPECT_EQ(texture_value.semantic, ETextureSemantic::COLOR);
@@ -236,9 +236,9 @@ TEST_F(SceneResourcesTests, round_trips_pbr_base_color_composition_and_its_sourc
 		texture->mip_sizes = { 8 };
 		texture->semantic = ETextureSemantic::COLOR;
 		texture->data = std::make_unique<OwnedTextureData>(std::vector<std::byte>(8));
-		texture_owners.push_back(source.get_material_system().add(std::move(texture)));
+		texture_owners.push_back(source.materials().add(std::move(texture)));
 	}
-	auto composition = source.get_material_system().add(
+	auto composition = source.materials().add(
 		std::make_unique<CompositedTextureMaterial>(2, 1, std::vector<TextureCompositionLayer>{
 			{ .source = texture_owners[0] },
 			{ .source = texture_owners[1], .centre = { 0.25f, 0.75f },
@@ -250,7 +250,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_base_color_composition_and_its_sourc
 		.texture = composition->get_id(),
 		.sampler = PbrMaterial::TextureSampler::clamp_to_edge(),
 	};
-	auto pbr = source.get_material_system().add(
+	auto pbr = source.materials().add(
 		std::make_unique<PbrMaterial>(glm::vec4(1.0f), 0.0f, 1.0f, slots));
 
 	Serializer document;
@@ -268,7 +268,7 @@ TEST_F(SceneResourcesTests, round_trips_pbr_base_color_composition_and_its_sourc
 	EXPECT_EQ(restored_value.textures.base_color->sampler,
 		PbrMaterial::TextureSampler::clamp_to_edge());
 	const auto& restored_composition = dynamic_cast<const CompositedTextureMaterial&>(
-		restored.get_material_system().get(restored_value.textures.base_color->texture));
+		restored.materials().get(restored_value.textures.base_color->texture));
 	ASSERT_EQ(restored_composition.layers.size(), 2);
 	EXPECT_EQ(restored_composition.layers[1].centre, glm::vec2(0.25f, 0.75f));
 	EXPECT_EQ(restored_composition.layers[1].scale, glm::vec2(0.5f, 0.25f));
@@ -306,7 +306,7 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 		.double_sided = true,
 		.emissive_factor = glm::vec3(0.2f, 0.4f, 0.6f),
 	};
-	auto override_owner = source.get_material_system().add(std::make_unique<PbrMaterial>(
+	auto override_owner = source.materials().add(std::make_unique<PbrMaterial>(
 		base.data.base_color_factor, base.data.metallic_factor, base.data.roughness_factor,
 		slots, base.data.normal_scale, properties));
 	source.provenance().register_material_override(override_owner->get_id(), {
@@ -347,7 +347,7 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 	EXPECT_EQ(restored_material.properties.emissive_factor, glm::vec3(0.2f, 0.4f, 0.6f));
 	ASSERT_TRUE(restored_material.textures.emissive.has_value());
 	const auto& restored_texture = dynamic_cast<const TextureMaterial&>(
-		restored.get_material_system().get(restored_material.textures.emissive->texture));
+		restored.materials().get(restored_material.textures.emissive->texture));
 	EXPECT_EQ(restored_texture.semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(restored_material.textures.emissive->sampler,
 		PbrMaterial::TextureSampler::clamp_to_edge());
@@ -367,7 +367,7 @@ TEST_F(SceneResourcesTests, round_trips_composited_texture_recipe_without_pixel_
 		texture->data_len = 8;
 		texture->mip_sizes = { 8 };
 		texture->data = std::make_unique<OwnedTextureData>(std::vector<std::byte>(8));
-		texture_owners.push_back(source.get_material_system().add(std::move(texture)));
+		texture_owners.push_back(source.materials().add(std::move(texture)));
 	}
 	std::vector<TextureCompositionLayer> layers{
 		{ .source = texture_owners[0] },
@@ -376,7 +376,7 @@ TEST_F(SceneResourcesTests, round_trips_composited_texture_recipe_without_pixel_
 		  .tint = { 0.2f, 0.4f, 0.6f }, .opacity = 0.7f },
 		{ .source = texture_owners[2] },
 	};
-	auto composition = source.get_material_system().add(
+	auto composition = source.materials().add(
 		std::make_unique<CompositedTextureMaterial>(2, 1, std::move(layers)));
 
 	Serializer document;
@@ -407,7 +407,7 @@ TEST_F(SceneResourcesTests, round_trips_composited_texture_recipe_without_pixel_
 TEST_F(SceneResourcesTests, rejects_truncated_mesh_data)
 {
 	ECS source;
-	auto mesh = source.get_mesh_system().add(MeshFactory::cube());
+	auto mesh = source.meshes().add(MeshFactory::cube());
 	Serializer document;
 	SceneResourceWriter writer(document, source, directory);
 	writer.write_mesh_reference(document.map("mesh"), mesh->get_id());
@@ -445,7 +445,7 @@ TEST_F(SceneResourcesTests, round_trips_bc4_and_bc5_textures_with_mip_metadata)
 		for (std::size_t index = 0; index < blocks.size(); ++index)
 			blocks[index] = static_cast<std::byte>(index);
 		texture->data = std::make_unique<OwnedTextureData>(blocks);
-		auto texture_owner = source.get_material_system().add(std::move(texture));
+		auto texture_owner = source.materials().add(std::move(texture));
 
 		Serializer document;
 		SceneResourceWriter writer(document, source, directory);

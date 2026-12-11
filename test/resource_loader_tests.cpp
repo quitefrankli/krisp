@@ -44,7 +44,7 @@ public:
 	const std::vector<Bone>& get_bones()
 	{
 		const auto skeleton_id = model.meshes[0].skeleton_id.value();
-		const auto& skeleton = ecs.get_skeletal_component(skeleton_id);
+		const auto& skeleton = ecs.skeletons().get_skeletal_component(skeleton_id);
 		return skeleton.get_bones();
 	}
 
@@ -70,8 +70,8 @@ TEST(ResourceLoaderOwnership, skeletal_state_is_registered_in_the_supplied_ecs)
 		target, "simple_test_model.gltf");
 	const SkeletonID skeleton = model.meshes.front().skeleton_id.value();
 
-	EXPECT_NO_THROW(target.get_skeletal_component(skeleton));
-	EXPECT_THROW(unrelated.get_skeletal_component(skeleton), std::out_of_range);
+	EXPECT_NO_THROW(target.skeletons().get_skeletal_component(skeleton));
+	EXPECT_THROW(unrelated.skeletons().get_skeletal_component(skeleton), std::out_of_range);
 }
 
 TEST(ResourceLoaderOwnership, texture_loading_registers_with_the_supplied_material_store)
@@ -84,9 +84,9 @@ TEST(ResourceLoaderOwnership, texture_loading_registers_with_the_supplied_materi
 		second, "texture.jpg");
 
 	EXPECT_NE(first_owner, second_owner);
-	EXPECT_TRUE(first.get_material_system().owns(first_owner));
-	EXPECT_TRUE(second.get_material_system().owns(second_owner));
-	EXPECT_FALSE(first.get_material_system().owns(second_owner));
+	EXPECT_TRUE(first.materials().owns(first_owner));
+	EXPECT_TRUE(second.materials().owns(second_owner));
+	EXPECT_FALSE(first.materials().owns(second_owner));
 }
 
 namespace
@@ -408,7 +408,7 @@ TEST(ResourceLoaderCoordinates, converts_static_mesh_basis)
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& mesh = dynamic_cast<const ColorMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 
 	ASSERT_EQ(mesh.get_vertices().size(), 3);
 	EXPECT_TRUE(glm_equal(mesh.get_vertices()[0].pos, glm::vec3(0.0f, 0.0f, 0.0f)));
@@ -470,8 +470,8 @@ TEST(ResourceLoaderCoordinates, converts_skinned_mesh_and_bind_pose_basis)
 	const auto& loaded_mesh = model.meshes[0];
 	const auto& renderable = loaded_mesh.renderables[0];
 	const auto& mesh = dynamic_cast<const SkinnedMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
-	const auto& bone = ecs.get_skeletal_component(*loaded_mesh.skeleton_id).get_bones()[0];
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
+	const auto& bone = ecs.skeletons().get_skeletal_component(*loaded_mesh.skeleton_id).get_bones()[0];
 
 	EXPECT_EQ(mesh.get_indices(), (std::vector<uint32_t>{ 0, 2, 1 }));
 	EXPECT_TRUE(glm_equal(mesh.get_vertices()[1].pos, glm::vec3(-1.0f, 0.0f, 0.0f)));
@@ -489,7 +489,7 @@ TEST(ResourceLoaderCoordinates, converts_cubic_animation_values_and_tangents)
 	const auto loaded = TestAssets::load_animations(
 		ecs, "gltf_basis_cubic_animation.gltf", *model.meshes[0].skeleton_id);
 	ASSERT_EQ(loaded.animations.size(), 1);
-	const auto& animation = ecs.get_skeletal_animations().at(loaded.animations[0]).bone_animations[0];
+	const auto& animation = ecs.animations().get_skeletal_animations().at(loaded.animations[0]).bone_animations[0];
 
 	ASSERT_EQ(animation.translation_track.interpolation, BoneAnimation::Interpolation::CUBIC_SPLINE);
 	ASSERT_EQ(animation.translation_track.keys.size(), 2);
@@ -521,7 +521,7 @@ TEST(ResourceLoaderMaterials, imports_exact_pbr_factors)
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& owner = renderable.material_owners[0];
 	const auto& material = dynamic_cast<const PbrMaterial&>(
-		ecs.get_material_system().get(owner->get_id()));
+		ecs.materials().get(owner->get_id()));
 	EXPECT_TRUE(glm_equal(material.data.base_color_factor, glm::vec4(0.125f, 0.25f, 0.5f, 0.75f)));
 	EXPECT_FLOAT_EQ(material.data.metallic_factor, 0.375f);
 	EXPECT_FLOAT_EQ(material.data.roughness_factor, 0.625f);
@@ -586,7 +586,7 @@ TEST(ResourceLoaderMaterials, primitives_without_material_use_gltf_pbr_defaults)
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& owner = model.meshes[0].renderables[0].material_owners[0];
 	const auto& material = dynamic_cast<const PbrMaterial&>(
-		ecs.get_material_system().get(owner->get_id()));
+		ecs.materials().get(owner->get_id()));
 	EXPECT_TRUE(glm_equal(material.data.base_color_factor, glm::vec4(1.0f)));
 	EXPECT_FLOAT_EQ(material.data.metallic_factor, 1.0f);
 	EXPECT_FLOAT_EQ(material.data.roughness_factor, 1.0f);
@@ -690,20 +690,20 @@ TEST_F(ResourceLoaderECS, load_bones)
 	const auto& renderable = model.meshes[0].renderables[0];
 	ASSERT_EQ(renderable.pipeline_render_type, ERenderType::SKINNED_COLOR);
 	const auto skeleton_id = model.meshes[0].skeleton_id.value();
-	const auto& skeleton = ecs.get_skeletal_component(skeleton_id);
+	const auto& skeleton = ecs.skeletons().get_skeletal_component(skeleton_id);
 	ASSERT_EQ(skeleton.get_bones().size(), 5);
 }
 
 TEST_F(ResourceLoaderECS, model_import_reuses_compatible_target_skeleton)
 {
 	const SkeletonID target = model.meshes.front().skeleton_id.value();
-	const auto skeleton_count = ecs.get_skeleton_ids().size();
+	const auto skeleton_count = ecs.skeletons().get_skeleton_ids().size();
 	ResourceLoader::LoadOptions options;
 	options.target_skeleton = target;
 	const auto accessory = TestAssets::load_model(ecs, model_path, options);
 
 	ASSERT_FALSE(accessory.meshes.empty());
-	EXPECT_EQ(ecs.get_skeleton_ids().size(), skeleton_count);
+	EXPECT_EQ(ecs.skeletons().get_skeleton_ids().size(), skeleton_count);
 	for (const auto& mesh : accessory.meshes)
 		EXPECT_EQ(mesh.skeleton_id, target);
 }
@@ -712,7 +712,7 @@ TEST_F(ResourceLoaderECS, model_import_rejects_incompatible_target_skeleton)
 {
 	auto incompatible_bones = get_bones();
 	incompatible_bones.front().name = "incompatible";
-	const SkeletonID target = ecs.add_skeleton(incompatible_bones);
+	const SkeletonID target = ecs.skeletons().add_skeleton(incompatible_bones);
 	ResourceLoader::LoadOptions options;
 	options.target_skeleton = target;
 
@@ -723,7 +723,7 @@ TEST_F(ResourceLoaderECS, model_import_rejects_target_with_different_inverse_bin
 {
 	auto incompatible_bones = get_bones();
 	incompatible_bones.front().inverse_bind_pose.set_pos({ 1.0f, 0.0f, 0.0f });
-	const SkeletonID target = ecs.add_skeleton(incompatible_bones);
+	const SkeletonID target = ecs.skeletons().add_skeleton(incompatible_bones);
 	ResourceLoader::LoadOptions options;
 	options.target_skeleton = target;
 
@@ -745,15 +745,15 @@ TEST_F(ResourceLoaderECS, model_import_remaps_joint_indices_to_target_order)
 	for (auto& bone : reordered_bones)
 		if (bone.parent_node != Bone::NO_PARENT)
 			bone.parent_node = old_to_new[bone.parent_node];
-	const SkeletonID target = ecs.add_skeleton(reordered_bones);
+	const SkeletonID target = ecs.skeletons().add_skeleton(reordered_bones);
 
 	ResourceLoader::LoadOptions options;
 	options.target_skeleton = target;
 	const auto accessory = TestAssets::load_model(ecs, model_path, options);
 	const auto& source_mesh = dynamic_cast<const SkinnedMesh&>(
-		ecs.get_mesh_system().get(model.meshes.front().renderables.front().get_mesh_id()));
+		ecs.meshes().get(model.meshes.front().renderables.front().get_mesh_id()));
 	const auto& remapped_mesh = dynamic_cast<const SkinnedMesh&>(
-		ecs.get_mesh_system().get(accessory.meshes.front().renderables.front().get_mesh_id()));
+		ecs.meshes().get(accessory.meshes.front().renderables.front().get_mesh_id()));
 
 	ASSERT_EQ(remapped_mesh.get_vertices().size(), source_mesh.get_vertices().size());
 	for (size_t vertex = 0; vertex < source_mesh.get_vertices().size(); ++vertex)
@@ -797,7 +797,7 @@ TEST_F(ResourceLoaderECS, bone_relative_transforms)
 
 TEST_F(ResourceLoaderECS, model_load_ignores_animations)
 {
-	EXPECT_TRUE(ecs.get_skeletal_animations().empty());
+	EXPECT_TRUE(ecs.animations().get_skeletal_animations().empty());
 	EXPECT_TRUE(std::ranges::any_of(model.warnings, [](const auto& warning)
 	{
 		return warning.message.find("animations were ignored") != std::string::npos;
@@ -814,7 +814,7 @@ TEST_F(ResourceLoaderECS, explicitly_loaded_animations_preserve_tracks)
 	const auto loaded = TestAssets::load_animations(ecs, model_path, model.meshes[0].skeleton_id.value());
 	ASSERT_EQ(loaded.animations.size(), 1);
 	std::vector<BoneAnimation> bone_animations =
-		ecs.get_skeletal_animations().at(loaded.animations[0]).bone_animations;
+		ecs.animations().get_skeletal_animations().at(loaded.animations[0]).bone_animations;
 	ASSERT_EQ(bone_animations.size(), 5);
 	ASSERT_EQ(
 		bone_animations[0].translation_track.interpolation,
@@ -892,28 +892,28 @@ TEST_F(ResourceLoaderECS, standalone_animation_file_remaps_reordered_joints_by_n
 {
 	const auto skeleton_id = model.meshes[0].skeleton_id.value();
 	const auto path = "standalone_animation.gltf";
-	const size_t animations_before = ecs.get_skeletal_animations().size();
+	const size_t animations_before = ecs.animations().get_skeletal_animations().size();
 	const auto loaded = TestAssets::load_animations(ecs, path, skeleton_id);
 	ASSERT_EQ(loaded.animations.size(), 2);
-	EXPECT_EQ(ecs.get_skeletal_animations().size(), animations_before + 2);
+	EXPECT_EQ(ecs.animations().get_skeletal_animations().size(), animations_before + 2);
 
 	const AnimationID root_move = loaded.animations[0];
 	const AnimationID mid_turn = loaded.animations[1];
 	for (const auto id : loaded.animations)
 	{
-		const auto& animation = ecs.get_skeletal_animations().at(id);
+		const auto& animation = ecs.animations().get_skeletal_animations().at(id);
 		EXPECT_EQ(animation.source, "standalone_animation.gltf");
-		EXPECT_TRUE(ecs.is_animation_compatible(skeleton_id, id));
+		EXPECT_TRUE(ecs.animations().is_animation_compatible(skeleton_id, id));
 	}
 
-	const auto& root_animation = ecs.get_skeletal_animations().at(root_move);
+	const auto& root_animation = ecs.animations().get_skeletal_animations().at(root_move);
 	ASSERT_EQ(root_animation.bone_animations[0].translation_track.keys.size(), 2);
 	EXPECT_TRUE(glm_equal(
 		root_animation.bone_animations[0].translation_track.keys.back().value,
 		glm::vec3(-2.0f, 0.0f, 0.0f)));
 	EXPECT_TRUE(root_animation.bone_animations[1].translation_track.keys.empty());
 
-	const auto& mid_animation = ecs.get_skeletal_animations().at(mid_turn);
+	const auto& mid_animation = ecs.animations().get_skeletal_animations().at(mid_turn);
 	EXPECT_EQ(
 		mid_animation.bone_animations[1].rotation_track.interpolation,
 		BoneAnimation::Interpolation::STEP);
@@ -927,30 +927,30 @@ TEST_F(ResourceLoaderECS, standalone_animation_file_remaps_reordered_joints_by_n
 	const auto reloaded = TestAssets::load_animations(ecs, path, skeleton_id);
 	ASSERT_EQ(reloaded.animations.size(), 2);
 	EXPECT_EQ(reloaded.animations[0], loaded.animations[0]);
-	EXPECT_EQ(ecs.get_skeletal_animations().size(), animations_before + 2);
+	EXPECT_EQ(ecs.animations().get_skeletal_animations().size(), animations_before + 2);
 }
 
 TEST_F(ResourceLoaderECS, standalone_animation_rejects_incompatible_or_incomplete_rigs_atomically)
 {
 	const auto valid_skeleton = model.meshes[0].skeleton_id.value();
 	const auto animation_path = "standalone_animation.gltf";
-	const size_t animations_before = ecs.get_skeletal_animations().size();
+	const size_t animations_before = ecs.animations().get_skeletal_animations().size();
 
 	auto incompatible_bones = get_bones();
 	incompatible_bones[1].parent_node = Bone::NO_PARENT;
-	const auto incompatible_skeleton = ecs.add_skeleton(incompatible_bones);
+	const auto incompatible_skeleton = ecs.skeletons().add_skeleton(incompatible_bones);
 	EXPECT_THROW(TestAssets::load_animations(ecs, animation_path, incompatible_skeleton), ResourceLoadError);
 
 	auto duplicate_bones = get_bones();
 	duplicate_bones[1].name = duplicate_bones[0].name;
-	const auto duplicate_skeleton = ecs.add_skeleton(duplicate_bones);
+	const auto duplicate_skeleton = ecs.skeletons().add_skeleton(duplicate_bones);
 	EXPECT_THROW(TestAssets::load_animations(ecs, animation_path, duplicate_skeleton), ResourceLoadError);
 
 	EXPECT_THROW(TestAssets::load_animations(ecs,
 		"standalone_animation_no_skin.gltf", valid_skeleton), ResourceLoadError);
 	EXPECT_THROW(TestAssets::load_animations(ecs,
 		"standalone_animation_no_clips.gltf", valid_skeleton), ResourceLoadError);
-	EXPECT_EQ(ecs.get_skeletal_animations().size(), animations_before);
+	EXPECT_EQ(ecs.animations().get_skeletal_animations().size(), animations_before);
 }
 
 TEST_F(ResourceLoaderECS, animation_playback_validates_rigs_and_replaces_active_clip)
@@ -962,70 +962,70 @@ TEST_F(ResourceLoaderECS, animation_playback_validates_rigs_and_replaces_active_
 	const AnimationID root_move = loaded.animations[0];
 	const AnimationID mid_turn = loaded.animations[1];
 
-	ecs.play_animation(skeleton_id, root_move, true);
-	ASSERT_TRUE(ecs.get_animation_playback(skeleton_id));
-	EXPECT_EQ(ecs.get_animation_playback(skeleton_id)->animation_id, root_move);
-	EXPECT_TRUE(ecs.get_animation_playback(skeleton_id)->looping);
+	ecs.animations().play_animation(skeleton_id, root_move, true);
+	ASSERT_TRUE(ecs.animations().get_animation_playback(skeleton_id));
+	EXPECT_EQ(ecs.animations().get_animation_playback(skeleton_id)->animation_id, root_move);
+	EXPECT_TRUE(ecs.animations().get_animation_playback(skeleton_id)->looping);
 	ecs.process(0.5f);
-	EXPECT_FLOAT_EQ(ecs.get_animation_playback(skeleton_id)->elapsed_secs, 0.5f);
-	EXPECT_FLOAT_EQ(ecs.get_animation_playback(skeleton_id)->duration_secs, 1.0f);
+	EXPECT_FLOAT_EQ(ecs.animations().get_animation_playback(skeleton_id)->elapsed_secs, 0.5f);
+	EXPECT_FLOAT_EQ(ecs.animations().get_animation_playback(skeleton_id)->duration_secs, 1.0f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		glm::vec3(-1.0f, 0.0f, 0.0f)));
 
-	ecs.set_animation_paused(skeleton_id, true);
-	EXPECT_TRUE(ecs.get_animation_playback(skeleton_id)->paused);
-	ecs.seek_animation(skeleton_id, 0.25f);
-	EXPECT_FLOAT_EQ(ecs.get_animation_playback(skeleton_id)->elapsed_secs, 0.25f);
+	ecs.animations().set_animation_paused(skeleton_id, true);
+	EXPECT_TRUE(ecs.animations().get_animation_playback(skeleton_id)->paused);
+	ecs.animations().seek_animation(skeleton_id, 0.25f);
+	EXPECT_FLOAT_EQ(ecs.animations().get_animation_playback(skeleton_id)->elapsed_secs, 0.25f);
 	EXPECT_NEAR(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x,
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x,
 		-0.5f, 0.0001f);
-	ecs.seek_animation(skeleton_id, -1.0f);
-	EXPECT_FLOAT_EQ(ecs.get_animation_playback(skeleton_id)->elapsed_secs, 0.0f);
-	ecs.seek_animation(skeleton_id, 2.0f);
-	EXPECT_FLOAT_EQ(ecs.get_animation_playback(skeleton_id)->elapsed_secs, 1.0f);
-	ecs.seek_animation(skeleton_id, 0.5f);
+	ecs.animations().seek_animation(skeleton_id, -1.0f);
+	EXPECT_FLOAT_EQ(ecs.animations().get_animation_playback(skeleton_id)->elapsed_secs, 0.0f);
+	ecs.animations().seek_animation(skeleton_id, 2.0f);
+	EXPECT_FLOAT_EQ(ecs.animations().get_animation_playback(skeleton_id)->elapsed_secs, 1.0f);
+	ecs.animations().seek_animation(skeleton_id, 0.5f);
 	ecs.process(0.25f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		glm::vec3(-1.0f, 0.0f, 0.0f)));
-	ecs.step_animation(skeleton_id, 1.0f / 30.0f);
+	ecs.animations().step_animation(skeleton_id, 1.0f / 30.0f);
 	const float stepped_forward =
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x;
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x;
 	EXPECT_LT(stepped_forward, -1.0f);
-	ecs.step_animation(skeleton_id, -1.0f / 30.0f);
+	ecs.animations().step_animation(skeleton_id, -1.0f / 30.0f);
 	EXPECT_NEAR(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x,
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos().x,
 		-1.0f, 0.0001f);
 
-	ecs.set_animation_looping(skeleton_id, false);
-	ecs.set_animation_paused(skeleton_id, false);
+	ecs.animations().set_animation_looping(skeleton_id, false);
+	ecs.animations().set_animation_paused(skeleton_id, false);
 	ecs.process(1.0f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		Maths::zero_vec));
 
-	ecs.play_animation(skeleton_id, root_move);
+	ecs.animations().play_animation(skeleton_id, root_move);
 	ecs.process(0.5f);
-	ecs.stop_animation(skeleton_id);
-	EXPECT_FALSE(ecs.get_animation_playback(skeleton_id));
+	ecs.animations().stop_animation(skeleton_id);
+	EXPECT_FALSE(ecs.animations().get_animation_playback(skeleton_id));
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		Maths::zero_vec));
 	ecs.process(0.5f);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		Maths::zero_vec));
 
-	ecs.play_animation(skeleton_id, mid_turn);
+	ecs.animations().play_animation(skeleton_id, mid_turn);
 	EXPECT_TRUE(glm_equal(
-		ecs.get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
+		ecs.skeletons().get_skeletal_component(skeleton_id).get_bones()[0].relative_transform.get_pos(),
 		Maths::zero_vec));
 
 	auto incompatible_bones = get_bones();
 	incompatible_bones[0].name = "different-root";
-	const auto incompatible_skeleton = ecs.add_skeleton(incompatible_bones);
-	EXPECT_FALSE(ecs.play_animation(incompatible_skeleton, root_move));
+	const auto incompatible_skeleton = ecs.skeletons().add_skeleton(incompatible_bones);
+	EXPECT_FALSE(ecs.animations().play_animation(incompatible_skeleton, root_move));
 	ecs.process(2.0f);
 }
 
@@ -1067,9 +1067,9 @@ TEST(ResourceLoaderTextures, fetch_same_texture_path_twice_registers_independent
 	EXPECT_EQ(first.use_count(), 1);
 	EXPECT_EQ(second.use_count(), 1);
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(first->get_id())).source, texture_path);
+		general_loader_ecs.materials().get(first->get_id())).source, texture_path);
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(second->get_id())).source, texture_path);
+		general_loader_ecs.materials().get(second->get_id())).source, texture_path);
 }
 
 TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
@@ -1083,15 +1083,15 @@ TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
 		texture_path, ETextureSemantic::NORMAL);
 	EXPECT_NE(base_color->get_id(), normal->get_id());
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(base_color->get_id())).semantic,
+		general_loader_ecs.materials().get(base_color->get_id())).semantic,
 		ETextureSemantic::COLOR);
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(normal->get_id())).semantic,
+		general_loader_ecs.materials().get(normal->get_id())).semantic,
 		ETextureSemantic::NORMAL);
 
 	const MaterialID released = base_color->get_id();
 	base_color.reset();
-	EXPECT_FALSE(general_loader_ecs.get_material_system().contains(released));
+	EXPECT_FALSE(general_loader_ecs.materials().contains(released));
 	const auto reloaded = TestAssets::fetch_texture(general_loader_ecs,
 		texture_path, ETextureSemantic::COLOR);
 	EXPECT_NE(reloaded->get_id(), released);
@@ -1104,7 +1104,7 @@ TEST(ResourceLoaderTextures, generates_normal_mips_for_standalone_images)
 	const auto material = TestAssets::fetch_texture(
 		general_loader_ecs, image.filename(), ETextureSemantic::NORMAL);
 	const auto& loaded = static_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(material->get_id()));
+		general_loader_ecs.materials().get(material->get_id()));
 
 	EXPECT_EQ(loaded.width, 5);
 	EXPECT_EQ(loaded.height, 3);
@@ -1124,7 +1124,7 @@ TEST(ResourceLoaderTextures, uses_positive_z_for_cancelling_normal_mips)
 	const auto material = TestAssets::fetch_texture(
 		general_loader_ecs, image.filename(), ETextureSemantic::NORMAL);
 	const auto& loaded = static_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(material->get_id()));
+		general_loader_ecs.materials().get(material->get_id()));
 	ASSERT_EQ(loaded.mip_sizes, (std::vector<size_t>{ 16, 4 }));
 	ASSERT_NE(loaded.data, nullptr);
 	const auto* final_pixel = reinterpret_cast<const unsigned char*>(
@@ -1142,7 +1142,7 @@ TEST(ResourceLoaderTextures, loads_generated_bc3_dds_with_complete_mip_chain)
 	GeneratedDDS dds(8, 8, 4, DXT5);
 	const auto material = TestAssets::fetch_texture(general_loader_ecs, dds.filename());
 	const auto& loaded = static_cast<const TextureMaterial&>(
-		general_loader_ecs.get_material_system().get(material->get_id()));
+		general_loader_ecs.materials().get(material->get_id()));
 
 	EXPECT_EQ(loaded.width, 8);
 	EXPECT_EQ(loaded.height, 8);
@@ -1431,7 +1431,7 @@ TEST(ResourceLoaderGeometry, imports_meshopt_compressed_and_quantized_geometry)
 	const auto mesh_of = [&ecs](const ResourceLoader::LoadedModel& model) -> const TexMesh&
 	{
 		return dynamic_cast<const TexMesh&>(
-			ecs.get_mesh_system().get(model.meshes.at(0).renderables.at(0).mesh_owner->get_id()));
+			ecs.meshes().get(model.meshes.at(0).renderables.at(0).mesh_owner->get_id()));
 	};
 	const auto source_model = TestAssets::load_model(ecs, "static_mesh_textured.gltf");
 	const auto compressed_model = TestAssets::load_model(ecs, compressed.filename());
@@ -1493,7 +1493,7 @@ TEST(ResourceLoaderTexturedPbr, imports_static_buffer_view_png_and_texcoord_zero
 	EXPECT_EQ(base_color->width, 2u);
 	EXPECT_EQ(base_color->height, 2u);
 	const auto& mesh = dynamic_cast<const TexMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	ASSERT_EQ(mesh.get_vertices().size(), 3);
 	EXPECT_EQ(mesh.get_vertices()[0].texCoord, glm::vec2(0.0f, 0.0f));
 	EXPECT_EQ(mesh.get_vertices()[1].texCoord, glm::vec2(1.0f, 0.0f));
@@ -1717,7 +1717,7 @@ TEST(ResourceLoaderTexturedPbr, preserves_authored_tangents)
 	const auto model = TestAssets::load_model(ecs, "normal_mapped_authored_tangents.gltf");
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& mesh = dynamic_cast<const TexMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	for (const auto& vertex : mesh.get_vertices())
 		EXPECT_TRUE(glm_equal(vertex.tangent, glm::vec4(-1.0f, 0.0f, 0.0f, -1.0f)));
 }
@@ -1731,7 +1731,7 @@ TEST(ResourceLoaderTexturedPbr, validates_authored_tangents_after_basis_conversi
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& mesh = dynamic_cast<const TexMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	ASSERT_EQ(mesh.get_vertices().size(), 3);
 	for (const auto& vertex : mesh.get_vertices())
 	{
@@ -1757,7 +1757,7 @@ TEST(ResourceLoaderTexturedPbr, generates_missing_mikktspace_tangents)
 	const auto model = TestAssets::load_model(ecs, "normal_mapped_missing_tangents.gltf");
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& mesh = dynamic_cast<const TexMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	for (const auto& vertex : mesh.get_vertices())
 	{
 		EXPECT_NEAR(glm::length(glm::vec3(vertex.tangent)), 1.0f, 0.001f);
@@ -1793,7 +1793,7 @@ TEST(ResourceLoaderTexturedPbr, imports_skinned_data_uri_png_and_tangents)
 	EXPECT_NE(find_texture_material(renderable, ETextureSemantic::COLOR), nullptr);
 	EXPECT_NE(find_texture_material(renderable, ETextureSemantic::NORMAL), nullptr);
 	const auto& mesh = dynamic_cast<const SkinnedMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	ASSERT_EQ(mesh.get_vertices().size(), 3);
 	for (const auto& vertex : mesh.get_vertices())
 		EXPECT_TRUE(glm_equal(vertex.tangent, glm::vec4(-1.0f, 0.0f, 0.0f, -1.0f)));
@@ -1806,7 +1806,7 @@ TEST(ResourceLoaderTexturedPbr, generates_skinned_tangents_without_changing_skin
 		ecs, "skinned_normal_mapped_missing_tangents.gltf");
 	const auto& renderable = model.meshes[0].renderables[0];
 	const auto& mesh = dynamic_cast<const SkinnedMesh&>(
-		ecs.get_mesh_system().get(renderable.mesh_owner->get_id()));
+		ecs.meshes().get(renderable.mesh_owner->get_id()));
 	ASSERT_FALSE(mesh.get_vertices().empty());
 	for (const auto& vertex : mesh.get_vertices())
 	{
@@ -1870,12 +1870,12 @@ TEST(ResourceLoaderSkinnedColor, imports_pbr_material_without_texture_upload)
 	EXPECT_TRUE(model.meshes[0].skeleton_id.has_value());
 	ASSERT_EQ(renderable.material_owners.size(), 1);
 	const auto* material = dynamic_cast<const PbrMaterial*>(
-		&general_loader_ecs.get_material_system().get(renderable.material_owners[0]->get_id()));
+		&general_loader_ecs.materials().get(renderable.material_owners[0]->get_id()));
 	ASSERT_NE(material, nullptr);
 	EXPECT_TRUE(glm_equal(material->data.base_color_factor, glm::vec4(0.25f, 0.5f, 0.75f, 1.0f)));
 	EXPECT_FLOAT_EQ(material->data.metallic_factor, 0.0f);
 	EXPECT_FLOAT_EQ(material->data.roughness_factor, 0.5f);
-	EXPECT_NE(dynamic_cast<const SkinnedMesh*>(&general_loader_ecs.get_mesh_system().get(renderable.mesh_owner->get_id())), nullptr);
+	EXPECT_NE(dynamic_cast<const SkinnedMesh*>(&general_loader_ecs.meshes().get(renderable.mesh_owner->get_id())), nullptr);
 }
 
 TEST(ResourceLoaderSkinning, rejects_more_than_four_bone_influences_per_vertex)
@@ -1907,7 +1907,7 @@ TEST(ResourceLoaderStaticMesh, two_meshes_with_two_renderables_each)
 			ASSERT_EQ(renderable.pipeline_render_type, ERenderType::COLOR);
 			ASSERT_FALSE(mesh.skeleton_id.has_value());
 			ASSERT_EQ(renderable.material_owners.size(), 1);
-			const auto& material = general_loader_ecs.get_material_system().get(renderable.material_owners[0]->get_id());
+			const auto& material = general_loader_ecs.materials().get(renderable.material_owners[0]->get_id());
 			ASSERT_NE(dynamic_cast<const PbrMaterial*>(&material), nullptr);
 		}
 	}
@@ -1952,7 +1952,7 @@ TEST(ResourceLoaderVariants, generates_normals_for_non_indexed_interleaved_trian
 	const auto model = TestAssets::load_model(general_loader_ecs, "import_variants.gltf");
 
 	ASSERT_EQ(model.meshes[0].renderables.size(), 1);
-	const auto& mesh = general_loader_ecs.get_mesh_system().get(model.meshes[0].renderables[0].mesh_owner->get_id());
+	const auto& mesh = general_loader_ecs.meshes().get(model.meshes[0].renderables[0].mesh_owner->get_id());
 	EXPECT_EQ(mesh.get_num_unique_vertices(), 4);
 	EXPECT_EQ(mesh.get_indices(), (std::vector<uint32_t>{ 0, 2, 1, 2, 3, 1 }));
 	ASSERT_EQ(model.warnings.size(), 4);
@@ -1989,7 +1989,7 @@ TEST(ResourceLoaderTexturedPbr, generates_frames_in_gltf_space_before_basis_conv
 	ECS ecs;
 	const auto model = TestAssets::load_model(ecs, resource.filename());
 	const auto& mesh = dynamic_cast<const TexMesh&>(
-		ecs.get_mesh_system().get(model.meshes[0].renderables[0].mesh_owner->get_id()));
+		ecs.meshes().get(model.meshes[0].renderables[0].mesh_owner->get_id()));
 
 	auto normals = AssetProcessing::generate_normals(positions, indices);
 	for (auto& normal : normals)

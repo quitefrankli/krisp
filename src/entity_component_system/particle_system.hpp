@@ -32,11 +32,13 @@ struct ParticleEmitterConfig
 	std::optional<MaterialID> material_id; // Optional texture
 };
 
-class ECS;
+class TransformationSystem;
 
 class ParticleSystem
 {
 public:
+	explicit ParticleSystem(const TransformationSystem& transforms) : transforms(&transforms) {}
+
 	void process(float delta_time);
 	
 	void spawn_particle_emitter(EntityID entity_id, const ParticleEmitterConfig& config);
@@ -46,9 +48,6 @@ public:
 
 	void remove_entity(EntityID id);
 
-protected:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
 
 private:
 	struct Particle
@@ -64,7 +63,7 @@ private:
 
 	struct Emitter
 	{
-		Emitter(const ParticleEmitterConfig& config, ECS& ecs, EntityID parent_id);
+		Emitter(const ParticleEmitterConfig& config, const TransformationSystem& transforms, EntityID parent_id);
 
 		void process(float delta_time);
 		void emit(uint32_t count);
@@ -75,9 +74,10 @@ private:
 		std::vector<Particle> particles;
 		float emission_accumulator = 0.0f;
 		bool enabled = true;
-		ECS& ecs;
+		const TransformationSystem& transforms;
 		EntityID parent_id;
 	};
 
+	const TransformationSystem* transforms;
 	std::unordered_map<EntityID, std::unique_ptr<Emitter>> emitters;
 };

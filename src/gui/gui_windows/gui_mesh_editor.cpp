@@ -81,27 +81,27 @@ void GuiMeshEditor::process(GameEngine& engine)
 				throw std::out_of_range("Edited object no longer exists");
 			if (request.action != Action::ADD)
 			{
-				if (!request.target_id || !ecs.has_renderable(*request.target_id)
-					|| ecs.get_renderable(*request.target_id).object_id != request.object_id)
+				if (!request.target_id || !ecs.renderables().has_renderable(*request.target_id)
+					|| ecs.renderables().get_renderable(*request.target_id).object_id != request.object_id)
 					throw std::out_of_range("Target renderable no longer belongs to the edited object");
 			}
 			if ((request.action == Action::ADD || request.action == Action::REPLACE)
-				&& (!request.source_id || !ecs.has_renderable(*request.source_id)))
+				&& (!request.source_id || !ecs.renderables().has_renderable(*request.source_id)))
 				throw std::out_of_range("Source renderable does not exist");
 
 			switch (request.action)
 			{
 			case Action::ADD:
-				ecs.clone_renderable(*request.source_id, request.object_id);
+				ecs.renderables().clone_renderable(*request.source_id, request.object_id);
 				break;
 			case Action::REMOVE:
-				ecs.remove_renderable(*request.target_id);
+				ecs.renderables().remove_renderable(*request.target_id);
 				break;
 			case Action::REPLACE:
-				ecs.replace_renderable_with_clone(*request.target_id, *request.source_id);
+				ecs.renderables().replace_renderable_with_clone(*request.target_id, *request.source_id);
 				break;
 			case Action::SET_VISIBILITY:
-				ecs.set_renderable_visibility(*request.target_id, request.visible);
+				ecs.renderables().set_renderable_visibility(*request.target_id, request.visible);
 				break;
 			}
 			error.reset();
@@ -119,7 +119,7 @@ void GuiMeshEditor::refresh(GameEngine& engine)
 {
 	object_selected = engine.get_gizmo().get_selected_object() != nullptr;
 	auto& ecs = engine.get_ecs();
-	source_id_valid = ecs.has_renderable(RenderableID(source_id_value));
+	source_id_valid = ecs.renderables().has_renderable(RenderableID(source_id_value));
 	rows.clear();
 	if (!target_object)
 	{
@@ -136,9 +136,9 @@ void GuiMeshEditor::refresh(GameEngine& engine)
 	target_status = object->get_name().empty()
 		? fmt::format("Editing object {}", target_object->get_underlying())
 		: fmt::format("Editing {} (Object ID {})", object->get_name(), target_object->get_underlying());
-	for (const RenderableID id : ecs.get_renderable_ids(*target_object))
+	for (const RenderableID id : ecs.renderables().get_renderable_ids(*target_object))
 	{
-		const auto& attachment = ecs.get_renderable(id);
+		const auto& attachment = ecs.renderables().get_renderable(id);
 		rows.push_back({ id, attachment.renderable.name, attachment.visible });
 	}
 }

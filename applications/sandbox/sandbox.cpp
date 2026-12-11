@@ -180,7 +180,7 @@ private:
 			switch (request.type)
 			{
 				case LightUiRequest::Type::ADD:
-					if (engine.get_ecs().get_light_source_ids().size() < SDS::MAX_POINT_LIGHTS)
+					if (engine.get_ecs().lights().get_light_source_ids().size() < SDS::MAX_POINT_LIGHTS)
 						spawn_light(engine, "Point light", glm::vec3(0.0f, 4.0f, 0.0f),
 							glm::vec3(1.0f), 50.0f, true);
 					break;
@@ -188,7 +188,7 @@ private:
 					update_light(engine, request.light);
 					break;
 				case LightUiRequest::Type::REMOVE:
-					if (engine.get_ecs().get_light_component(request.light.id))
+					if (engine.get_ecs().lights().get_light_component(request.light.id))
 						engine.delete_object(request.light.id);
 					marker_renderables.erase(request.light.id);
 					break;
@@ -202,10 +202,10 @@ private:
 		Renderable renderable{
 			.name = "PBR shadow receiver",
 			.pipeline_render_type = ERenderType::COLOR,
-			.mesh_owner = engine.get_ecs().get_mesh_system().add(
+			.mesh_owner = engine.get_ecs().meshes().add(
 				MeshFactory::cube(MeshFactory::EVertexType::COLOR)),
 			.material_owners = {
-				engine.get_ecs().get_material_system().add(
+				engine.get_ecs().materials().add(
 					std::make_unique<PbrMaterial>(
 						glm::vec4(0.45f, 0.45f, 0.45f, 1.0f), 0.0f, 0.9f)),
 			},
@@ -213,7 +213,7 @@ private:
 		auto& floor = engine.spawn_object<Object>();
 		floor.set_name("PBR shadow receiver");
 		engine.attach_renderable(floor.get_id(), std::move(renderable));
-		auto& transform = engine.get_ecs().get_transformation(floor.get_id());
+		auto& transform = engine.get_ecs().transforms().get_transformation(floor.get_id());
 		transform.set_position(glm::vec3(0.0f, -0.2f, 0.5f));
 		transform.set_scale(glm::vec3(8.5f, 0.1f, 7.0f));
 	}
@@ -225,8 +225,8 @@ private:
 		auto& light = engine.spawn_object<Object>();
 		light.set_name(std::move(name));
 		const auto id = light.get_id();
-		engine.get_ecs().get_transformation(id).set_position(position);
-		engine.get_ecs().add_light_source(id, LightComponent{
+		engine.get_ecs().transforms().get_transformation(id).set_position(position);
+		engine.get_ecs().lights().add_light_source(id, LightComponent{
 			.intensity = intensity,
 			.color = color,
 			.enabled = true,
@@ -240,24 +240,24 @@ private:
 			.casts_shadow = false,
 			.mesh_owner = get_marker_mesh(engine),
 			.material_owners = {
-				engine.get_ecs().get_material_system().add(
+				engine.get_ecs().materials().add(
 					std::make_unique<PbrMaterial>(
 						glm::vec4(glm::clamp(color, 0.0f, 1.0f), 1.0f), 0.0f, 0.25f)),
 			},
 		};
 		marker.local_transform.set_scale(glm::vec3(1.0f / 3.0f));
 		marker_renderables[id] = engine.attach_renderable(id, std::move(marker));
-		engine.get_ecs().add_rigid_body(id, RigidBodyDefinition{
+		engine.get_ecs().physics().add_rigid_body(id, RigidBodyDefinition{
 			.shape = SpherePhysicsShape{1.2f},
 			.participation = PhysicsParticipation::QueryOnly,
 		});
-		engine.get_ecs().add_clickable_entity(id);
+		engine.get_ecs().clickables().add_clickable_entity(id);
 	}
 
 	MeshHandle get_marker_mesh(GameEngine& engine)
 	{
 		if (!marker_mesh)
-			marker_mesh = engine.get_ecs().get_mesh_system().add(MeshFactory::sphere(
+			marker_mesh = engine.get_ecs().meshes().add(MeshFactory::sphere(
 				MeshFactory::EVertexType::COLOR,
 				MeshFactory::GenerationMethod::ICO_SPHERE,
 				100));
@@ -267,7 +267,7 @@ private:
 	void update_light(GameEngine& engine, const LightUiState& state)
 	{
 		auto& ecs = engine.get_ecs();
-		auto* component = ecs.get_light_component(state.id);
+		auto* component = ecs.lights().get_light_component(state.id);
 		if (!component)
 			return;
 		const bool color_changed = component->color != state.color;
@@ -278,11 +278,11 @@ private:
 			.casts_shadow = state.casts_shadow,
 		};
 		validate_light_component(updated);
-		ecs.get_transformation(state.id).set_position(state.position);
+		ecs.transforms().get_transformation(state.id).set_position(state.position);
 		*component = updated;
 
 		const auto marker = marker_renderables.find(state.id);
-		if (color_changed && marker != marker_renderables.end() && ecs.has_renderable(marker->second))
+		if (color_changed && marker != marker_renderables.end() && ecs.renderables().has_renderable(marker->second))
 			marker->second = engine.set_renderable_pbr_material(marker->second,
 				glm::vec4(glm::clamp(state.color, 0.0f, 1.0f), 1.0f), 0.0f, 0.25f);
 	}
@@ -291,18 +291,18 @@ private:
 	{
 		std::vector<LightUiState> states;
 		auto& ecs = engine.get_ecs();
-		const auto light_ids = ecs.get_light_source_ids();
+		const auto light_ids = ecs.lights().get_light_source_ids();
 		states.reserve(light_ids.size());
 		for (const auto id : light_ids)
 		{
-			const auto* component = ecs.get_light_component(id);
+			const auto* component = ecs.lights().get_light_component(id);
 			if (!component)
 				continue;
 			const auto& object = ecs.get_object(id);
 			states.push_back({
 				.id = id,
 				.name = object.get_name(),
-				.position = ecs.get_position(id),
+				.position = ecs.transforms().get_position(id),
 				.color = component->color,
 				.intensity = component->intensity,
 				.enabled = component->enabled,
@@ -310,9 +310,9 @@ private:
 			});
 
 			bool found_marker = false;
-			for (const auto renderable_id : ecs.get_renderable_ids(id))
+			for (const auto renderable_id : ecs.renderables().get_renderable_ids(id))
 			{
-				if (ecs.get_renderable(renderable_id).renderable.name != "Point-light handle")
+				if (ecs.renderables().get_renderable(renderable_id).renderable.name != "Point-light handle")
 					continue;
 				if (!found_marker)
 				{
@@ -322,14 +322,14 @@ private:
 			}
 		}
 		std::erase_if(marker_renderables, [&ecs](const auto& entry) {
-			return !ecs.has_object(entry.first) || !ecs.has_renderable(entry.second);
+			return !ecs.has_object(entry.first) || !ecs.renderables().has_renderable(entry.second);
 		});
 		panel->set_lights(std::move(states), discard_requests);
 	}
 
 	static void spawn_factor_grid(GameEngine& engine)
 	{
-		const auto sphere = engine.get_ecs().get_mesh_system().add(MeshFactory::sphere(
+		const auto sphere = engine.get_ecs().meshes().add(MeshFactory::sphere(
 			MeshFactory::EVertexType::COLOR,
 			MeshFactory::GenerationMethod::ICO_SPHERE,
 			400));
@@ -346,7 +346,7 @@ private:
 					.pipeline_render_type = ERenderType::COLOR,
 					.mesh_owner = sphere,
 					.material_owners = {
-						engine.get_ecs().get_material_system().add(
+						engine.get_ecs().materials().add(
 							std::make_unique<PbrMaterial>(
 								base_color, metallic[row], roughness[column])),
 					},
@@ -355,7 +355,7 @@ private:
 				object.set_name("PBR factor reference");
 				engine.attach_renderable(object.get_id(), std::move(renderable));
 
-				auto& transform = engine.get_ecs().get_transformation(object.get_id());
+				auto& transform = engine.get_ecs().transforms().get_transformation(object.get_id());
 				transform.set_position(glm::vec3(
 					(static_cast<float>(column) - 2.0f) * 1.7f,
 					0.8f + static_cast<float>(row) * 1.7f,

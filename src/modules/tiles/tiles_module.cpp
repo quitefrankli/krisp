@@ -25,8 +25,8 @@ Object& TilesModule::spawn_tile()
 	{
 		tile_renderable = Renderable{
 			.pipeline_render_type = ERenderType::COLOR,
-			.mesh_owner = ecs.get_mesh_system().add(MeshFactory::cube()),
-			.material_owners = { ecs.get_material_system().add(
+			.mesh_owner = ecs.meshes().add(MeshFactory::cube()),
+			.material_owners = { ecs.materials().add(
 				std::make_unique<PbrMaterial>(glm::vec4(0.45f, 0.45f, 0.45f, 1.0f), 0.0f, 1.0f)) },
 		};
 	}

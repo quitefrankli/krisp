@@ -73,6 +73,12 @@ Measurements are in [PERFORMANCE.md](PERFORMANCE.md#measured-hotspots).
   Vulkan 1.4 modernisation.
 - Fix frame-pacing stutter from independently paced game and graphics loops
   (repeated and skipped snapshots as their phases drift).
+- Cull renderables outside the camera and light frusta; every visible
+  renderable is currently drawn in every pass.
+- Instance draws that share a mesh and material instead of issuing one draw
+  per renderable.
+- Upload through a dedicated transfer queue so large uploads overlap rendering
+  instead of sharing the graphics queue.
 
 ## Smaller correctness issues
 

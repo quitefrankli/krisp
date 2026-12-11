@@ -178,11 +178,11 @@ void GuiMaterialEditor::process(GameEngine& engine)
 	target_status = object->get_name().empty()
 		? fmt::format("Object {}", object->get_id().get_underlying())
 		: object->get_name();
-	renderable_ids = engine.get_ecs().get_renderable_ids(object->get_id());
+	renderable_ids = engine.get_ecs().renderables().get_renderable_ids(object->get_id());
 	for (size_t index = 0; index < renderable_ids.size(); ++index)
 	{
 		const auto& renderable =
-			engine.get_ecs().get_renderable(renderable_ids[index]).renderable;
+			engine.get_ecs().renderables().get_renderable(renderable_ids[index]).renderable;
 		renderable_labels.push_back(renderable.name.empty()
 			? fmt::format("Mesh {} (ID {})", index + 1, renderable.get_mesh_id().get_underlying())
 			: fmt::format("{} (ID {})", renderable.name, renderable.get_mesh_id().get_underlying()));
@@ -196,7 +196,7 @@ void GuiMaterialEditor::process(GameEngine& engine)
 	selected_renderable.value = std::clamp(
 		selected_renderable.value, 0, static_cast<int>(renderable_labels.size()) - 1);
 	const auto& renderable = engine.get_ecs()
-		.get_renderable(renderable_ids[selected_renderable.value]).renderable;
+		.renderables().get_renderable(renderable_ids[selected_renderable.value]).renderable;
 	if (renderable.material_owners.empty())
 	{
 		target_status += " — selected mesh has no material";

@@ -108,7 +108,7 @@ Path fixture_root() { return Path(KRISP_SOURCE_DIR) / "applications/rendering_fi
 MaterialHandle pbr(ECS &ecs, glm::vec4 colour, float metal = 0.0f, float rough = 0.5f,
                    PbrMaterial::TextureSlots textures = {}, PbrMaterial::Properties properties = {})
 {
-	return ecs.get_material_system().add(
+	return ecs.materials().add(
 		std::make_unique<PbrMaterial>(colour, metal, rough, std::move(textures), 1.0f, properties));
 }
 
@@ -146,7 +146,7 @@ Object &add_renderable(GameEngine &engine, const MeshHandle &mesh, const Materia
                        EShadingMode shading_mode = EShadingMode::LIT, std::vector<MaterialHandle> texture_owners = {})
 {
 	auto &object = engine.spawn_object<Object>();
-	auto &transform = engine.get_ecs().get_transformation(object.get_id());
+	auto &transform = engine.get_ecs().transforms().get_transformation(object.get_id());
 	transform.set_position(position);
 	transform.set_scale(scale);
 	std::vector<MaterialHandle> material_owners;
@@ -170,8 +170,8 @@ Object &add_renderable(GameEngine &engine, const MeshHandle &mesh, const Materia
 void add_light(GameEngine &engine, glm::vec3 position, float intensity, glm::vec3 colour, bool shadows)
 {
 	auto &object = engine.spawn_object<Object>();
-	engine.get_ecs().get_transformation(object.get_id()).set_position(position);
-	engine.get_ecs().add_light_source(
+	engine.get_ecs().transforms().get_transformation(object.get_id()).set_position(position);
+	engine.get_ecs().lights().add_light_source(
 		object.get_id(),
 		LightComponent{.intensity = intensity, .color = colour, .enabled = true, .casts_shadow = shadows});
 }
@@ -187,7 +187,7 @@ std::vector<unsigned char> read_bytes(const Path &path)
 MaterialHandle texture_file(ECS &ecs, const Path &path, ETextureSemantic semantic)
 {
 	const auto bytes = read_bytes(path);
-	return ResourceLoader::load_texture_bytes(ecs.get_material_system(), bytes, path.string(), semantic);
+	return ResourceLoader::load_texture_bytes(ecs.materials(), bytes, path.string(), semantic);
 }
 
 MaterialHandle texture(ECS &ecs, const std::string &filename, ETextureSemantic semantic)
@@ -203,7 +203,7 @@ void add_reference_environment(GameEngine &engine, const Path &ibl_path, std::ve
 	skybox.name = "reference horizon environment";
 	skybox.pipeline_render_type = ERenderType::CUBEMAP;
 	skybox.casts_shadow = false;
-	skybox.mesh_owner = ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
+	skybox.mesh_owner = ecs.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
 	skybox.environment_lighting_asset = ibl_path;
 	for (const auto face : faces)
 	{
@@ -484,7 +484,7 @@ private:
 		}
 		result.reference_scene["resolved_krisp"]["point_lights"] = result.lights;
 
-		const auto cube = ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
+		const auto cube = ecs.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
 		if (reference_scene.contains("floor"))
 		{
 			const auto &floor_config = reference_scene.at("floor");
@@ -538,7 +538,7 @@ private:
 				 {"scale", {scale.x, scale.y, scale.z}}});
 			const glm::mat4 instance_transform = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation) *
 			                                     glm::scale(glm::mat4(1.0f), scale);
-			ecs.get_transformation(root.get_id()).set_transform(instance_transform * model.onload_transform.get_mat4());
+			ecs.transforms().get_transformation(root.get_id()).set_transform(instance_transform * model.onload_transform.get_mat4());
 			bool instance_is_skinned = false;
 			std::vector<SkeletonID> actor_skeletons;
 			for (const auto &mesh : model.meshes)
@@ -567,10 +567,10 @@ private:
 					throw std::runtime_error("Reference human source has no animation clip 0 for the rendered skin");
 				const auto animation_id = engine.assets().bind_animation(ecs, std::get<AnimationAsset>(*clip).handle,
 				                                                       *mesh.skeleton_id);
-				const auto &animation = ecs.get_skeletal_animations().at(animation_id);
-				auto &skeleton = ecs.get_skeletal_component(*mesh.skeleton_id);
+				const auto &animation = ecs.animations().get_skeletal_animations().at(animation_id);
+				auto &skeleton = ecs.skeletons().get_skeletal_component(*mesh.skeleton_id);
 				const float time = pose.at("time").get<float>();
-				if (time < 0.0f || time > ecs.get_animation_duration(animation_id))
+				if (time < 0.0f || time > ecs.animations().get_animation_duration(animation_id))
 					throw std::runtime_error("Reference pose time is outside source animation clip 0");
 				if (animation.bone_animations.size() != skeleton.get_bones().size())
 					throw std::runtime_error("Reference clip and source skeleton have different joint counts");
@@ -632,8 +632,8 @@ private:
 		}
 		if (options.case_id.starts_with("reference-"))
 			return build_reference_case(engine);
-		const auto cube = ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
-		const auto sphere = ecs.get_mesh_system().add(make_textured_sphere());
+		const auto cube = ecs.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
+		const auto sphere = ecs.meshes().add(make_textured_sphere());
 		CaseSettings result;
 		if (options.case_id == "colour-presentation")
 		{
@@ -741,7 +741,7 @@ private:
 			if (options.capture_id != "shadowed" && options.capture_id != "unshadowed")
 				throw std::invalid_argument("Unknown point-shadows capture ID");
 			result.shadows = options.capture_id == "shadowed";
-			const auto floor = ecs.get_mesh_system().add(MeshFactory::cube());
+			const auto floor = ecs.meshes().add(MeshFactory::cube());
 			const auto receiver = pbr(ecs, {0.62f, 0.62f, 0.62f, 1.0f}, 0.0f, 0.9f);
 			const auto red = pbr(ecs, {0.8f, 0.12f, 0.08f, 1.0f}, 0.0f, 0.5f);
 			const auto blue = pbr(ecs, {0.08f, 0.25f, 0.8f, 1.0f}, 0.0f, 0.5f);
@@ -783,13 +783,13 @@ private:
 			const auto blended = pbr(ecs, {0.1f, 0.8f, 0.55f, 0.4f}, 0, 0.3f, {}, blend);
 			const auto one_sided = pbr(ecs, {0.85f, 0.2f, 0.15f, 1}, 0, 0.6f);
 			add_renderable(engine, cube, opaque, {-1.1f, 0, 0}, {2, 2, 2}, "depth front object");
-			const auto quad = ecs.get_mesh_system().add(MeshFactory::quad(MeshFactory::EVertexType::TEXTURE));
+			const auto quad = ecs.meshes().add(MeshFactory::quad(MeshFactory::EVertexType::TEXTURE));
 			add_renderable(engine, quad, masked, {-1.5f, 0.0f, 0.8f}, {2.5f, 2.5f, 1.0f}, "alpha masked open surface",
 			               EShadingMode::LIT, {alpha_texture});
 			add_renderable(engine, quad, one_sided, {1.5f, 0.0f, 0.8f}, {2.5f, 2.5f, 1.0f}, "single-sided back face");
 			auto &facing = engine.spawn_object<Object>();
-			ecs.get_transformation(facing.get_id()).set_position({1.5f, 0.0f, 0.7f});
-			ecs.get_transformation(facing.get_id()).set_rotation(glm::angleAxis(Maths::PI, glm::vec3(0, 1, 0)));
+			ecs.transforms().get_transformation(facing.get_id()).set_position({1.5f, 0.0f, 0.7f});
+			ecs.transforms().get_transformation(facing.get_id()).set_rotation(glm::angleAxis(Maths::PI, glm::vec3(0, 1, 0)));
 			engine.attach_renderable(facing.get_id(), Renderable{.name = "opposite-facing single-sided open surface",
 			                                                     .pipeline_render_type = ERenderType::STANDARD,
 			                                                     .mesh_owner = quad,
@@ -811,9 +811,9 @@ private:
 			result.fixed_pose = options.capture_id;
 			const auto material = pbr(ecs, {0.8f, 0.35f, 0.12f, 1}, 0.0f, 0.55f);
 			auto &parent = engine.spawn_object<Object>();
-			ecs.get_transformation(parent.get_id()).set_position({-1.2f, 0, 0});
+			ecs.transforms().get_transformation(parent.get_id()).set_position({-1.2f, 0, 0});
 			auto &child = engine.spawn_object<Object>();
-			auto &child_transform = ecs.get_transformation(child.get_id());
+			auto &child_transform = ecs.transforms().get_transformation(child.get_id());
 			child_transform.attach_to(parent.get_id());
 			child_transform.set_relative_position({0.0f, 0.8f, 0.0f});
 			engine.attach_renderable(child.get_id(), Renderable{.name = "nested hierarchy mesh",
@@ -826,7 +826,7 @@ private:
 			         .inverse_bind_pose = Maths::Transform({0, -0.6f, 0}, {1, 1, 1}, Maths::identity_quat),
 			         .name = "tip",
 			         .parent_node = 0}};
-			const auto skeleton = ecs.add_skeleton(bones);
+			const auto skeleton = ecs.skeletons().add_skeleton(bones);
 			std::vector<SDS::SkinnedVertex> vertices{
 				{{0, 0, 0, 0}, {1, 0, 0, 0}, {-0.6f, -1.0f, 0}, {0, 0, -1}, {0, 0}, {1, 0, 0, 1}},
 				{{0, 0, 0, 0}, {1, 0, 0, 0}, {0.6f, -1.0f, 0}, {0, 0, -1}, {1, 0}, {1, 0, 0, 1}},
@@ -834,10 +834,10 @@ private:
 				{{1, 0, 0, 0}, {1, 0, 0, 0}, {0.6f, 0, 0}, {0, 0, -1}, {1, 1}, {1, 0, 0, 1}},
 				{{1, 0, 0, 0}, {1, 0, 0, 0}, {-0.6f, 1.0f, 0}, {0, 0, -1}, {0, 2}, {1, 0, 0, 1}},
 				{{1, 0, 0, 0}, {1, 0, 0, 0}, {0.6f, 1.0f, 0}, {0, 0, -1}, {1, 2}, {1, 0, 0, 1}}};
-			const auto skinned = ecs.get_mesh_system().add(std::make_unique<SkinnedMesh>(
+			const auto skinned = ecs.meshes().add(std::make_unique<SkinnedMesh>(
 				std::move(vertices), std::vector<uint32_t>{0, 2, 1, 2, 3, 1, 2, 4, 3, 4, 5, 3}));
 			auto &skinned_object = engine.spawn_object<Object>();
-			ecs.get_transformation(skinned_object.get_id()).set_position({1.4f, -0.1f, 0});
+			ecs.transforms().get_transformation(skinned_object.get_id()).set_position({1.4f, -0.1f, 0});
 			engine.attach_renderable(skinned_object.get_id(),
 			                         Renderable{.name = "two-bone skinned strip",
 			                                    .pipeline_render_type = ERenderType::SKINNED_COLOR,
@@ -845,7 +845,7 @@ private:
 			                                    .material_owners = {material}},
 			                         skeleton);
 			if (options.capture_id == "animated_pose")
-				ecs.get_skeletal_component(skeleton).get_bone_local_transform(1).set_orient(
+				ecs.skeletons().get_skeletal_component(skeleton).get_bone_local_transform(1).set_orient(
 					glm::angleAxis(0.65f, glm::vec3(0, 0, 1)));
 			add_light(engine, {-3, 4, -4}, 600, {1, 1, 1}, false);
 			result.camera_pose = "nested-static-and-two-bone-skin";
@@ -878,7 +878,7 @@ private:
 			if (!model.warnings.empty())
 				throw std::runtime_error("Prepared Sponza produced unexpected importer warnings");
 			auto &object = engine.spawn_object<Object>();
-			ecs.get_transformation(object.get_id()).set_transform(model.onload_transform.get_mat4());
+			ecs.transforms().get_transformation(object.get_id()).set_transform(model.onload_transform.get_mat4());
 			for (const auto &part : model.meshes)
 				for (const auto &renderable : part.renderables)
 					engine.attach_renderable(object.get_id(), renderable);

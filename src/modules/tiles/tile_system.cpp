@@ -19,7 +19,7 @@ void TileSet::move_to_tile(const TileCoord& coord, const ObjectID object_id, ECS
 	object_to_coord[object_id] = coord;
 
 	const glm::vec3 center = get_tile_center(coord);
-	ecs.set_position(object_id, glm::vec3(center.x, ecs.get_position(object_id).y, center.z));
+	ecs.transforms().set_position(object_id, glm::vec3(center.x, ecs.transforms().get_position(object_id).y, center.z));
 }
 
 void TileSet::remove_object(const ObjectID& object_id)
@@ -57,15 +57,15 @@ void TileSystem::spawn_tileset(int rows, int cols, float cell_size, const TileSe
 		{
 			const TileCoord coord(col, row);
 			auto& tile = tile_spawner();
-			ecs->set_scale(tile.get_id(), glm::vec3(cell_size - TILE_GAP, TILE_THICKNESS, cell_size - TILE_GAP));
+			ecs->transforms().set_scale(tile.get_id(), glm::vec3(cell_size - TILE_GAP, TILE_THICKNESS, cell_size - TILE_GAP));
 			// The unit cube is centred on its origin, so lower it by half its height to keep its top at Y = 0.
 			const auto position = tileset.get_tile_center(coord) - glm::vec3(0.0f, 0.5f * TILE_THICKNESS, 0.0f);
-			ecs->set_position(tile.get_id(), position);
-			ecs->add_rigid_body(tile.get_id(), RigidBodyDefinition{
+			ecs->transforms().set_position(tile.get_id(), position);
+			ecs->physics().add_rigid_body(tile.get_id(), RigidBodyDefinition{
 				.shape = BoxPhysicsShape{glm::vec3(0.5f)},
 				.participation = PhysicsParticipation::QueryOnly,
 			});
-			ecs->add_hoverable_entity(tile.get_id());
+			ecs->hoverables().add_hoverable_entity(tile.get_id());
 
 			tileset.coord_to_tile_object[coord] = tile.get_id();
 			tileset.tile_object_to_coord[tile.get_id()] = coord;

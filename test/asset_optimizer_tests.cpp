@@ -128,7 +128,7 @@ template <typename MeshType>
 const MeshType& first_mesh(ECS& ecs, const ResourceLoader::LoadedModel& model)
 {
 	return dynamic_cast<const MeshType&>(
-		ecs.get_mesh_system().get(model.meshes.at(0).renderables.at(0).mesh_owner->get_id()));
+		ecs.meshes().get(model.meshes.at(0).renderables.at(0).mesh_owner->get_id()));
 }
 
 std::map<ETextureSemantic, const TextureMaterial*> textures(const ResourceLoader::LoadedModel& model)
@@ -208,7 +208,7 @@ TEST_F(AssetOptimizerTest, converts_standalone_png_to_bc3_dds_texture_beside_inp
 
 	const auto bytes = read_bytes(path("image.optimized.dds"));
 	ECS ecs;
-	auto& materials = ecs.get_material_system();
+	auto& materials = ecs.materials();
 	const auto handle = ResourceLoader::load_texture_bytes(materials,
 		{ reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size() }, "image.dds", ETextureSemantic::COLOR);
 	const auto& texture = static_cast<const TextureMaterial&>(materials.get(handle->get_id()));
@@ -475,7 +475,7 @@ TEST_F(AssetOptimizerTest, standalone_occlusion_becomes_bc4_idempotently)
 	const auto& pbr = first_pbr(model);
 	ASSERT_TRUE(pbr.textures.occlusion.has_value());
 	const auto& texture = dynamic_cast<const TextureMaterial&>(
-		ecs.get_material_system().get(pbr.textures.occlusion->texture));
+		ecs.materials().get(pbr.textures.occlusion->texture));
 	EXPECT_EQ(texture.format, ETextureFormat::BC4);
 
 	(void)optimize({ .input = path("first.glb"), .output = path("second.glb"), .only = { "textures" } });

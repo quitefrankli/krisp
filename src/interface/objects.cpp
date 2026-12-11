@@ -40,7 +40,7 @@ Renderable ScaleGizmoObj::make_renderable(ECS& ecs)
 
 	concatenate_vertices(rod_vertices, rod_indices, block_vertices, block_indices);
 
-	auto mesh = ecs.get_mesh_system().add(std::make_unique<ColorMesh>(std::move(rod_vertices), std::move(rod_indices)));
+	auto mesh = ecs.meshes().add(std::make_unique<ColorMesh>(std::move(rod_vertices), std::move(rod_indices)));
 
 	auto renderable = Renderable::make_default(ecs, std::move(mesh));
 	renderable.shading_mode = EShadingMode::UNLIT;
@@ -53,7 +53,7 @@ void ScaleGizmoObj::point(ECS& ecs, const glm::vec3& start, const glm::vec3& end
 	const glm::vec3 v1 = Maths::forward_vec;
 	const glm::vec3 v2 = glm::normalize(end - start);
 	const glm::quat rot = Maths::RotationBetweenVectors(v1, v2);
-	auto& transform = ecs.get_transformation(get_id());
+	auto& transform = ecs.transforms().get_transformation(get_id());
 	transform.set_rotation(rot);
 	transform.set_position(start);
 }

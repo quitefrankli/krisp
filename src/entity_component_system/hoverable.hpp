@@ -8,15 +8,20 @@
 class HoverableSystem
 {
 public:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	HoverableSystem(const ObjectRegistry& objects, const PhysicsSystem& physics) :
+		entities(objects, physics, "Hoverable", "hoverable_system") {}
 
-	void add_hoverable_entity(EntityID id) { entities.add(get_ecs(), id); }
-	void remove_hoverable_entity(EntityID id) { entities.remove(id); }
+	void add_hoverable_entity(EntityID id) { entities.add(id); }
+	void remove_hoverable_entity(EntityID id)
+	{
+		entities.remove(id);
+		if (hovered == id)
+			hovered.reset();
+	}
 
 	DetectedEntityCollision check_any_entity_hovered(const Maths::Ray& ray) const
 	{
-		return entities.raycast(get_ecs(), ray);
+		return entities.raycast(ray);
 	}
 
 	// Changes in the hovered entity since the previous call.
@@ -39,19 +44,11 @@ public:
 	void serialize(Serializer& out) const { entities.serialize(out); }
 	void deserialize(const Deserializer& in)
 	{
-		entities.deserialize(get_ecs(), in);
+		entities.deserialize(in);
 		hovered.reset();
 	}
 
-protected:
-	void remove_entity(EntityID id)
-	{
-		entities.remove(id);
-		if (hovered == id)
-			hovered.reset();
-	}
-
 private:
-	PickableEntities entities{"Hoverable", "hoverable_system"};
+	PickableEntities entities;
 	std::optional<EntityID> hovered;
 };

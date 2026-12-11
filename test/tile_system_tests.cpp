@@ -29,8 +29,8 @@ public:
 			auto tile = std::make_unique<Object>();
 			Object& ref = *tile;
 			ecs.add_object(ref);
-			ecs.set_position(ref.get_id(), initial_position);
-			ecs.set_scale(ref.get_id(), initial_scale);
+			ecs.transforms().set_position(ref.get_id(), initial_position);
+			ecs.transforms().set_scale(ref.get_id(), initial_scale);
 			spawned_tiles.push_back(std::move(tile));
 			return ref;
 		});
@@ -61,13 +61,13 @@ TEST_F(TileSystemFixture, move_to_tile_places_objects_over_their_tile)
 	set_tile_spawner();
 	constexpr float cell_size = 5.0f;
 	tiles.spawn_tileset(8, 8, cell_size);
-	ecs.set_position(obj1.get_id(), glm::vec3(0.0f, 2.0f, 0.0f));
+	ecs.transforms().set_position(obj1.get_id(), glm::vec3(0.0f, 2.0f, 0.0f));
 
 	for (const TileCoord coord : { TileCoord(3, 4), TileCoord(7, 2), TileCoord(0, 0) })
 	{
 		tiles.move_to_tile(coord, obj1.get_id());
-		const auto tile = ecs.get_position(*tiles.get_tile_object(coord));
-		const auto object = ecs.get_position(obj1.get_id());
+		const auto tile = ecs.transforms().get_position(*tiles.get_tile_object(coord));
+		const auto object = ecs.transforms().get_position(obj1.get_id());
 		EXPECT_FLOAT_EQ(object.x, tile.x);
 		EXPECT_FLOAT_EQ(object.z, tile.z);
 		EXPECT_FLOAT_EQ(object.y, 2.0f);
@@ -109,8 +109,8 @@ TEST_F(TileSystemFixture, create_grid_scales_spawned_cube_to_tile_and_aligns_top
 	tiles.spawn_tileset(1, 1, cell_size);
 
 	ASSERT_EQ(spawned_tiles.size(), 1);
-	const auto scale = ecs.get_scale(spawned_tiles[0]->get_id());
-	const auto pos = ecs.get_position(spawned_tiles[0]->get_id());
+	const auto scale = ecs.transforms().get_scale(spawned_tiles[0]->get_id());
+	const auto pos = ecs.transforms().get_position(spawned_tiles[0]->get_id());
 
 	EXPECT_FLOAT_EQ(scale.x, cell_size - tile_gap);
 	EXPECT_FLOAT_EQ(scale.y, tile_thickness);
@@ -150,14 +150,14 @@ TEST_F(TileSystemFixture, create_grid_centers_odd_sized_tileset_and_keeps_no_gap
 	const auto& top = *spawned_tiles[1];
 	const auto& bottom = *spawned_tiles[7];
 
-	EXPECT_FLOAT_EQ(ecs.get_position(center.get_id()).x, 0.0f);
-	EXPECT_FLOAT_EQ(ecs.get_position(center.get_id()).z, 0.0f);
-	EXPECT_FLOAT_EQ(ecs.get_position(center.get_id()).y + ecs.get_scale(center.get_id()).y * 0.5f, 0.0f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(center.get_id()).x, 0.0f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(center.get_id()).z, 0.0f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(center.get_id()).y + ecs.transforms().get_scale(center.get_id()).y * 0.5f, 0.0f);
 
-	EXPECT_FLOAT_EQ(ecs.get_position(center.get_id()).x - ecs.get_position(left.get_id()).x, cell_size);
-	EXPECT_FLOAT_EQ(ecs.get_position(right.get_id()).x - ecs.get_position(center.get_id()).x, cell_size);
-	EXPECT_FLOAT_EQ(ecs.get_position(center.get_id()).z - ecs.get_position(top.get_id()).z, cell_size);
-	EXPECT_FLOAT_EQ(ecs.get_position(bottom.get_id()).z - ecs.get_position(center.get_id()).z, cell_size);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(center.get_id()).x - ecs.transforms().get_position(left.get_id()).x, cell_size);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(right.get_id()).x - ecs.transforms().get_position(center.get_id()).x, cell_size);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(center.get_id()).z - ecs.transforms().get_position(top.get_id()).z, cell_size);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(bottom.get_id()).z - ecs.transforms().get_position(center.get_id()).z, cell_size);
 }
 
 TEST_F(TileSystemFixture, create_grid_centers_even_rows_and_cols_and_overrides_initial_height_offset)
@@ -173,15 +173,15 @@ TEST_F(TileSystemFixture, create_grid_centers_even_rows_and_cols_and_overrides_i
 	const auto& second = *spawned_tiles[1];  // row 0, col 1
 	const auto& last = *spawned_tiles[7];    // row 1, col 3
 
-	EXPECT_FLOAT_EQ(ecs.get_scale(first.get_id()).x, cell_size - tile_gap);
-	EXPECT_FLOAT_EQ(ecs.get_scale(first.get_id()).z, cell_size - tile_gap);
-	EXPECT_FLOAT_EQ(ecs.get_position(first.get_id()).x, -4.5f);
-	EXPECT_FLOAT_EQ(ecs.get_position(first.get_id()).z, -1.5f);
-	EXPECT_FLOAT_EQ(ecs.get_position(last.get_id()).x, 4.5f);
-	EXPECT_FLOAT_EQ(ecs.get_position(last.get_id()).z, 1.5f);
-	EXPECT_FLOAT_EQ(ecs.get_position(first.get_id()).y + ecs.get_scale(first.get_id()).y * 0.5f, 0.0f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_scale(first.get_id()).x, cell_size - tile_gap);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_scale(first.get_id()).z, cell_size - tile_gap);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(first.get_id()).x, -4.5f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(first.get_id()).z, -1.5f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(last.get_id()).x, 4.5f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(last.get_id()).z, 1.5f);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(first.get_id()).y + ecs.transforms().get_scale(first.get_id()).y * 0.5f, 0.0f);
 
-	EXPECT_FLOAT_EQ(ecs.get_position(second.get_id()).x - ecs.get_position(first.get_id()).x, cell_size);
+	EXPECT_FLOAT_EQ(ecs.transforms().get_position(second.get_id()).x - ecs.transforms().get_position(first.get_id()).x, cell_size);
 }
 
 TEST_F(TileSystemFixture, deserialization_restores_tilesets_and_rejects_unknown_objects)

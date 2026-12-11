@@ -64,6 +64,9 @@ public:
 	void register_skeleton_id(SkeletonID saved, SkeletonID restored);
 	RenderableID read_renderable_id(RenderableID saved) const;
 	SkeletonID read_skeleton_id(SkeletonID saved) const;
+	// Imports the source's animation clips for a restored skeleton.
+	ResourceLoader::LoadedAnimations restore_animations(
+		const ImportedResourceProvenance& source, SkeletonID skeleton);
 
 private:
 	void load_model_source(const Deserializer &source);

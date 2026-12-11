@@ -14,8 +14,8 @@ void Character::play_looping_animation(
 	if (has_animation && active_animation == animation)
 		return;
 	const bool started = transition_secs > 0.0f
-		? ecs.crossfade_animation(skeleton, animation, transition_secs, true)
-		: ecs.play_animation(skeleton, animation, true);
+		? ecs.animations().crossfade_animation(skeleton, animation, transition_secs, true)
+		: ecs.animations().play_animation(skeleton, animation, true);
 	if (started)
 	{
 		active_animation = animation;
@@ -30,8 +30,8 @@ bool Character::play_one_shot_animation(
 	const float transition_secs)
 {
 	const bool started = transition_secs > 0.0f
-		? ecs.crossfade_animation(skeleton, animation, transition_secs, false)
-		: ecs.play_animation(skeleton, animation, false);
+		? ecs.animations().crossfade_animation(skeleton, animation, transition_secs, false)
+		: ecs.animations().play_animation(skeleton, animation, false);
 	if (started)
 	{
 		active_animation = animation;

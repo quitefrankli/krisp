@@ -667,7 +667,7 @@ void SceneResourceWriter::write_generated_mesh(const MeshID id)
 {
 	if (!written_meshes.emplace(id, true).second)
 		return;
-	const auto &mesh = ecs.get_mesh_system().get(id);
+	const auto &mesh = ecs.meshes().get(id);
 	MeshLayout layout;
 	if (dynamic_cast<const ColorMesh *>(&mesh))
 		layout = MeshLayout::Color;
@@ -688,7 +688,7 @@ void SceneResourceWriter::write_generated_material(const MaterialID id)
 {
 	if (!written_materials.emplace(id, true).second)
 		return;
-	const auto &material = ecs.get_material_system().get(id);
+	const auto &material = ecs.materials().get(id);
 	auto entry = materials.append_map();
 	entry.write("id", id.get_underlying());
 	if (const auto* composition = dynamic_cast<const CompositedTextureMaterial*>(&material))
@@ -849,7 +849,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 			{
 				const auto source = read_imported_source(mesh.child("source"));
 				if (source.kind == EExternalResourceKind::Model &&
-				    !ecs.provenance().find_mesh(ecs.get_mesh_system(), source))
+				    !ecs.provenance().find_mesh(ecs.meshes(), source))
 					load_model_source(mesh.child("source"));
 			}
 			for (const auto &material : entry.child("materials").elements())
@@ -857,7 +857,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 				{
 					const auto source = read_imported_source(material.child("source"));
 					if (source.kind == EExternalResourceKind::Model &&
-					    !ecs.provenance().find_material(ecs.get_material_system(), source))
+					    !ecs.provenance().find_material(ecs.materials(), source))
 						load_model_source(material.child("source"));
 				}
 		}
@@ -869,7 +869,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 	{
 		const auto id = entry.read<std::uint64_t>("id");
 		const auto file = resource_path(directory, entry.read<std::string>("file"), entry.child("file").path());
-		if (!meshes.emplace(id, ecs.get_mesh_system().add(read_mesh_file(file))).second)
+		if (!meshes.emplace(id, ecs.meshes().add(read_mesh_file(file))).second)
 			throw SerializationError("Duplicate generated mesh resource at " + entry.path());
 	}
 	for (const auto &entry : saved_resources.child("materials").elements())
@@ -906,7 +906,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 		{
 			throw SerializationError("Unsupported generated material type at " + entry.path());
 		}
-		if (!materials.emplace(id, ecs.get_material_system().add(std::move(material))).second)
+		if (!materials.emplace(id, ecs.materials().add(std::move(material))).second)
 			throw SerializationError("Duplicate generated material resource at " + entry.path());
 	}
 	for (const auto& entry : saved_resources.child("materials").elements())
@@ -929,7 +929,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 		auto composition = std::make_unique<CompositedTextureMaterial>(
 			entry.read<std::uint32_t>("width"), entry.read<std::uint32_t>("height"),
 			std::move(layers));
-		if (!materials.emplace(id, ecs.get_material_system().add(std::move(composition))).second)
+		if (!materials.emplace(id, ecs.materials().add(std::move(composition))).second)
 			throw SerializationError("Duplicate generated material resource at " + entry.path());
 	}
 	for (const auto& entry : saved_resources.child("materials").elements())
@@ -972,7 +972,7 @@ void SceneResourceReader::prepare(const Deserializer &document)
 						parameters, "emissive_factor"),
 					.occlusion_strength = parameters.read<float>("occlusion_strength"),
 				});
-			if (!materials.emplace(id, ecs.get_material_system().add(std::move(material))).second)
+			if (!materials.emplace(id, ecs.materials().add(std::move(material))).second)
 				throw SerializationError("Duplicate generated material resource at " + entry.path());
 		}
 		catch (const std::invalid_argument& error)
@@ -995,10 +995,10 @@ MeshHandle SceneResourceReader::read_mesh_reference(const Deserializer &in)
 	const auto source = read_imported_source(in.child("source"));
 	if (source.kind != EExternalResourceKind::Model)
 		throw SerializationError("Mesh source is not an external model at " + in.path());
-	const auto id = ecs.provenance().find_mesh(ecs.get_mesh_system(), source);
+	const auto id = ecs.provenance().find_mesh(ecs.meshes(), source);
 	if (!id)
 		throw SerializationError("Missing imported mesh resource at " + in.path());
-	return ecs.get_mesh_system().acquire(*id);
+	return ecs.meshes().acquire(*id);
 }
 
 MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &in)
@@ -1016,11 +1016,11 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 		if (source.kind != EExternalResourceKind::Model)
 			throw SerializationError("PBR override source is not a model at " + in.path());
 		const auto source_id = ecs.provenance().find_material(
-			ecs.get_material_system(), source);
+			ecs.materials(), source);
 		if (!source_id)
 			throw SerializationError("Missing imported PBR override source at " + in.path());
 		const auto* base = dynamic_cast<const PbrMaterial*>(
-			&ecs.get_material_system().get(*source_id));
+			&ecs.materials().get(*source_id));
 		if (!base)
 			throw SerializationError("PBR override source has the wrong type at " + in.path());
 		const auto saved_override = in.child("pbr_override");
@@ -1108,7 +1108,7 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 			material_override.occlusion_texture);
 		try
 		{
-			auto owner = ecs.get_material_system().add(std::make_unique<PbrMaterial>(
+			auto owner = ecs.materials().add(std::make_unique<PbrMaterial>(
 				base_color_factor, metallic_factor, roughness_factor,
 				std::move(slots), normal_scale, properties));
 			ecs.provenance().register_material_override(
@@ -1134,10 +1134,10 @@ MaterialHandle SceneResourceReader::read_material_reference(const Deserializer &
 				key, ecs.assets().restore_texture(ecs, source));
 		return imported_textures.at(key);
 	}
-	const auto id = ecs.provenance().find_material(ecs.get_material_system(), source);
+	const auto id = ecs.provenance().find_material(ecs.materials(), source);
 	if (!id)
 		throw SerializationError("Missing imported material resource at " + in.path());
-	return ecs.get_material_system().acquire(*id);
+	return ecs.materials().acquire(*id);
 }
 
 void SceneResourceReader::register_renderable_id(const RenderableID saved, const RenderableID restored)
@@ -1158,6 +1158,12 @@ RenderableID SceneResourceReader::read_renderable_id(const RenderableID saved) c
 	if (found == renderable_ids.end())
 		throw SerializationError("Unknown saved renderable ID " + std::to_string(saved.get_underlying()));
 	return found->second;
+}
+
+ResourceLoader::LoadedAnimations SceneResourceReader::restore_animations(
+	const ImportedResourceProvenance& source, const SkeletonID skeleton)
+{
+	return ecs.assets().restore_animations(ecs, source, skeleton);
 }
 
 SkeletonID SceneResourceReader::read_skeleton_id(const SkeletonID saved) const

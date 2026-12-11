@@ -239,10 +239,10 @@ TEST(AssetRegistry, AssemblyInstancesShareGeometryAndHaveIndependentPoses)
 	ASSERT_TRUE(b.meshes.front().skeleton_id);
 	EXPECT_NE(a.meshes.front().skeleton_id, b.meshes.front().skeleton_id);
 	EXPECT_EQ(a.meshes.front().renderables.front().mesh_owner, b.meshes.front().renderables.front().mesh_owner);
-	auto &pose = ecs.get_skeletal_component(*a.meshes.front().skeleton_id).get_bone_local_transform(0);
+	auto &pose = ecs.skeletons().get_skeletal_component(*a.meshes.front().skeleton_id).get_bone_local_transform(0);
 	pose.set_pos({3, 4, 5});
 	EXPECT_NE(pose.get_pos(),
-	          ecs.get_skeletal_component(*b.meshes.front().skeleton_id).get_bone_local_transform(0).get_pos());
+	          ecs.skeletons().get_skeletal_component(*b.meshes.front().skeleton_id).get_bone_local_transform(0).get_pos());
 	ecs.assets().unload_asset("simple_test_model.gltf");
 	EXPECT_FALSE(ecs.assets().contains(assembly.name()));
 	EXPECT_NO_THROW(ecs.assets().instantiate_model(ecs, assembly));
@@ -295,7 +295,7 @@ TEST(AssetRegistry, DirectNamedMaterialAndSkeletonRestoreTheirSavedSelectors)
 
 	const auto restored_material = ecs.assets().restore_model(ecs, saved_material_source);
 	ASSERT_EQ(restored_material.retained_materials.size(), material_owners.size());
-	EXPECT_TRUE(ecs.get_material_system().owns(restored_material.retained_materials.front()));
+	EXPECT_TRUE(ecs.materials().owns(restored_material.retained_materials.front()));
 	EXPECT_NE(ecs.provenance().material(restored_material.retained_materials.front()->get_id()), nullptr);
 
 	const auto restored_skeleton = ecs.assets().restore_model(ecs, saved_skeleton_source);

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "identifications.hpp"
+#include "renderable_listener.hpp"
+#include "mesh_system.hpp"
+#include "material_system.hpp"
 #include "renderable/renderable.hpp"
 
 #include <cstdint>
@@ -10,7 +13,10 @@
 #include <vector>
 
 
-class ECS;
+class ObjectRegistry;
+class TransformationSystem;
+class ResourceProvenance;
+class SkeletalSystem;
 class Serializer;
 class Deserializer;
 class SceneResourceWriter;
@@ -27,8 +33,11 @@ struct RenderableAttachment
 class RenderableSystem
 {
 public:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	RenderableSystem(const ObjectRegistry& objects, const TransformationSystem& transforms,
+		const ResourceProvenance& provenance, const MeshSystem& meshes,
+		const MaterialSystem& materials, const SkeletalSystem& skeletons);
+
+	void add_listener(RenderableListener& listener) { listeners.push_back(&listener); }
 
 	RenderableID add_renderable(
 		Renderable renderable,
@@ -67,13 +76,13 @@ public:
 	void serialize(Serializer& out, SceneResourceWriter& resources) const;
 	void deserialize(const Deserializer& in, SceneResourceReader& resources);
 
-protected:
+private:
+	friend class ECS;
 	using AttachmentMap = std::unordered_map<RenderableID, RenderableAttachment>;
 	AttachmentMap take_renderables_if(const std::function<bool(ObjectID)>& predicate);
 	void restore_renderables(AttachmentMap values);
 	void remove_object_renderables(ObjectID id);
 
-private:
 	void validate_attachment(const Renderable& renderable,
 		std::optional<ObjectID> object_id, std::optional<SkeletonID> skeleton_id) const;
 	void notify_removing(RenderableID id);
@@ -85,6 +94,13 @@ private:
 	void unindex(RenderableID id, const RenderableAttachment& attachment);
 	static std::uint64_t next_topology_revision();
 
+	const ObjectRegistry* objects;
+	const TransformationSystem* transforms;
+	const ResourceProvenance* resource_provenance;
+	const MeshSystem* meshes;
+	const MaterialSystem* materials;
+	const SkeletalSystem* skeletons;
+	std::vector<RenderableListener*> listeners;
 	AttachmentMap renderables;
 	std::unordered_map<ObjectID, std::vector<RenderableID>> object_renderables;
 	std::unordered_map<SkeletonID, std::size_t> skeleton_renderable_counts;

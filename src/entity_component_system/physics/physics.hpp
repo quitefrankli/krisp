@@ -15,6 +15,7 @@
 #include <vector>
 
 class ECS;
+class TransformationSystem;
 class Serializer;
 class Deserializer;
 class SceneResourceWriter;
@@ -103,7 +104,8 @@ struct PhysicsDebugBody
 class PhysicsSystem
 {
 public:
-	PhysicsSystem();
+	// Bodies follow the transforms of the entities they belong to.
+	explicit PhysicsSystem(TransformationSystem& transforms);
 	~PhysicsSystem();
 	PhysicsSystem(PhysicsSystem&&) noexcept;
 	PhysicsSystem& operator=(PhysicsSystem&&) noexcept;
@@ -175,12 +177,11 @@ public:
 	void serialize(Serializer& out, SceneResourceWriter& resources) const;
 	void deserialize(const Deserializer& in, SceneResourceReader& resources);
 
-protected:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+private:
+	friend class ECS;
 	void remove_entity(EntityID id) { remove_rigid_body(id); remove_character_controller(id); }
 
-private:
+	TransformationSystem* transforms;
 	class Impl;
 	std::unique_ptr<Impl> impl;
 };
