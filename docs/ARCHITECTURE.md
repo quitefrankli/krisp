@@ -158,7 +158,8 @@ Headers, loader, and validation layers are pinned together (see
   `NONE`. Top/bottom-of-pipe stages appear only as timestamp endpoints.
 - **Memory:** engine buffers and images use VMA. Swap-chain images are owned by
   Vulkan. Slot allocation inside the engine's large vertex, index, uniform, and
-  storage buffers is separate from VMA suballocation. Uploads map for sequential
+  storage buffers is separate from VMA suballocation: a best-fit allocator over
+  free ranges indexed by size, merging neighbours on release. Uploads map for sequential
   writes; readbacks prefer cached memory and invalidate after the fence.
 
 ### Frame flow
