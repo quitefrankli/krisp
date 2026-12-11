@@ -202,6 +202,7 @@ engine_header_files = files(
 	'graphics_engine/environment_map_asset.hpp',
 	'graphics_engine/environment_map_processor.hpp',
 	'graphics_engine/graphics_engine.hpp',
+	'graphics_engine/vulkan_result.hpp',
 	'graphics_engine/graphics_engine_base_module.hpp',
 	'graphics_engine/graphics_engine_device.hpp',
 	'graphics_engine/graphics_engine_frame.hpp',

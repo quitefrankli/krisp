@@ -1,4 +1,5 @@
 #include "graphics_engine_frame.hpp"
+#include "graphics_engine/vulkan_result.hpp"
 
 #include "graphics_engine.hpp"
 #include "graphics_engine_swap_chain.hpp"
@@ -236,7 +237,7 @@ void GraphicsEngineFrame::update_command_buffer()
 {
 	current_gpu_query_recorded = false;
 	VkCommandBufferResetFlags reset_flags = 0;
-	vkResetCommandBuffer(command_buffer, reset_flags);
+	check_vk(vkResetCommandBuffer(command_buffer, reset_flags), "vkResetCommandBuffer");
 
 	// starting command buffer recording
 	VkCommandBufferBeginInfo begin_info{};
@@ -375,7 +376,7 @@ VkResult GraphicsEngineFrame::draw(VkSemaphore image_available_semaphore, std::u
 	submit_info.signalSemaphoreInfoCount = 1;
 	submit_info.pSignalSemaphoreInfos = &render_finished;
 
-	vkResetFences(get_logical_device(), 1, &fence_frame_inflight);
+	check_vk(vkResetFences(get_logical_device(), 1, &fence_frame_inflight), "vkResetFences");
 	const auto submit_begin_ns = collect_cpu ? runtime_now_ns() : 0;
 	const auto submit_result = vkQueueSubmit2(
 		get_graphics_engine().get_graphics_queue(), 1, &submit_info, fence_frame_inflight);
