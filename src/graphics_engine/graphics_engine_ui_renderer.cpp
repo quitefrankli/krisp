@@ -210,10 +210,10 @@ UiRendererBackend::Image UiRenderer::create_material_image(const MaterialHandle&
 	auto references = engine.acquire_material(material);
 	try
 	{
-		GraphicsEngineTexture& texture = engine.get_texture_mgr().fetch_texture(
-			material, PbrMaterial::TextureSampler::clamp_to_edge());
+		const GraphicsEngineTexture& texture = engine.get_texture_mgr().fetch_texture(material);
 		const VkDescriptorSet descriptor = ImGui_ImplVulkan_AddTexture(
-			texture.get_texture_sampler(), texture.get_texture_image_view(),
+			engine.get_texture_mgr().fetch_sampler(PbrMaterial::TextureSampler::clamp_to_edge()),
+			texture.get_texture_image_view(),
 			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const auto key = reinterpret_cast<UiRendererTexture>(descriptor);
 		material_images.emplace(key, std::move(references));

@@ -9,10 +9,8 @@ GraphicsEngineTexture::GraphicsEngineTexture(
 	VkImage texture_image,
 	VmaAllocation allocation,
 	VkImageView texture_image_view,
-	VkSampler texture_sampler,
 	const glm::uvec3& dimensions) :
 	texture_image(texture_image),
-	texture_sampler(texture_sampler),
 	texture_image_view(texture_image_view),
 	allocation(allocation),
 	dimensions(dimensions)
@@ -21,12 +19,10 @@ GraphicsEngineTexture::GraphicsEngineTexture(
 
 GraphicsEngineTexture::GraphicsEngineTexture(GraphicsEngineTexture&& other) noexcept :
 	texture_image(other.texture_image),
-	texture_sampler(other.texture_sampler),
 	texture_image_view(other.texture_image_view),
 	allocation(other.allocation),
 	dimensions(other.dimensions)
 {
-	other.texture_sampler = nullptr;
 	other.texture_image_view = nullptr;
 	other.texture_image = nullptr;
 	other.allocation = nullptr;

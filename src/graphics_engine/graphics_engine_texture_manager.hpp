@@ -24,9 +24,7 @@ public:
 	~GraphicsEngineTextureManager();
 
 	// automatically generates texture if requested texture does not exist
-	GraphicsEngineTexture& fetch_texture(
-		const MaterialHandle& material_owner,
-		PbrMaterial::TextureSampler sampler_type);
+	const GraphicsEngineTexture& fetch_texture(const MaterialHandle& material_owner);
 	// automatically generates sampler if requested sampler type does not exist
 	VkSampler fetch_sampler(PbrMaterial::TextureSampler sampler_type);
 	GraphicsEngineTexture& fetch_neutral_texture(ETextureSemantic semantic);
@@ -44,8 +42,7 @@ public:
 
 private:
 	VkSampler create_texture_sampler(PbrMaterial::TextureSampler sampler_type);
-	GraphicsEngineTexture create_texture(
-		const TextureMaterial& material, PbrMaterial::TextureSampler sampler_type);
+	GraphicsEngineTexture create_texture(const TextureMaterial& material);
 	glm::uvec3 create_texture_image(
 		const TextureMaterial& material, 
 		VkImage& texture_image,
@@ -58,8 +55,7 @@ private:
 		const ProcessedEnvironment& environment);
 	GraphicsEngineTexture create_environment_texture(
 		const ProcessedEnvironmentImage& image,
-		VkImageViewType view_type,
-		PbrMaterial::TextureSampler sampler_type);
+		VkImageViewType view_type);
 
 private:
 	// note that this is not deleted even when an object referencing this texture gets destroyed
