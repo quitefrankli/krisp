@@ -9,7 +9,7 @@
 #include <utility>
 
 
-Board::Board(PieceSpawner spawner, ECS& ecs)
+Board::Board(PieceSpawner spawner, ECS& ecs, TileSystem& tiles)
 {
 	const auto assets = ecs.assets().load_asset("kassets/chess_set.kasset");
 	auto loaded_model = ecs.assets().instantiate_model(
@@ -78,7 +78,7 @@ Board::Board(PieceSpawner spawner, ECS& ecs)
 		auto& piece = spawner(std::move(renderables), info.type, info.side);
 		piece.set_name(loaded_model.meshes[i].name);
 		ecs.get_transformation(piece.get_id()).set_scale(glm::vec3(100.0f));
-		ecs.move_to_tile(TileCoord(info.x, info.y), piece.get_id());
+		tiles.move_to_tile(TileCoord(info.x, info.y), piece.get_id());
 
 		const float TILE_SIZE = 5.0f;
 		ecs.get_transformation(piece.get_id()).set_position(

@@ -27,7 +27,6 @@ void ECS::serialize(Serializer& out, SceneResourceWriter& resources) const
 	RenderableSystem::serialize(out, resources);
 	SkeletalAnimationSystem::serialize(out, resources);
 	EquipmentSystem::serialize(out);
-	TileSystem::serialize(out);
 }
 
 void ECS::deserialize(const Deserializer& in, SceneResourceReader& resources)
@@ -42,7 +41,6 @@ void ECS::deserialize(const Deserializer& in, SceneResourceReader& resources)
 	SkeletalSystem::deserialize_bone_attachments(in, resources);
 	SkeletalAnimationSystem::deserialize(in, resources);
 	EquipmentSystem::deserialize(in, resources);
-	TileSystem::deserialize(in);
 }
 
 void ECS::add_object(Object& object)
@@ -65,7 +63,6 @@ void ECS::remove_object(const ObjectID id)
 	HoverableSystem::remove_entity(id);
 	PhysicsSystem::remove_entity(id);
 	ParticleSystem::remove_entity(id);
-	TileSystem::remove_entity(id);
 	objects.erase(id);
 	remove_transformation(id);
 }

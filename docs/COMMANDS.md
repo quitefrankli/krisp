@@ -12,7 +12,7 @@ closed. Tab completes the common prefix of matching command names (or the whole
 name for a single match).
 
 `help` lists all registered commands. `exit` requests orderly engine shutdown.
-`noclip` toggles noclip for the active player and accepts no arguments. It
+The opt-in `PlayerModule` adds `noclip`, which toggles noclip for the active player and accepts no arguments. It
 reports `No active player.` when no player is active, and `Usage: noclip` for
 unexpected arguments. Noclip affects only the selected player; other physics
 objects keep normal gravity and collision behavior. While enabled, the player

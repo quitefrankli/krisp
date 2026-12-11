@@ -109,7 +109,6 @@ public:
 		});
 	}
 
-	bool allows_playerless_normal_mode() const override { return true; }
 
 	virtual void on_tick(GameEngine&, float delta) override
 	{

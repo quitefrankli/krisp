@@ -2,6 +2,7 @@
 
 #include "input.hpp"
 #include "command_registry.hpp"
+#include "engine_module.hpp"
 #include "objects/object.hpp"
 #include "objects/objects.hpp"
 #include "resource_loader/resource_loader.hpp"
@@ -20,6 +21,7 @@
 #include "renderable/composited_texture_material.hpp"
 
 #include <atomic>
+#include <memory>
 #include <exception>
 #include <thread>
 #include <unordered_map>
@@ -27,15 +29,15 @@
 #include <queue>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 
 class Camera;
 class EngineUiManager;
-class Experimental;
 class Gizmo;
 class IApplication;
 class Analytics;
-class PlayerCharacter;
 
 enum class EGameMode
 {
@@ -91,7 +93,6 @@ public: // getters and setters
 	const IApplication& get_application() const { return *application; }
 	const Keyboard& get_keyboard() const { return keyboard; }
 	EGameMode get_game_mode() const { return game_mode; }
-	PlayerCharacter* get_active_player() const { return active_player; }
 	void set_game_mode(EGameMode mode);
 	void toggle_game_mode();
 	void set_render_mode(ERenderMode mode);
@@ -144,6 +145,26 @@ public:
 	void reset_scene();
 	void save_scene(std::string_view save_name) const;
 	void load_scene(std::string_view save_name);
+
+	// Adds an opt-in module, constructed with this engine followed by `args`.
+	// Add modules before loading scenes that contain their state.
+	template<typename ModuleT, typename... Args>
+	ModuleT& add_module(Args&&... args)
+	{
+		static_assert(std::is_base_of_v<EngineModule, ModuleT>);
+		if (find_module<ModuleT>())
+			throw std::logic_error("GameEngine::add_module: module already added");
+		modules.push_back(std::make_unique<ModuleT>(*this, std::forward<Args>(args)...));
+		return static_cast<ModuleT&>(*modules.back());
+	}
+	template<typename ModuleT>
+	ModuleT* find_module() const
+	{
+		for (const auto& module : modules)
+			if (auto* found = dynamic_cast<ModuleT*>(module.get()))
+				return found;
+		return nullptr;
+	}
 
 	template<typename object_t, typename... Args>
 	object_t& spawn_object(Args&&... args)
@@ -222,7 +243,6 @@ private:
 	Keyboard keyboard;
 
 	std::atomic<bool> should_shutdown = false;
-	std::optional<Renderable> tile_renderable;
 	std::thread graphics_engine_thread;
 	std::unique_ptr<IApplication> application;
 	// Must be destroyed before application.
@@ -230,7 +250,7 @@ private:
 	// Owns the UI context; destroyed before the application UI it draws.
 	std::unique_ptr<UiHost> ui_host;
 
-	std::unique_ptr<Experimental> experimental;
+	std::vector<std::unique_ptr<EngineModule>> modules;
 	std::queue<ObjectID> entities_to_delete;
 	std::unordered_set<ObjectID> pending_deletions;
 	std::unordered_map<RenderableID, RenderableDefinitionPtr> renderable_definitions;
@@ -246,7 +266,6 @@ private:
 	void init();
 	void poll_window_events();
 	void service_loading();
-	void configure_ecs();
 	void reset_scene_state();
 	void shutdown_impl();
 	void process_objs_to_delete();
@@ -265,7 +284,6 @@ private:
 	bool command_prompt_cursor_captured = false;
 	bool paused = false;
 	EGameMode game_mode = EGameMode::EDITOR;
-	PlayerCharacter* active_player = nullptr;
 	bool camera_orbit_with_right_mouse = false;
 	bool free_camera_movement = false;
 	bool normal_mode_cursor_captured = true;
@@ -275,7 +293,4 @@ public: // callbacks
 	virtual void key_callback(const KeyInput& key_input) override;
 	virtual void mouse_button_callback(const MouseInput& mouse_input, bool gui_wants_input) override;
 	// void pause();
-
-private: // friends
-	friend Experimental;
 };

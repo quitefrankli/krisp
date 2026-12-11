@@ -115,6 +115,26 @@ state and the game thread never touches Vulkan. Draw commands carry opaque
 Screenshot, recording, and loading flags are atomics on the same channel, which
 lives in `GraphicsEngineBase` next to the render-frame mailbox.
 
+## Engine modules
+
+Behaviour that only some applications want is packaged as an `EngineModule`
+under `src/modules/` and enabled with `GameEngine::add_module<T>()`, which
+constructs the module with the engine. Modules receive tick, key, game-mode,
+object-removal and scene-reset hooks in the order they were added, and may save
+scene state under their own key in the scene document's `modules` map. Saved
+module state is checked against the dry-run ECS before a load touches the live
+scene, so a module must be added before loading scenes that contain its state.
+
+- `PlayerModule` makes normal mode drive a `PlayerCharacter`: entering normal
+  mode activates the next player by object ID (and is refused without one),
+  the camera follows it, Space jumps, and the `noclip` command toggles it.
+  Without the module, normal mode has no player or camera follow.
+- `TilesModule` owns a `TileSystem` of hoverable tile grids and saves it with
+  the scene.
+
+Hover highlighting is generic: the engine highlights whichever hoverable entity
+the mouse ray hits.
+
 ## Physics and picking
 
 Jolt is the only collision system. Clickable and hoverable entities, tiles and

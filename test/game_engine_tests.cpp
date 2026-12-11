@@ -3,6 +3,8 @@
 #include <iapplication.hpp>
 #include <interface/gizmo.hpp>
 #include <game_objects/player_character.hpp>
+#include <modules/player/player_module.hpp>
+#include <modules/tiles/tiles_module.hpp>
 #include <gui/gui_windows/gui_model_spawner.hpp>
 
 #include "test_helper.hpp"
@@ -75,6 +77,12 @@ public:
 	GameEngineTestsMockGraphicsEngine& get_mock_gfx() { return static_cast<GameEngineTestsMockGraphicsEngine&>(engine.get_graphics_engine()); }
 };
 
+class PlayerGameEngineTests : public GameEngineTests
+{
+public:
+	PlayerModule& players = engine.add_module<PlayerModule>();
+};
+
 namespace
 {
 class TemporaryMutatedGltf
@@ -105,12 +113,6 @@ public:
 
 private:
 	std::filesystem::path path;
-};
-
-class PlayerlessNormalApplication : public DummyApplication
-{
-public:
-	bool allows_playerless_normal_mode() const override { return true; }
 };
 
 class MouseButtonApplication : public DummyApplication
@@ -619,24 +621,34 @@ TEST_F(GameEngineTests, camera_render_helpers_are_engine_owned_transient_objects
 	EXPECT_EQ(count_persistent_objects(engine), 0);
 }
 
-TEST_F(GameEngineTests, tab_does_not_leave_editor_mode_without_a_player)
+TEST_F(PlayerGameEngineTests, tab_does_not_leave_editor_mode_without_a_player)
 {
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
-	EXPECT_EQ(engine.get_active_player(), nullptr);
+	EXPECT_EQ(players.get_active_player(), nullptr);
 }
 
-TEST(GameEngine, opted_in_application_can_enter_normal_mode_without_a_player)
+TEST_F(GameEngineTests, enters_normal_mode_without_a_player_module)
 {
-	TestableGameEngine engine(std::make_unique<PlayerlessNormalApplication>());
-
 	engine.set_game_mode(EGameMode::NORMAL);
 
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), nullptr);
 	EXPECT_FALSE(engine.get_ui_host().is_engine_ui_active());
+}
+
+TEST_F(PlayerGameEngineTests, removing_the_active_player_returns_to_editor_mode)
+{
+	auto& player = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
+	engine.set_game_mode(EGameMode::NORMAL);
+	ASSERT_EQ(players.get_active_player(), &player);
+
+	engine.delete_object(player.get_id());
+	engine.main_loop(0.0f);
+
+	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
+	EXPECT_EQ(players.get_active_player(), nullptr);
 }
 
 TEST(GameEngine, routes_uncaptured_left_clicks_to_the_application)
@@ -653,26 +665,25 @@ TEST(GameEngine, routes_uncaptured_left_clicks_to_the_application)
 	EXPECT_TRUE(pressed);
 }
 
-TEST_F(GameEngineTests, tab_toggles_modes_and_cycles_available_players)
+TEST_F(PlayerGameEngineTests, tab_toggles_modes_and_cycles_available_players)
 {
 	auto& first = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& second = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), &first);
+	EXPECT_EQ(players.get_active_player(), &first);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), &second);
+	EXPECT_EQ(players.get_active_player(), &second);
 }
 
 TEST_F(GameEngineTests, normal_mode_captures_the_cursor_and_editor_mode_releases_it)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	engine.set_game_mode(EGameMode::NORMAL);
 	EXPECT_TRUE(engine.get_window().is_cursor_captured());
@@ -683,7 +694,6 @@ TEST_F(GameEngineTests, normal_mode_captures_the_cursor_and_editor_mode_releases
 
 TEST_F(GameEngineTests, game_mode_activates_only_its_ui_layer)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	EXPECT_TRUE(engine.get_ui_host().is_engine_ui_active());
 	EXPECT_FALSE(engine.get_ui_host().is_application_ui_active());
@@ -700,7 +710,6 @@ TEST_F(GameEngineTests, game_mode_activates_only_its_ui_layer)
 TEST_F(GameEngineTests, normal_mode_disables_and_rejects_gizmo_selection)
 {
 	auto& object = engine.spawn_object<Object>();
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& gizmo = engine.get_gizmo();
 	gizmo.init();
 	gizmo.select_object(&object);
@@ -717,7 +726,6 @@ TEST_F(GameEngineTests, normal_mode_disables_and_rejects_gizmo_selection)
 
 TEST_F(GameEngineTests, normal_mode_scroll_zooms_even_when_gui_wants_the_mouse)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
 	engine.set_game_mode(EGameMode::NORMAL);
 	const float normal_focal_length = engine.get_camera().get_focal_length();
@@ -731,7 +739,7 @@ TEST_F(GameEngineTests, normal_mode_scroll_zooms_even_when_gui_wants_the_mouse)
 	EXPECT_FLOAT_EQ(engine.get_camera().get_focal_length(), editor_focal_length);
 }
 
-TEST_F(GameEngineTests, normal_mode_routes_movement_to_the_active_player)
+TEST_F(PlayerGameEngineTests, normal_mode_routes_movement_to_the_active_player)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -751,7 +759,7 @@ TEST_F(GameEngineTests, normal_mode_routes_movement_to_the_active_player)
 			+ camera_right * definition.camera_horizontal_offset));
 }
 
-TEST_F(GameEngineTests, noclip_command_toggles_only_the_active_player_and_validates_arguments)
+TEST_F(PlayerGameEngineTests, noclip_command_toggles_only_the_active_player_and_validates_arguments)
 {
 	auto& first = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& second = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
@@ -764,7 +772,7 @@ TEST_F(GameEngineTests, noclip_command_toggles_only_the_active_player_and_valida
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip on"), "Usage: noclip");
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	ASSERT_EQ(engine.get_active_player(), &first);
+	ASSERT_EQ(players.get_active_player(), &first);
 	const auto help = engine.get_commands().execute(engine, "help");
 	EXPECT_NE(help.find("noclip - Toggle active-player collision and gravity"), std::string::npos);
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "Noclip enabled.");
@@ -775,7 +783,7 @@ TEST_F(GameEngineTests, noclip_command_toggles_only_the_active_player_and_valida
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	ASSERT_EQ(engine.get_active_player(), &second);
+	ASSERT_EQ(players.get_active_player(), &second);
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "Noclip enabled.");
 	EXPECT_TRUE(engine.get_ecs().is_character_noclip(first.get_id()));
 	EXPECT_TRUE(engine.get_ecs().is_character_noclip(second.get_id()));
@@ -784,7 +792,7 @@ TEST_F(GameEngineTests, noclip_command_toggles_only_the_active_player_and_valida
 	EXPECT_FALSE(engine.get_ecs().is_character_noclip(second.get_id()));
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_controller_in_three_dimensions_without_gravity)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_controller_in_three_dimensions_without_gravity)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -806,7 +814,7 @@ TEST_F(GameEngineTests, noclip_input_moves_controller_in_three_dimensions_withou
 	EXPECT_FALSE(engine.get_ecs().launch_character(player.get_id(), definition.jump_speed));
 }
 
-TEST_F(GameEngineTests, noclip_forward_movement_follows_camera_pitch)
+TEST_F(PlayerGameEngineTests, noclip_forward_movement_follows_camera_pitch)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -825,7 +833,7 @@ TEST_F(GameEngineTests, noclip_forward_movement_follows_camera_pitch)
 	EXPECT_GT(position.z, 0.5f);
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_controller_down_with_left_control)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_controller_down_with_left_control)
 {
 	auto& player = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_ecs().add_character_controller(player.get_id());
@@ -839,7 +847,7 @@ TEST_F(GameEngineTests, noclip_input_moves_controller_down_with_left_control)
 	EXPECT_LT(engine.get_ecs().get_position(player.get_id()).y, -0.5f);
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_a_player_without_a_controller_in_three_dimensions)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_a_player_without_a_controller_in_three_dimensions)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -857,7 +865,7 @@ TEST_F(GameEngineTests, noclip_input_moves_a_player_without_a_controller_in_thre
 	EXPECT_GT(position.y, 0.5f);
 }
 
-TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_after_stepping_off)
+TEST_F(PlayerGameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_after_stepping_off)
 {
 	const auto& floor = engine.spawn_object<Object>();
 	engine.get_ecs().add_rigid_body(floor.get_id(), RigidBodyDefinition{
@@ -962,7 +970,7 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	EXPECT_TRUE(saw_step_off_fall);
 }
 
-TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_during_controller_motion)
+TEST_F(PlayerGameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_during_controller_motion)
 {
 	const auto& floor = engine.spawn_object<Object>();
 	engine.get_ecs().add_rigid_body(floor.get_id(), RigidBodyDefinition{
@@ -1035,7 +1043,7 @@ TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_d
 	EXPECT_TRUE(engine.get_ecs().is_character_grounded(player.get_id()));
 }
 
-TEST_F(GameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
+TEST_F(PlayerGameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -1051,7 +1059,7 @@ TEST_F(GameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
 	EXPECT_TRUE(glm_equal(moved_direction, initial_direction));
 }
 
-TEST_F(GameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
+TEST_F(PlayerGameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -1071,7 +1079,7 @@ TEST_F(GameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
 		glm::dot(rotated_direction, initial_direction), -1.0f, 1.0f)), 0.2f);
 }
 
-TEST_F(GameEngineTests, released_cursor_does_not_orbit_the_follow_camera)
+TEST_F(PlayerGameEngineTests, released_cursor_does_not_orbit_the_follow_camera)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -2114,8 +2122,12 @@ TEST_F(GameEngineTests, reset_scene_replaces_ecs_state_and_preserves_its_address
 	std::vector<SDS::ParticleInstanceData> particles;
 	engine.get_ecs().prepare_render_data(particles);
 	EXPECT_TRUE(particles.empty());
-	EXPECT_NO_THROW(engine.get_ecs().spawn_tileset(1, 1, 1.0f));
+	auto& tiles = engine.add_module<TilesModule>().tiles();
+	tiles.spawn_tileset(1, 1, 1.0f);
+	ASSERT_TRUE(tiles.get_tile_object(TileCoord(0, 0)));
 	engine.reset_scene();
+	EXPECT_FALSE(tiles.get_tile_object(TileCoord(0, 0)));
+	EXPECT_NO_THROW(tiles.spawn_tileset(1, 1, 1.0f));
 }
 
 TEST_F(GameEngineTests, main_loop)
@@ -2412,7 +2424,6 @@ TEST(GameEngine, application_can_consume_shortcuts_before_engine_dispatch)
 		}
 	};
 	TestableGameEngine engine(std::make_unique<InputApplication>());
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.key_callback({GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS});
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 	engine.key_callback({GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS});

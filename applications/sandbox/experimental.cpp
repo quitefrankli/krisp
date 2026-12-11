@@ -1,16 +1,18 @@
 #include "experimental.hpp"
-#include "utility.hpp"
-#include "resource_paths.hpp"
-#include "entity_component_system/particle_system.hpp"
-#include "entity_component_system/mesh_system.hpp"
-#include "entity_component_system/material_system.hpp"
-#include "camera.hpp"
-#include "renderable/renderable.hpp"
-#include "renderable/mesh.hpp"
-#include "renderable/mesh_maths.hpp"
-#include "renderable/material.hpp"
-#include "renderable/mesh_factory.hpp"
-#include "renderable/material_factory.hpp"
+
+#include <game_engine.hpp>
+#include <utility.hpp>
+#include <resource_paths.hpp>
+#include <entity_component_system/particle_system.hpp>
+#include <entity_component_system/mesh_system.hpp>
+#include <entity_component_system/material_system.hpp>
+#include <camera.hpp>
+#include <renderable/renderable.hpp>
+#include <renderable/mesh.hpp>
+#include <renderable/mesh_maths.hpp>
+#include <renderable/material.hpp>
+#include <renderable/mesh_factory.hpp>
+#include <renderable/material_factory.hpp>
 
 #include <fmt/core.h>
 #include <quill/LogMacros.h>
@@ -391,16 +393,10 @@ void Experimental::process()
              terrain_transform.get_position().y,
              terrain_transform.get_position().z);
 
-    auto audio_source = engine.get_audio_engine().create_source();
-    auto audio_file = ResourcePaths::get_audio("wav2.wav");
-    audio_source.set_audio(audio_file.string());
-    audio_source.play();
-    spawn_test_particles(this->engine);
-    std::this_thread::sleep_for(std::chrono::seconds(2));
-}
-
-void Experimental::process(float time_delta)
-{
+    audio_source = engine.get_audio_engine().create_source();
+    audio_source->set_audio(ResourcePaths::get_audio("wav2.wav").string());
+    audio_source->play();
+    spawn_test_particles(engine);
 }
 
 void spawn_test_particles(GameEngine& engine)

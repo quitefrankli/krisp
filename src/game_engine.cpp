@@ -10,9 +10,7 @@
 #include "analytics.hpp"
 #include "interface/gizmo.hpp"
 #include "gui/gui_manager.hpp"
-#include "experimental.hpp"
 #include "iapplication.hpp"
-#include "game_objects/player_character.hpp"
 #include "entity_component_system/material_system.hpp"
 #include "renderable/material_factory.hpp"
 #include "renderable/material_group.hpp"
@@ -103,14 +101,10 @@ void GameEngine::init()
 	gizmo = std::make_unique<Gizmo>(*this);
 	window->setup_callbacks(*this);
 	camera->look_at(Maths::zero_vec, glm::vec3(0.0f, 3.0f, -3.0f));
-	experimental = std::make_unique<Experimental>(*this);
-
-	get_gui_manager().template spawn_gui<GuiMusic>(audio_engine.create_source());
 	TPS_counter = std::make_unique<Analytics>("TPS Tracker", [this](float tps) {
 		set_tps(float(1e6) / tps);
 	}, 1, CSTS::TRACKER_LOG_PERIOD_SECONDS);
 
-	configure_ecs();
 	commands.add("help", "List available commands", [](GameEngine& engine, std::string_view args) {
 		if (!args.empty()) return std::string("Usage: help");
 		std::string result;
@@ -123,40 +117,9 @@ void GameEngine::init()
 		engine.shutdown();
 		return std::string("Exiting...");
 	});
-	commands.add("noclip", "Toggle active-player collision and gravity", [](GameEngine& engine, std::string_view args) {
-		if (!args.empty()) return std::string("Usage: noclip");
-		auto* player = engine.get_active_player();
-		if (!player) return std::string("No active player.");
-		const bool enabled = !player->is_noclip_enabled(engine.get_ecs());
-		player->set_noclip_enabled(engine.get_ecs(), enabled);
-		return std::string(enabled ? "Noclip enabled." : "Noclip disabled.");
-	});
 	application->create_ui(*this, application_ui_manager);
 	application_ui_manager.seal();
 	publish_completed_render_frame();
-}
-
-void GameEngine::configure_ecs()
-{
-	ecs.set_tile_spawner([this]() -> Object&
-	{
-		MaterialHandle new_tile_material;
-		if (!tile_renderable || !ecs.get_material_system().contains(tile_renderable->get_material_id(0)))
-		{
-			new_tile_material = ecs.get_material_system().add(
-				std::make_unique<PbrMaterial>(glm::vec4(0.45f, 0.45f, 0.45f, 1.0f), 0.0f, 1.0f));
-			auto tile_mesh = ecs.get_mesh_system().add(MeshFactory::cube());
-			tile_renderable = Renderable{
-				.pipeline_render_type = ERenderType::COLOR,
-				.mesh_owner = std::move(tile_mesh),
-				.material_owners = { new_tile_material },
-			};
-		}
-
-		auto& object = spawn_object<Object>();
-		attach_renderable(object.get_id(), *tile_renderable);
-		return object;
-	});
 }
 
 namespace
@@ -419,36 +382,24 @@ void GameEngine::main_loop(const float time_delta)
 
 		if (game_mode == EGameMode::EDITOR || free_camera_movement)
 			camera->process_keyboard_movement(keyboard, time_delta);
-		// I just realised there is a MUCH more efficient method of doing this
-		// all we need to do is find intersection point of ray with plane of tileset
-		// and check if that point is within bounds of tileset, then we can calculate hovered tile coord from that point
-		// and take into account gaps between tiles as well, this is way more efficient than checking ray intersection with every single tile's shape
 		const auto hover_result = ecs.process_hover(get_mouse_ray());
-		if (hover_result.prev_hovered)
-		{
-			unhighlight_object(*get_object(*hover_result.prev_hovered));
-		}
-
-		if (hover_result.new_hovered)
-		{
-			highlight_object(*get_object(*hover_result.new_hovered));
-		}
+		if (hover_result.left)
+			unhighlight_object(*get_object(*hover_result.left));
+		if (hover_result.entered)
+			highlight_object(*get_object(*hover_result.entered));
 
 	}
 
 	if (!is_paused())
 	{
-		if (game_mode == EGameMode::NORMAL && active_player)
-		{
-			active_player->pre_update(keyboard, *camera, ecs, time_delta);
-		}
+		for (const auto& module : modules)
+			module->on_pre_tick(*this, time_delta);
 		application->on_pre_tick(*this, time_delta);
 		ecs.process(time_delta);
-		experimental->process(time_delta);
 		application->on_tick(*this, time_delta);
 		application->on_post_tick(*this, time_delta);
-		if (game_mode == EGameMode::NORMAL && active_player)
-			camera->update_follow();
+		for (const auto& module : modules)
+			module->on_post_tick(*this, time_delta);
 	}
 	camera->sync_audio_listener();
 	publish_completed_render_frame();
@@ -458,33 +409,9 @@ void GameEngine::set_game_mode(const EGameMode mode)
 {
 	if (game_mode == mode)
 		return;
-	if (mode == EGameMode::NORMAL)
-	{
-		std::vector<PlayerCharacter*> players;
-		for (const auto& [_, object] : objects)
-			if (auto* player = dynamic_cast<PlayerCharacter*>(object.get()))
-				players.push_back(player);
-		std::ranges::sort(players, {}, [](const PlayerCharacter* player)
-		{
-			return player->get_id().get_underlying();
-		});
-		if (players.empty())
-		{
-			if (!application->allows_playerless_normal_mode())
-			{
-				LOG_WARNING(Utility::get_logger(),
-					"Cannot enter normal game mode without a PlayerCharacter");
-				return;
-			}
-			active_player = nullptr;
-		}
-		else
-		{
-			const auto current = std::ranges::find(players, active_player);
-			active_player = current == players.end() || std::next(current) == players.end()
-				? players.front() : *std::next(current);
-		}
-	}
+	for (const auto& module : modules)
+		if (!module->on_enter_game_mode(*this, mode))
+			return;
 	game_mode = mode;
 	ui_host->set_layers_active(runtime_options.ui && game_mode == EGameMode::EDITOR,
 		runtime_options.ui && game_mode == EGameMode::NORMAL);
@@ -497,13 +424,6 @@ void GameEngine::set_game_mode(const EGameMode mode)
 	// Gizmo children are ordinary overlay renderables, so hiding the selected
 	// gizmo also removes it from the graphics pass outside editor mode.
 	gizmo->deselect();
-	if (active_player)
-	{
-		camera->follow(
-			*active_player,
-			active_player->get_definition().camera_focus_offset,
-			active_player->get_definition().camera_horizontal_offset);
-	}
 	window->set_cursor_captured(normal_mode_cursor_captured);
 	mouse->update_pos();
 }
@@ -653,13 +573,8 @@ void GameEngine::process_objs_to_delete()
 		// 	}
 		// }
 
-		ecs.remove_clickable_entity(id);
-		const Object& object = *get_object(id);
-		if (&object == active_player)
-		{
-			set_game_mode(EGameMode::EDITOR);
-			active_player = nullptr;
-		}
+		for (const auto& module : modules)
+			module->on_object_removed(*this, id);
 		ecs.remove_object(id);
 		objects.erase(id);
 		render_view_state.stenciled_objects.erase(id);
@@ -680,7 +595,6 @@ void GameEngine::reset_scene_state()
 	std::erase_if(objects, [](const auto& entry) {
 		return !entry.second->is_transient();
 	});
-	active_player = nullptr;
 	game_mode = EGameMode::EDITOR;
 	ui_host->set_layers_active(true, false);
 	entities_to_delete = {};
@@ -688,12 +602,12 @@ void GameEngine::reset_scene_state()
 	render_view_state.stenciled_objects.clear();
 	render_view_state.exposure_ev = 0.0f;
 	render_view_state.shadows_enabled = true;
-	tile_renderable.reset();
-	configure_ecs();
 	for (const auto& [_, object] : objects)
 		if (!ecs.has_object(object->get_id()))
 			ecs.add_object(*object);
 	gizmo->register_query_bodies();
+	for (const auto& module : modules)
+		module->on_scene_reset(*this);
 
 	camera->set_mode(Camera::Mode::ORBIT);
 	camera->look_at(Maths::zero_vec, glm::vec3(0.0f, 3.0f, -3.0f));
@@ -1005,6 +919,13 @@ void GameEngine::save_scene(const std::string_view save_name) const
 		}
 		auto saved_ecs = document.map("ecs");
 		ecs.serialize(saved_ecs, resources);
+		auto saved_modules = document.map("modules");
+		for (const auto& module : modules)
+			if (!module->scene_key().empty())
+			{
+				auto saved_module = saved_modules.map(module->scene_key());
+				module->serialize_scene(saved_module);
+			}
 		auto saved_application = document.map("application");
 		application->serialize_scene(saved_application);
 
@@ -1087,6 +1008,9 @@ void GameEngine::load_scene(const std::string_view save_name)
 		std::vector<std::shared_ptr<Object>> dry_run_objects;
 		ECS dry_run = ecs.make_scene_dry_run();
 		dry_run_objects = restore_scene_content(dry_run, document, path);
+		for (const auto& module : modules)
+			if (!module->scene_key().empty())
+				module->check_scene(dry_run, document.child("modules").child(module->scene_key()));
 	}
 
 	reset_scene_state();
@@ -1099,6 +1023,9 @@ void GameEngine::load_scene(const std::string_view save_name)
 	camera_orbit_with_right_mouse = saved_orbit_with_right_mouse;
 	set_exposure_ev(saved_exposure_ev);
 	camera->restore_view(saved_view);
+	for (const auto& module : modules)
+		if (!module->scene_key().empty())
+			module->deserialize_scene(*this, document.child("modules").child(module->scene_key()));
 	set_game_mode(saved_game_mode);
 	application->deserialize_scene(*this, document.child("application"));
 	application->on_scene_loaded(*this);
