@@ -129,6 +129,12 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   allocates the new buffer, copies the old contents on the GPU and waits for the
   queue to idle, so it costs a one-off stall during upload and briefly holds
   both buffers in device memory.
+- Mesh, material and texture uploads, with their image layout transitions, are
+  recorded into one batch command buffer and staged linearly in one staging
+  buffer that grows to fit the largest upload. The batch is submitted and its
+  fence waited on once before the frame submits, so a frame that uploads pays
+  one GPU round trip rather than one per copy. It is flushed early when staging fills,
+  before single-time commands, and before retired resources are freed.
 
 ### Frame preparation and submission
 

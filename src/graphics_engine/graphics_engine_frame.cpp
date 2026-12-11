@@ -376,6 +376,8 @@ VkResult GraphicsEngineFrame::draw(VkSemaphore image_available_semaphore, std::u
 	submit_info.signalSemaphoreInfoCount = 1;
 	submit_info.pSignalSemaphoreInfos = &render_finished;
 
+	// The frame reads this frame's uploads, so they must complete first.
+	get_graphics_engine().get_rsrc_mgr().flush_uploads();
 	check_vk(vkResetFences(get_logical_device(), 1, &fence_frame_inflight), "vkResetFences");
 	const auto submit_begin_ns = collect_cpu ? runtime_now_ns() : 0;
 	const auto submit_result = vkQueueSubmit2(

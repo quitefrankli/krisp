@@ -1,5 +1,6 @@
 #include "graphics_buffer_manager.hpp"
 #include "graphics_engine/graphics_engine.hpp"
+#include "graphics_engine/vulkan_result.hpp"
 #include "renderable/mesh.hpp"
 
 #include <fmt/core.h>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <utility>
 
 
 GraphicsBufferManager::GraphicsBufferManager(GraphicsEngine& engine) :
@@ -66,9 +68,106 @@ GraphicsBufferManager::GraphicsBufferManager(GraphicsEngine& engine) :
 	{
 		global_uniform_buffer.reserve_slot(frame_idx, sizeof(SDS::GlobalData));
 	}
+
+	const VkFenceCreateInfo fence_info{ .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+	check_vk(vkCreateFence(get_logical_device(), &fence_info, nullptr, &upload_fence), "vkCreateFence");
 }
 
-GraphicsBufferManager::~GraphicsBufferManager() = default;
+// An unsubmitted upload batch is discarded: its command buffer is freed with the command pool.
+GraphicsBufferManager::~GraphicsBufferManager()
+{
+	vkDestroyFence(get_logical_device(), upload_fence, nullptr);
+}
+
+VkCommandBuffer GraphicsBufferManager::upload_commands()
+{
+	if (upload_command_buffer == VK_NULL_HANDLE)
+	{
+		VkCommandBuffer command_buffer = get_graphics_engine().get_rsrc_mgr().create_command_buffer();
+		const VkCommandBufferBeginInfo begin_info{
+			.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+			.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+		check_vk(vkBeginCommandBuffer(command_buffer, &begin_info), "vkBeginCommandBuffer");
+		upload_command_buffer = command_buffer;
+		return upload_command_buffer;
+	}
+
+	// Later uploads may rewrite what earlier ones in the batch wrote, such as a reused slot.
+	const VkMemoryBarrier2 barrier{
+		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+		.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+		.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+		.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+		.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT };
+	const VkDependencyInfo dependency{
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.memoryBarrierCount = 1,
+		.pMemoryBarriers = &barrier };
+	vkCmdPipelineBarrier2(upload_command_buffer, &dependency);
+	return upload_command_buffer;
+}
+
+void GraphicsBufferManager::flush_uploads()
+{
+	if (upload_command_buffer == VK_NULL_HANDLE)
+		return;
+
+	// Clear the batch first so that a failure cannot leave a half-submitted batch to reuse.
+	const VkCommandBuffer command_buffer = std::exchange(upload_command_buffer, VK_NULL_HANDLE);
+	staging_used = 0;
+	const VkDevice device = get_logical_device();
+	const auto free_command_buffer = [&]
+	{
+		vkFreeCommandBuffers(device, get_graphics_engine().get_command_pool(), 1, &command_buffer);
+	};
+	try
+	{
+		check_vk(vkEndCommandBuffer(command_buffer), "vkEndCommandBuffer");
+		const VkCommandBufferSubmitInfo command_buffer_info{
+			.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+			.commandBuffer = command_buffer };
+		const VkSubmitInfo2 submit_info{
+			.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+			.commandBufferInfoCount = 1,
+			.pCommandBufferInfos = &command_buffer_info };
+		check_vk(vkResetFences(device, 1, &upload_fence), "vkResetFences");
+		check_vk(vkQueueSubmit2(get_graphics_engine().get_graphics_queue(), 1, &submit_info, upload_fence),
+			"vkQueueSubmit2");
+		check_vk(vkWaitForFences(device, 1, &upload_fence, VK_TRUE, std::numeric_limits<uint64_t>::max()),
+			"vkWaitForFences");
+	}
+	catch (...)
+	{
+		free_command_buffer();
+		throw;
+	}
+	free_command_buffer();
+}
+
+VkDeviceSize GraphicsBufferManager::allocate_staging(const size_t size)
+{
+	// Satisfies the 4-byte buffer-to-image offset rule and the block size of common formats.
+	constexpr VkDeviceSize alignment = 16;
+	VkDeviceSize offset = (staging_used + alignment - 1) & ~(alignment - 1);
+	if (offset + size > staging_buffer.get_capacity())
+	{
+		// Copies already recorded read the staging buffer, so it is reused or replaced only
+		// once they complete.
+		flush_uploads();
+		offset = 0;
+		if (staging_buffer.get_capacity() < size)
+		{
+			staging_buffer = create_buffer(
+				std::max<size_t>(size, staging_buffer.get_capacity() * 2),
+				STAGING_BUFFER_USAGE_FLAGS,
+				STAGING_BUFFER_MEMORY_FLAGS,
+				1,
+				"staging_buffer");
+		}
+	}
+	staging_used = offset + size;
+	return offset;
+}
 
 void GraphicsBufferManager::write_to_buffer(RenderableFrameID id, const SDS::ObjectData& ubos)
 {
@@ -208,39 +307,21 @@ GraphicsBuffer GraphicsBufferManager::create_buffer(
 		buffer, allocation, get_graphics_engine().get_allocator(), size, alignment, std::move(name));
 }
 
-void GraphicsBufferManager::stage_data_to_buffer(VkBuffer destination_buffer,
-                                                                  const uint32_t destination_buffer_offset,
-                                                                  const uint32_t size,
-                                                                  const std::function<void(std::byte*)>& write_function)
+void GraphicsBufferManager::stage_data_to_buffer(
+	VkBuffer destination_buffer,
+	const uint32_t destination_buffer_offset,
+	const uint32_t size,
+	const std::function<void(std::byte*)>& write_function)
 {
-	// TODO: this can be optimised:
-	// 1. something about using different queues https://www.reddit.com/r/vulkan/comments/pnweh0/vkcmdcopybuffer_performance_worse_on_nvidia_than/
-	if (staging_buffer.get_capacity() < size)
-	{
-		// recreate the staging buffer if it is too small
-		staging_buffer = create_buffer(
-			size,
-			STAGING_BUFFER_USAGE_FLAGS,
-			STAGING_BUFFER_MEMORY_FLAGS,
-			1,
-			"staging_buffer");
-	}
+	const VkDeviceSize staging_offset = allocate_staging(size);
+	write_function(static_cast<std::byte*>(staging_buffer.map()) + staging_offset);
+	staging_buffer.flush(staging_offset, size);
 
-	// fill the staging buffer
-	write_function(static_cast<std::byte*>(staging_buffer.map()));
-	staging_buffer.flush(0, size);
-
-	// issue the command to copy from staging to device
-	VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();
-
-	// actual copy command
-	VkBufferCopy copy_region{};
-	copy_region.srcOffset = 0;
-	copy_region.dstOffset = destination_buffer_offset;
-	copy_region.size = size;
-	vkCmdCopyBuffer(command_buffer, staging_buffer.get_buffer(), destination_buffer, 1, &copy_region);
-
-	get_graphics_engine().end_single_time_commands(command_buffer);
+	const VkBufferCopy copy_region{
+		.srcOffset = staging_offset,
+		.dstOffset = destination_buffer_offset,
+		.size = size };
+	vkCmdCopyBuffer(upload_commands(), staging_buffer.get_buffer(), destination_buffer, 1, &copy_region);
 }
 
 void GraphicsBufferManager::stage_data_to_image(
@@ -252,30 +333,14 @@ void GraphicsBufferManager::stage_data_to_image(
 	const uint32_t layer_count,
 	const std::vector<size_t>& mip_sizes)
 {
-	// TODO: this can be optimised:
-	// 1. something about using different queues https://www.reddit.com/r/vulkan/comments/pnweh0/vkcmdcopybuffer_performance_worse_on_nvidia_than/
-	if (staging_buffer.get_capacity() < size)
-	{
-		// recreate the staging buffer if it is too small
-		staging_buffer = create_buffer(
-			size,
-			STAGING_BUFFER_USAGE_FLAGS,
-			STAGING_BUFFER_MEMORY_FLAGS,
-			1,
-			"staging_buffer");
-	}
-
-	// fill the staging buffer
-	write_function(static_cast<std::byte*>(staging_buffer.map()));
-	staging_buffer.flush(0, size);
-
-	// issue the command to copy from staging to device
-	VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();
+	const VkDeviceSize staging_offset = allocate_staging(size);
+	write_function(static_cast<std::byte*>(staging_buffer.map()) + staging_offset);
+	staging_buffer.flush(staging_offset, size);
 
 	std::vector<VkBufferImageCopy> regions;
 	const size_t region_count = mip_sizes.empty() ? 1 : mip_sizes.size();
 	regions.reserve(region_count);
-	VkDeviceSize offset = 0;
+	VkDeviceSize offset = staging_offset;
 	for (size_t mip = 0; mip < region_count; ++mip)
 	{
 		VkBufferImageCopy region{};
@@ -294,15 +359,13 @@ void GraphicsBufferManager::stage_data_to_image(
 	}
 
 	vkCmdCopyBufferToImage(
-		command_buffer,
+		upload_commands(),
 		staging_buffer.get_buffer(),
 		destination_image,
 		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		static_cast<uint32_t>(regions.size()),
 		regions.data()
 	);
-
-	get_graphics_engine().end_single_time_commands(command_buffer);
 }
 
 void GraphicsBufferManager::reserve_buffer(
@@ -335,9 +398,9 @@ void GraphicsBufferManager::reserve_growable_buffer(
 		GraphicsBuffer larger = create_buffer(
 			new_capacity, usage_flags, memory_flags, buffer.get_alignment(), buffer.get_name());
 
-		// Uploads wait for the graphics queue to idle, so once this copy completes no
-		// submitted work references the old buffer, and command buffers are recorded
-		// after uploads with the new handle.
+		// Single-time commands flush pending uploads into the old buffer and wait for the
+		// graphics queue to idle, so once this copy completes no submitted work references
+		// the old buffer, and command buffers are recorded afterwards with the new handle.
 		VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();
 		const VkBufferCopy copy_region{ .srcOffset = 0, .dstOffset = 0, .size = capacity };
 		vkCmdCopyBuffer(command_buffer, buffer.get_buffer(), larger.get_buffer(), 1, &copy_region);
