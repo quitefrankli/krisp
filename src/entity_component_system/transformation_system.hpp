@@ -119,6 +119,7 @@ public:
 	void set_scale(EntityID id, float uniform_scale) { set_scale(id, glm::vec3(uniform_scale)); }
 	void set_scale(EntityID id, const glm::vec3& scale);
 	void set_rotation(EntityID id, const glm::quat& rotation);
+	void set_position_and_rotation(EntityID id, const glm::vec3& position, const glm::quat& rotation);
 
 	glm::mat4 get_relative_transform(EntityID id) const;
 	glm::vec3 get_relative_position(EntityID id) const;
@@ -145,6 +146,8 @@ private:
 	TransformationComponent& component(EntityID id);
 	const TransformationComponent& component(EntityID id) const;
 	const Maths::Transform& synced_world_transform(EntityID id) const;
+	// Sets the world transform, keeping its components, and derives the local transform.
+	void set_world_transform(EntityID id, const Maths::Transform& world);
 	void invalidate(EntityID id);
 	void invalidate_children(EntityID id);
 	void rebind_components();
