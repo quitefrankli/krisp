@@ -74,14 +74,14 @@ void GraphicsBufferManager::write_to_buffer(RenderableFrameID id, const SDS::Obj
 {
 	std::byte* mapped_memory = uniform_buffer.map_slot(id.get_underlying());
 	*reinterpret_cast<SDS::ObjectData*>(mapped_memory) = ubos;
-	uniform_buffer.unmap_slot();
+	uniform_buffer.flush_slot(id.get_underlying());
 }
 
 void GraphicsBufferManager::write_to_global_uniform_buffer(uint32_t id, const SDS::GlobalData& ubo)
 {
 	std::byte* mapped_memory = global_uniform_buffer.map_slot(id);
 	*reinterpret_cast<SDS::GlobalData*>(mapped_memory) = ubo;
-	global_uniform_buffer.unmap_slot();
+	global_uniform_buffer.flush_slot(id);
 }
 
 // For ray tracing:
@@ -105,7 +105,7 @@ void GraphicsBufferManager::write_to_buffer(SkeletonFrameID id, const std::vecto
 	assert(!bones.empty());
 	std::byte* mapped_memory = bone_buffer.map_slot(id.get_underlying());
 	std::memcpy(mapped_memory, bones.data(), bones.size() * sizeof(bones[0]));
-	bone_buffer.unmap_slot();
+	bone_buffer.flush_slot(id.get_underlying());
 }
 
 void GraphicsBufferManager::write_to_buffer(MaterialID id, const SDS::MaterialData& material)
@@ -227,18 +227,8 @@ void GraphicsBufferManager::stage_data_to_buffer(VkBuffer destination_buffer,
 	}
 
 	// fill the staging buffer
-	void* mapped_data = staging_buffer.map();
-	try
-	{
-		write_function(reinterpret_cast<std::byte*>(mapped_data));
-		staging_buffer.flush(0, size);
-	}
-	catch (...)
-	{
-		staging_buffer.unmap();
-		throw;
-	}
-	staging_buffer.unmap();
+	write_function(static_cast<std::byte*>(staging_buffer.map()));
+	staging_buffer.flush(0, size);
 
 	// issue the command to copy from staging to device
 	VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();
@@ -276,18 +266,8 @@ void GraphicsBufferManager::stage_data_to_image(
 	}
 
 	// fill the staging buffer
-	void* mapped_data = staging_buffer.map();
-	try
-	{
-		write_function(reinterpret_cast<std::byte*>(mapped_data));
-		staging_buffer.flush(0, size);
-	}
-	catch (...)
-	{
-		staging_buffer.unmap();
-		throw;
-	}
-	staging_buffer.unmap();
+	write_function(static_cast<std::byte*>(staging_buffer.map()));
+	staging_buffer.flush(0, size);
 
 	// issue the command to copy from staging to device
 	VkCommandBuffer command_buffer = get_graphics_engine().begin_single_time_commands();

@@ -56,7 +56,9 @@ are in [research/SHADOW_PERFORMANCE.md](research/SHADOW_PERFORMANCE.md).
 **Uniform upload grew ~5× after the Vulkan modernisation** (dynamic rendering,
 VMA, Synchronization2; 2026-11-05, RTX 5070 Ti): ~0.04 → ~0.20 ms per frame,
 with CPU graphics active work up 6–13% and synthetic-scene GPU spans down
-11–13%. The cause was not isolated.
+11–13%. At the time every per-object uniform and bone write mapped and unmapped
+the whole buffer through VMA; buffers are now persistently mapped, and the
+figure has not been re-measured since.
 
 **Frame pacing.** Independently paced 60 Hz game and graphics loops with a
 latest-wins mailbox produce repeated and skipped snapshots as their phases
@@ -137,6 +139,9 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
   membership changes. Draw lists are state-sorted to skip redundant pipeline
   and vertex/index binds; transform and material descriptor sets are still bound
   per draw.
+- Host-visible buffers (per-object uniforms, bones, staging, readback) are
+  mapped once and stay mapped; a write costs a copy plus a flush, which is a
+  no-op on host-coherent memory.
 - Frame resources are per swap-chain image; draw submission never waits for
   queue idle. Deferred retirement avoids device-wide stalls but lets old and new
   allocations coexist while frames are in flight.
