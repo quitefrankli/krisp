@@ -1,5 +1,3 @@
-#pragma once
-
 #include "game_engine.hpp"
 #include "type_registry.hpp"
 #include "serialization/serializer.hpp"
@@ -58,8 +56,8 @@ GameEngine::GameEngine(std::unique_ptr<IApplication> app, RuntimeOptions options
 	runtime_options([&] { validate_runtime_options(options); return std::move(options); }()),
 	window(std::make_unique<App::Window>(runtime_options.width.value_or(1400), runtime_options.height.value_or(800),
 		window_geometry_file(runtime_options))),
-	mouse(std::make_unique<Mouse>(*window)),
 	graphics_engine(std::make_unique<GraphicsEngine>(*window, runtime_options)),
+	mouse(std::make_unique<Mouse>(*window)),
 	application(std::move(app))
 {
 	init();
@@ -70,8 +68,8 @@ GameEngine::GameEngine(std::unique_ptr<App::Window> win,
 					   std::unique_ptr<GraphicsEngineBase> gfx_engine, RuntimeOptions options) :
 	runtime_options([&] { validate_runtime_options(options); return std::move(options); }()),
 	window(std::move(win)),
-	mouse(std::make_unique<Mouse>(*window)),
 	graphics_engine(std::move(gfx_engine)),
+	mouse(std::make_unique<Mouse>(*window)),
 	application(std::move(app))
 {
 	init();
@@ -407,16 +405,11 @@ void GameEngine::main_loop(const float time_delta)
 			}
 		} else if (mouse->lmb_down)
 		{
-			const float sensitivity = 2.0f;
 			const float min_threshold = 0.01f;
 
 			// check w/ IMMEDIATE prev pos if offset is big enough
 			if (mouse->update_pos_on_significant_offset(min_threshold))
 			{
-				const auto offset = mouse->get_orig_offset();
-				glm::vec2 screen_axis(offset.x, offset.y);
-				float magnitude = glm::length(screen_axis);
-
 				const Maths::Ray r1 = camera->get_ray(mouse->orig_pos);
 				const Maths::Ray r2 = camera->get_ray(mouse->curr_pos);
 				if (game_mode == EGameMode::EDITOR)

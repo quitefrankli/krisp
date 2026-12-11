@@ -323,7 +323,7 @@ void UiHost::build_default_layout(ImGuiID dockspace_id, const ImVec2& size)
 	ImGui::DockBuilderRemoveNode(dockspace_id);
 	ImGui::DockBuilderAddNode(
 		dockspace_id,
-		ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+		ImGuiDockNodeFlags(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodeSize(dockspace_id, size);
 
 	ImGuiID remaining = dockspace_id;

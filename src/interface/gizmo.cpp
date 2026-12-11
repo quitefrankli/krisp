@@ -1,5 +1,3 @@
-#pragma once
-
 #include "gizmo.hpp"
 
 #include "renderable/render_types.hpp"
@@ -388,10 +386,10 @@ void ScaleGizmo::process(const Maths::Ray& r1, const Maths::Ray& r2)
 //
 
 Gizmo::Gizmo(GameEngine& engine) :
-	engine(engine),
 	translation(engine, *this),
 	rotation(engine, *this),
-	scale(engine, *this)
+	scale(engine, *this),
+	engine(engine)
 {
 	engine.get_ecs().add_transformation(get_id(), TransformationPersistence::Transient);
 	transformation(engine, translation).attach_to(get_id());

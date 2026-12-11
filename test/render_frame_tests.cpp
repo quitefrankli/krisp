@@ -204,7 +204,7 @@ TEST(RenderFrameMailbox, enforces_immutable_renderable_identity)
 	}));
 
 	const auto changed_definition = std::make_shared<const RenderableDefinition>(
-		RenderableDefinition{ .id = RenderableID(41), .casts_shadow = false });
+		RenderableDefinition{ .casts_shadow = false, .id = RenderableID(41) });
 	EXPECT_THROW(
 		mailbox.publish_completed(std::make_shared<const RenderFrame>(RenderFrame{
 			.renderables = {{ .definition = changed_definition }},

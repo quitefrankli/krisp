@@ -1,5 +1,3 @@
-#pragma once
-
 #include "raytracing.hpp"
 #include "graphics_engine.hpp"
 #include "shared_data_structures.hpp"

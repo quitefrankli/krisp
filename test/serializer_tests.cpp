@@ -93,14 +93,14 @@ TEST(Serialization, ReportsPathsForInvalidOperations)
 	}
 
 	const auto document = Deserializer::parse(serializer.emit());
-	EXPECT_THROW(document.child("missing"), SerializationError);
+	EXPECT_THROW((void)document.child("missing"), SerializationError);
 	try {
-		document.child("material_system").elements()[0].read<bool>("material_id");
+		(void)document.child("material_system").elements()[0].read<bool>("material_id");
 		FAIL() << "Expected type mismatch to fail";
 	} catch (const SerializationError& error) {
 		EXPECT_NE(std::string(error.what()).find("$.material_system[0].material_id"), std::string::npos);
 	}
-	EXPECT_THROW(Deserializer::parse("mapping: [unterminated"), SerializationError);
+	EXPECT_THROW((void)Deserializer::parse("mapping: [unterminated"), SerializationError);
 }
 
 TEST(Serialization, GenericIdCounterCanBeSetExplicitly)

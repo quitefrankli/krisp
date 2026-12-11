@@ -63,16 +63,11 @@ std::vector<VkVertexInputBindingDescription> CubemapPipeline::get_binding_descri
 
 std::vector<VkVertexInputAttributeDescription> CubemapPipeline::get_attribute_descriptions() const
 {
-	VkVertexInputAttributeDescription position_attr, texCoord_attr, normal_attr;
+	VkVertexInputAttributeDescription position_attr;
 	position_attr.binding = 0;
 	position_attr.location = 0; // specify in shader
 	position_attr.format = VK_FORMAT_R32G32B32_SFLOAT;
 	position_attr.offset = offsetof(SDS::TexVertex, pos);
-
-	texCoord_attr.binding = 0;
-	texCoord_attr.location = 2; // specify in shader
-	texCoord_attr.format = VK_FORMAT_R32G32_SFLOAT;
-	texCoord_attr.offset = offsetof(SDS::TexVertex, texCoord);
 
 	return {position_attr};
 }

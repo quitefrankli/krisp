@@ -1,5 +1,3 @@
-#pragma once
-
 #include "window.hpp"
 #include "game_engine.hpp"
 #include "camera.hpp"

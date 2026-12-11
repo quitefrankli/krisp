@@ -14,9 +14,9 @@ GraphicsEngineTexture::GraphicsEngineTexture(
 	VkSampler texture_sampler,
 	const glm::uvec3& dimensions) :
 	texture_image(texture_image),
-	allocation(allocation),
-	texture_image_view(texture_image_view),
 	texture_sampler(texture_sampler),
+	texture_image_view(texture_image_view),
+	allocation(allocation),
 	dimensions(dimensions)
 {
 }

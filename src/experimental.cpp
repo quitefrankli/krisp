@@ -382,11 +382,6 @@ void Experimental::process()
     engine.attach_renderable(terrain_obj.get_id(), std::move(renderable));
     terrain_obj.set_name("Perlin Terrain");
 
-    // Position it below the camera for good viewing
-    auto& camera = engine.get_camera();
-    glm::vec3 camera_pos = camera.get_position();
-    // terrain_obj.set_position(glm::vec3(camera_pos.x, camera_pos.y - 15.0f, camera_pos.z));
-
     // Scale it for good visibility
     auto& terrain_transform = engine.get_ecs().get_transformation(terrain_obj.get_id());
     terrain_transform.set_scale(glm::vec3(0.5f, 1.0f, 0.5f));
