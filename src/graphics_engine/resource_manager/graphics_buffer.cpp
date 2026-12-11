@@ -38,8 +38,6 @@ GraphicsBuffer::GraphicsBuffer(GraphicsBuffer&& other) noexcept :
 	allocation(other.allocation),
 	allocator(other.allocator),
 	mapped_data(other.mapped_data),
-	mapped_slot_offset(other.mapped_slot_offset),
-	mapped_slot_size(other.mapped_slot_size),
 	filled_capacity(other.filled_capacity),
 	capacity(other.capacity),
 	alignment(other.alignment),
@@ -49,8 +47,6 @@ GraphicsBuffer::GraphicsBuffer(GraphicsBuffer&& other) noexcept :
 	other.allocation = nullptr;
 	other.allocator = nullptr;
 	other.mapped_data = nullptr;
-	other.mapped_slot_offset = 0;
-	other.mapped_slot_size = 0;
 	other.filled_capacity = 0;
 	other.capacity = 0;
 }
@@ -67,8 +63,6 @@ GraphicsBuffer& GraphicsBuffer::operator=(GraphicsBuffer&& other) noexcept
 	allocation = other.allocation;
 	allocator = other.allocator;
 	mapped_data = other.mapped_data;
-	mapped_slot_offset = other.mapped_slot_offset;
-	mapped_slot_size = other.mapped_slot_size;
 	capacity = other.capacity;
 	filled_capacity = other.filled_capacity;
 	alignment = other.alignment;
@@ -80,8 +74,6 @@ GraphicsBuffer& GraphicsBuffer::operator=(GraphicsBuffer&& other) noexcept
 	other.allocation = VK_NULL_HANDLE;
 	other.allocator = VK_NULL_HANDLE;
 	other.mapped_data = nullptr;
-	other.mapped_slot_offset = 0;
-	other.mapped_slot_size = 0;
 	other.filled_capacity = 0;
 	other.capacity = 0;
 	return *this;
@@ -107,8 +99,6 @@ void GraphicsBuffer::destroy()
 	allocation = VK_NULL_HANDLE;
 	allocator = VK_NULL_HANDLE;
 	mapped_data = nullptr;
-	mapped_slot_offset = 0;
-	mapped_slot_size = 0;
 }
 
 void GraphicsBuffer::free_slot(const SlotID slot_id)
@@ -170,8 +160,6 @@ void GraphicsBuffer::grow(GraphicsBuffer&& larger)
 {
 	if (larger.capacity <= capacity || larger.filled_capacity != 0 || larger.alignment != alignment)
 		throw std::invalid_argument("GraphicsBuffer::grow: replacement must be a larger, empty buffer with the same alignment");
-	if (mapped_data)
-		throw std::logic_error("GraphicsBuffer::grow: buffer is mapped");
 
 	const size_t old_capacity = capacity;
 	destroy();
@@ -273,17 +261,6 @@ void* GraphicsBuffer::map()
 	return mapped_data;
 }
 
-void GraphicsBuffer::unmap()
-{
-	if (mapped_data && allocation && allocator)
-	{
-		vmaUnmapMemory(allocator, allocation);
-		mapped_data = nullptr;
-		mapped_slot_offset = 0;
-		mapped_slot_size = 0;
-	}
-}
-
 void GraphicsBuffer::flush(const VkDeviceSize offset, const VkDeviceSize size)
 {
 	if (!allocation || !allocator || vmaFlushAllocation(allocator, allocation, offset, size) != VK_SUCCESS)
@@ -302,32 +279,11 @@ void GraphicsBuffer::invalidate(const VkDeviceSize offset, const VkDeviceSize si
 
 std::byte* GraphicsBuffer::map_slot(const SlotID id)
 {
-	auto it = filled_slots.find(id);
-	if (it == filled_slots.end())
-	{
-		throw std::runtime_error("GraphicsBuffer::map_slot: Slot not found!");
-	}
-
-	auto* base = static_cast<std::byte*>(map());
-	mapped_slot_offset = it->second.offset;
-	mapped_slot_size = it->second.size;
-	return base + it->second.offset;
+	return static_cast<std::byte*>(map()) + get_slot(id).offset;
 }
 
-void GraphicsBuffer::unmap_slot()
+void GraphicsBuffer::flush_slot(const SlotID id)
 {
-	if (!mapped_data)
-	{
-		return;
-	}
-	try
-	{
-		flush(mapped_slot_offset, mapped_slot_size);
-	}
-	catch (...)
-	{
-		unmap();
-		throw;
-	}
-	unmap();
+	const auto slot = get_slot(id);
+	flush(slot.offset, slot.size);
 }

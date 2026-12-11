@@ -156,19 +156,10 @@ void GraphicsEngineFrame::flush_recording_capture()
 				throw std::runtime_error("Failed to wait for recording capture");
 
 			void* mapped = recording_staging_buffer->map();
-			try
-			{
-				recording_staging_buffer->invalidate();
-				recorder.submit_frame(
-					static_cast<const uint8_t*>(mapped),
-					recording_extent.width, recording_extent.height);
-			}
-			catch (...)
-			{
-				recording_staging_buffer->unmap();
-				throw;
-			}
-			recording_staging_buffer->unmap();
+			recording_staging_buffer->invalidate();
+			recorder.submit_frame(
+				static_cast<const uint8_t*>(mapped),
+				recording_extent.width, recording_extent.height);
 
 			if (recording_capture_target)
 				session.complete_capture(*recording_capture_target);

@@ -46,12 +46,14 @@ public:
 	// slots keep their offsets; the caller must have copied their contents into
 	// `larger` and ensured no pending GPU work uses the old buffer.
 	void grow(GraphicsBuffer&& larger);
+	// Host-visible buffers are mapped on first use and stay mapped until the
+	// buffer is destroyed, so writes cost no map/unmap calls.
 	void* map();
-	void unmap();
 	void flush(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
 	void invalidate(VkDeviceSize offset = 0, VkDeviceSize size = VK_WHOLE_SIZE);
 	std::byte* map_slot(SlotID id);
-	void unmap_slot();
+	// Makes host writes to a slot visible to the device.
+	void flush_slot(SlotID id);
 
 	size_t get_capacity() const { return capacity; }
 	uint32_t get_alignment() const { return alignment; }
@@ -74,8 +76,6 @@ private:
 	VmaAllocation allocation = VK_NULL_HANDLE;
 	VmaAllocator allocator = VK_NULL_HANDLE;
 	void* mapped_data = nullptr;
-	VkDeviceSize mapped_slot_offset = 0;
-	VkDeviceSize mapped_slot_size = 0;
 	size_t filled_capacity = 0;
 	size_t capacity;
 	uint32_t alignment;
