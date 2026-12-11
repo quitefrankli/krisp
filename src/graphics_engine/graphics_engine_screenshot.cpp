@@ -110,21 +110,12 @@ void GraphicsEngineFrame::flush_screenshot_capture()
 	const size_t pixel_bytes = static_cast<size_t>(screenshot_extent.width) * screenshot_extent.height * 4;
 	void* mapped = screenshot_staging_buffer->map();
 	std::vector<uint8_t> rgba;
-	try
-	{
-		screenshot_staging_buffer->invalidate();
-		const auto channel_order = capture_channel_order(swap_chain.get_image_format());
-		if (!channel_order)
-			throw std::runtime_error("screenshot readback encountered an unsupported swapchain format");
-		rgba = convert_capture_pixels_to_rgba8(
-			std::span(static_cast<const uint8_t*>(mapped), pixel_bytes), *channel_order);
-	}
-	catch (...)
-	{
-		screenshot_staging_buffer->unmap();
-		throw;
-	}
-	screenshot_staging_buffer->unmap();
+	screenshot_staging_buffer->invalidate();
+	const auto channel_order = capture_channel_order(swap_chain.get_image_format());
+	if (!channel_order)
+		throw std::runtime_error("screenshot readback encountered an unsupported swapchain format");
+	rgba = convert_capture_pixels_to_rgba8(
+		std::span(static_cast<const uint8_t*>(mapped), pixel_bytes), *channel_order);
 
 	write_rgba_png(screenshot_path, screenshot_extent.width, screenshot_extent.height, rgba);
 	screenshot_staging_buffer.reset();
@@ -185,21 +176,12 @@ void GraphicsEngineFrame::flush_frame_capture()
 			* frame_capture_extent.height * 4;
 		void* mapped = frame_capture_staging_buffer->map();
 		std::vector<uint8_t> pixels;
-		try
-		{
-			frame_capture_staging_buffer->invalidate();
-			const auto channel_order = capture_channel_order(swap_chain.get_image_format());
-			if (!channel_order)
-				throw std::runtime_error("unsupported presentation format for RGBA8 capture");
-			pixels = convert_capture_pixels_to_rgba8(
-				std::span(static_cast<const uint8_t*>(mapped), pixel_bytes), *channel_order);
-		}
-		catch (...)
-		{
-			frame_capture_staging_buffer->unmap();
-			throw;
-		}
-		frame_capture_staging_buffer->unmap();
+		frame_capture_staging_buffer->invalidate();
+		const auto channel_order = capture_channel_order(swap_chain.get_image_format());
+		if (!channel_order)
+			throw std::runtime_error("unsupported presentation format for RGBA8 capture");
+		pixels = convert_capture_pixels_to_rgba8(
+			std::span(static_cast<const uint8_t*>(mapped), pixel_bytes), *channel_order);
 		session->complete(target, FrameCaptureResult{
 			.request_id = target.request_id,
 			.frame_number = target.frame_number,

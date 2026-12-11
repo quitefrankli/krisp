@@ -84,16 +84,7 @@ void ParticleRenderer::update_instance_buffer(uint32_t frame_index)
 	// Copy data to buffer
 	void* data = instance_buffers[frame_index].map();
 	std::memcpy(data, instance_data.data(), static_cast<size_t>(required_size));
-	try
-	{
-		instance_buffers[frame_index].flush(0, required_size);
-	}
-	catch (...)
-	{
-		instance_buffers[frame_index].unmap();
-		throw;
-	}
-	instance_buffers[frame_index].unmap();
+	instance_buffers[frame_index].flush(0, required_size);
 }
 
 void ParticleRenderer::allocate_per_frame_resources(VkImage, VkImageView)
