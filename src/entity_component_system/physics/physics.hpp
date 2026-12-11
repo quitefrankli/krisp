@@ -69,7 +69,9 @@ struct RigidBodyDefinition
 };
 
 // Contact events are published after each physics update and remain valid until
-// the next call to process().
+// the next call to process(). Each touching entity pair gets one Begin and one
+// End, however many sub-shapes (triangles, compound children) touch. A body that
+// falls asleep ends its contacts; they begin again when it wakes.
 enum class PhysicsContactType { Begin, End };
 struct PhysicsContactEvent { PhysicsContactType type; EntityID first; EntityID second; };
 struct PhysicsDebugTriangle { glm::vec3 vertices[3]; };
