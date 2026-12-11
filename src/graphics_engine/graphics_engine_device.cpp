@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine.hpp"
 #include "point_lighting.hpp"
 #include "queues.hpp"

@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine_ui_renderer.hpp"
 #include "graphics_engine.hpp"
 #include "renderers/renderers.hpp"

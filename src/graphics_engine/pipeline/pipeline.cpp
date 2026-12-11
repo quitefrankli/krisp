@@ -1,7 +1,5 @@
-#include "pipeline_manager.ipp"
 #include "pipeline.hpp"
 #include "pipelines.hpp"
-#include "pipelines.ipp"
 #include "graphics_engine/graphics_engine.hpp"
 
 #include "game_engine.hpp"

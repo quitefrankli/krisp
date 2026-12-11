@@ -1,4 +1,5 @@
 #include "graphics_buffer_manager.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 #include "renderable/mesh.hpp"
 
 #include <fmt/core.h>

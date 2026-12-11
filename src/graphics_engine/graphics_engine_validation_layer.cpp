@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine_validation_layer.hpp"
 #include "utility.hpp"
 

@@ -1,7 +1,6 @@
 // Swap chain images are owned by the presentation engine. This module owns their
 // views, per-image frame state, and the synchronization used to retire them.
 
-#pragma once
 
 #include "graphics_engine_swap_chain.hpp"
 

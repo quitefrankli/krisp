@@ -1,4 +1,6 @@
+#include "renderers.hpp"
 #include "renderer_manager.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 
 
 RendererManager::RendererManager(GraphicsEngine& engine) :

@@ -1,4 +1,5 @@
 #include "renderers.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 #include "graphics_engine/dynamic_rendering.hpp"
 #include <algorithm>
 #include <bit>

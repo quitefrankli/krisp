@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pipeline.hpp"
+#include "shared_data_structures.hpp"
 #include "pipeline_modifiers.hpp"
 
 
@@ -178,6 +179,9 @@ protected:
 	virtual std::vector<VkVertexInputBindingDescription> get_binding_descriptions() const override;
 	virtual std::vector<VkVertexInputAttributeDescription> get_attribute_descriptions() const override;
 };
+
+template<>
+std::vector<VkVertexInputAttributeDescription> ShadowMapPipeline<TexturePipeline>::get_attribute_descriptions() const;
 
 template<>
 class ShadowMapPipeline<SkinnedPipeline> : public ShadowMapBasePipeline

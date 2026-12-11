@@ -1,5 +1,3 @@
-#pragma once
-
 #include "pipeline_manager.hpp"
 #include "pipeline_id.hpp"
 #include "pipeline_modifiers.hpp"
