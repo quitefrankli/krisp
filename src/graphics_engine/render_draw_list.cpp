@@ -1,6 +1,7 @@
 #include "render_draw_list.hpp"
 
 #include "graphics_renderable.hpp"
+#include "renderable/material_group.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -27,27 +28,30 @@ bool RenderSortKey::operator<(const RenderSortKey& other) const
 		other.renderable_id);
 }
 
-EAlphaMode renderable_alpha_mode(const RenderableDefinition& renderable)
+RenderableMaterialState renderable_material_state(const RenderableDefinition& renderable)
 {
 	const auto* material = renderable.get_pbr_material();
-	return material ? material->properties.alpha_mode : EAlphaMode::OPAQUE;
-}
-
-float renderable_alpha_cutoff(const RenderableDefinition& renderable)
-{
-	const auto* material = renderable.get_pbr_material();
-	return material ? material->properties.alpha_cutoff : 0.5f;
-}
-
-bool renderable_double_sided(const RenderableDefinition& renderable)
-{
-	const auto* material = renderable.get_pbr_material();
-	return material && material->properties.double_sided;
+	if (!material)
+		return {};
+	bool premultiplied_base_color = false;
+	if (material->textures.base_color)
+	{
+		const PbrMatGroup materials(renderable.material_owners);
+		const auto* sampled = dynamic_cast<const SampledMaterial*>(
+			&materials.texture_owner(*material->textures.base_color)->get());
+		premultiplied_base_color = sampled && sampled->is_premultiplied();
+	}
+	return {
+		.alpha_mode = material->properties.alpha_mode,
+		.alpha_cutoff = material->properties.alpha_cutoff,
+		.double_sided = material->properties.double_sided,
+		.premultiplied_base_color = premultiplied_base_color,
+	};
 }
 
 RenderableDrawClass classify_renderable(const RenderableDefinition& renderable)
 {
-	const EAlphaMode alpha_mode = renderable_alpha_mode(renderable);
+	const EAlphaMode alpha_mode = renderable_material_state(renderable).alpha_mode;
 	if (renderable.render_on_top)
 		return alpha_mode == EAlphaMode::BLEND
 			? RenderableDrawClass::OVERLAY_BLENDED
@@ -61,18 +65,19 @@ bool renderable_casts_shadow(const RenderableDefinition& renderable)
 {
 	return renderable.shading_mode == EShadingMode::LIT
 		&& renderable.casts_shadow
-		&& renderable_alpha_mode(renderable) != EAlphaMode::BLEND;
+		&& renderable_material_state(renderable).alpha_mode != EAlphaMode::BLEND;
 }
 
 RenderSortKey make_render_sort_key(
 	const RenderableID renderable_id,
 	const RenderableDefinition& renderable)
 {
+	const auto material = renderable_material_state(renderable);
 	return {
 		.render_type = renderable.pipeline_render_type,
 		.shading_mode = renderable.shading_mode,
-		.alpha_mode = renderable_alpha_mode(renderable),
-		.double_sided = renderable_double_sided(renderable),
+		.alpha_mode = material.alpha_mode,
+		.double_sided = material.double_sided,
 		.mesh_id = renderable.get_mesh_id(),
 		.material_ids = renderable.get_material_ids(),
 		.renderable_id = renderable_id,
@@ -104,6 +109,7 @@ void GraphicsDrawLists::rebuild(
 		items.push_back({
 			.graphics_renderable = graphics_renderable.get(),
 			.renderable = &definition,
+			.material = renderable_material_state(definition),
 			.sort_key = make_render_sort_key(id, definition),
 		});
 	}

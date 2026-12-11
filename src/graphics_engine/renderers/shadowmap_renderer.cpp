@@ -159,10 +159,8 @@ void ShadowMapRenderer::submit_draw_commands(
 				if (!item->graphics_renderable->get_visibility()
 					|| item->graphics_renderable->get_object_id() == frame.lights[index].object_id)
 					continue;
-				draw_renderable(command_buffer, *item->renderable,
-					item->graphics_renderable->get_frame_dset(frame_index),
-					item->graphics_renderable->get_dset(), EPipelineModifier::SHADOW_MAP,
-					ERenderType::UNASSIGNED, std::nullopt, index);
+				draw_renderable(command_buffer, *item, frame_index,
+					EPipelineModifier::SHADOW_MAP, std::nullopt, index);
 			}
 		}
 	}

@@ -48,9 +48,10 @@ TEST(RenderDrawList, derives_alpha_and_culling_from_pbr_material)
 		ERenderType::STANDARD, EAlphaMode::MASK, true, false,
 		EShadingMode::LIT, true);
 
-	EXPECT_EQ(renderable_alpha_mode(renderable), EAlphaMode::MASK);
-	EXPECT_FLOAT_EQ(renderable_alpha_cutoff(renderable), 0.5f);
-	EXPECT_TRUE(renderable_double_sided(renderable));
+	const auto material = renderable_material_state(renderable);
+	EXPECT_EQ(material.alpha_mode, EAlphaMode::MASK);
+	EXPECT_FLOAT_EQ(material.alpha_cutoff, 0.5f);
+	EXPECT_TRUE(material.double_sided);
 	const auto key = make_render_sort_key(RenderableID(7), renderable);
 	EXPECT_EQ(key.alpha_mode, EAlphaMode::MASK);
 	EXPECT_TRUE(key.double_sided);
@@ -85,9 +86,11 @@ TEST(RenderDrawList, non_pbr_draw_types_use_safe_material_policy_defaults)
 		.pipeline_render_type = ERenderType::CUBEMAP,
 	};
 
-	EXPECT_EQ(renderable_alpha_mode(non_pbr), EAlphaMode::OPAQUE);
-	EXPECT_FLOAT_EQ(renderable_alpha_cutoff(non_pbr), 0.5f);
-	EXPECT_FALSE(renderable_double_sided(non_pbr));
+	const auto material = renderable_material_state(non_pbr);
+	EXPECT_EQ(material.alpha_mode, EAlphaMode::OPAQUE);
+	EXPECT_FLOAT_EQ(material.alpha_cutoff, 0.5f);
+	EXPECT_FALSE(material.double_sided);
+	EXPECT_FALSE(material.premultiplied_base_color);
 	EXPECT_EQ(classify_renderable(non_pbr), RenderableDrawClass::OPAQUE);
 }
 
