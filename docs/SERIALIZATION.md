@@ -60,8 +60,8 @@ Implementation: [`scene_resources.cpp`](../src/serialization/scene_resources.cpp
 because graphics may already have observed the old identities; saved-to-runtime
 maps resolve skeleton bindings, animations, bone attachments, and equipment.
 
-Objects hold grouping metadata. ECS systems own transforms, colliders,
-renderable attachments, skeletons, animations, and equipment. Skinned
+Objects hold grouping metadata. ECS systems own transforms, physics bodies
+(mesh shapes reference saved meshes), renderable attachments, skeletons, animations, and equipment. Skinned
 renderables must reference a skeleton; non-skinned ones must not. Renderables
 store `shading_mode` (lit/unlit) and `casts_shadow` independently; unlit
 renderables never cast at runtime. Transient editor state is omitted.

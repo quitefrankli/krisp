@@ -197,7 +197,10 @@ int main()
 	ecs.get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
 	ecs.get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));
 
-	ecs.add_collider(light_source.get_id(), std::make_unique<SphereCollider>());
+	ecs.add_rigid_body(light_source.get_id(), RigidBodyDefinition{
+		.shape = SpherePhysicsShape{},
+		.participation = PhysicsParticipation::QueryOnly,
+	});
 	ecs.add_clickable_entity(light_source.get_id());
 
 	LightComponent light;

@@ -61,10 +61,10 @@ void TileSystem::spawn_tileset(int rows, int cols, float cell_size, const TileSe
 			// The unit cube is centred on its origin, so lower it by half its height to keep its top at Y = 0.
 			const auto position = tileset.get_tile_center(coord) - glm::vec3(0.0f, 0.5f * TILE_THICKNESS, 0.0f);
 			get_ecs().set_position(tile.get_id(), position);
-
-			const Maths::Plane plane(position, glm::vec3(0.0f, 1.0f, 0.0f));
-			const glm::vec2 size(cell_size - TILE_GAP, cell_size - TILE_GAP);
-			get_ecs().add_collider(tile.get_id(), std::make_unique<QuadCollider>(plane, size));
+			get_ecs().add_rigid_body(tile.get_id(), RigidBodyDefinition{
+				.shape = BoxPhysicsShape{glm::vec3(0.5f)},
+				.participation = PhysicsParticipation::QueryOnly,
+			});
 			get_ecs().add_hoverable_entity(tile.get_id());
 
 			all_tiles.insert(tile.get_id());

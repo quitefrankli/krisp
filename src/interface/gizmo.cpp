@@ -8,7 +8,6 @@
 #include "renderable/mesh_factory.hpp"
 #include "renderable/mesh_maths.hpp"
 #include "entity_component_system/mesh_system.hpp"
-#include "collision/collider.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/string_cast.hpp>
@@ -83,12 +82,12 @@ Object* GizmoBase::get_closest_clicked_axis(const Maths::Ray& ray) const
 	return hit.bCollided ? &engine.get_ecs().get_object(hit.id) : nullptr;
 }
 
-void GizmoBase::register_colliders()
+void GizmoBase::register_query_bodies()
 {
 	for (std::size_t i = 0; i < axes.size(); ++i)
 	{
 		axis_entities[i] = axes[i]->get_id();
-		engine.get_ecs().add_mesh_collider(axis_entities[i], ColliderPersistence::Transient);
+		engine.get_ecs().add_mesh_query_body(axis_entities[i], PhysicsPersistence::Transient);
 	}
 }
 
@@ -339,11 +338,11 @@ bool ScaleGizmo::check_collision(const Maths::Ray& ray)
 	return active_axis;
 }
 
-void ScaleGizmo::register_colliders()
+void ScaleGizmo::register_query_bodies()
 {
-	GizmoBase::register_colliders();
+	GizmoBase::register_query_bodies();
 	uniform_cube_entity = uniformCube->get_id();
-	engine.get_ecs().add_mesh_collider(uniform_cube_entity, ColliderPersistence::Transient);
+	engine.get_ecs().add_mesh_query_body(uniform_cube_entity, PhysicsPersistence::Transient);
 }
 
 void ScaleGizmo::process(const Maths::Ray& r1, const Maths::Ray& r2)
@@ -410,7 +409,7 @@ void Gizmo::init()
 	rotation.init();
 	scale.init();
 	initialized = true;
-	register_colliders();
+	register_query_bodies();
 }
 
 void Gizmo::select_object(Object* obj)
@@ -481,13 +480,13 @@ bool Gizmo::check_collision(const Maths::Ray& ray)
 	return translation.check_collision(ray) || rotation.check_collision(ray) || scale.check_collision(ray);
 }
 
-void Gizmo::register_colliders()
+void Gizmo::register_query_bodies()
 {
 	if (!initialized)
 		return;
-	translation.register_colliders();
-	rotation.register_colliders();
-	scale.register_colliders();
+	translation.register_query_bodies();
+	rotation.register_query_bodies();
+	scale.register_query_bodies();
 }
 
 void Gizmo::delete_object()

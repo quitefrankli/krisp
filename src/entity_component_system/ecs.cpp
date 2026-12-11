@@ -1,8 +1,9 @@
 #include "ecs.hpp"
 #include "resource_loader/asset_registry.hpp"
 #include "serialization/serializer.hpp"
+#include "utility.hpp"
 
-#include <glm/gtx/norm.hpp>
+#include <quill/LogMacros.h>
 
 #include <vector>
 
@@ -21,8 +22,7 @@ void ECS::serialize(Serializer& out, SceneResourceWriter& resources) const
 	ClickableSystem::serialize(out);
 	HoverableSystem::serialize(out);
 	LightSystem::serialize(out);
-	ColliderSystem::serialize(out, resources);
-	PhysicsSystem::serialize(out);
+	PhysicsSystem::serialize(out, resources);
 	SkeletalSystem::serialize(out, resources);
 	RenderableSystem::serialize(out, resources);
 	SkeletalAnimationSystem::serialize(out, resources);
@@ -36,10 +36,9 @@ void ECS::deserialize(const Deserializer& in, SceneResourceReader& resources)
 	ClickableSystem::deserialize(in);
 	HoverableSystem::deserialize(in);
 	LightSystem::deserialize(in);
-	PhysicsSystem::deserialize(in);
 	SkeletalSystem::deserialize(in, resources);
 	RenderableSystem::deserialize(in, resources);
-	ColliderSystem::deserialize(in, resources);
+	PhysicsSystem::deserialize(in, resources);
 	SkeletalSystem::deserialize_bone_attachments(in, resources);
 	SkeletalAnimationSystem::deserialize(in, resources);
 	EquipmentSystem::deserialize(in, resources);
@@ -62,7 +61,6 @@ void ECS::remove_object(const ObjectID id)
 	SkeletalSystem::remove_entity(id);
 	RenderableSystem::remove_object_renderables(id);
 	LightSystem::remove_entity(id);
-	ColliderSystem::remove_entity(id);
 	ClickableSystem::remove_entity(id);
 	HoverableSystem::remove_entity(id);
 	PhysicsSystem::remove_entity(id);
@@ -122,29 +120,23 @@ const Object& ECS::get_object(const ObjectID id) const
 	return *objects.at(id);
 }
 
-DetectedEntityCollision ECS::raycast_entities(
-	const Maths::Ray& ray,
-	const std::span<const EntityID> candidates) const
+void ECS::add_mesh_query_body(const EntityID id, const PhysicsPersistence persistence)
 {
-	std::vector<EntityID> physics_candidates;
-	std::vector<EntityID> collider_candidates;
-	physics_candidates.reserve(candidates.size());
-	collider_candidates.reserve(candidates.size());
-	for (const EntityID id : candidates)
+	MeshPhysicsShape shape;
+	for (const auto renderable_id : get_renderable_ids(id))
 	{
-		if (has_rigid_body(id) || has_character_controller(id))
-			physics_candidates.push_back(id);
-		else if (has_collider(id))
-			collider_candidates.push_back(id);
+		const MeshHandle& mesh = get_renderable(renderable_id).renderable.mesh_owner;
+		if (mesh->get().get_indices().size() >= 3)
+			shape.meshes.push_back(mesh);
 	}
-
-	const auto physics_hit = PhysicsSystem::raycast(ray, physics_candidates);
-	const auto collider_hit = ColliderSystem::raycast(ray, collider_candidates);
-	if (!physics_hit.bCollided)
-		return collider_hit;
-	if (!collider_hit.bCollided)
-		return physics_hit;
-	return glm::distance2(ray.origin, physics_hit.intersection)
-		<= glm::distance2(ray.origin, collider_hit.intersection)
-		? physics_hit : collider_hit;
+	if (shape.meshes.empty())
+	{
+		LOG_WARNING(Utility::get_logger(), "ECS: Entity {} has no triangle mesh to query", id.get_underlying());
+		return;
+	}
+	add_rigid_body(id, RigidBodyDefinition{
+		.shape = std::move(shape),
+		.participation = PhysicsParticipation::QueryOnly,
+		.persistence = persistence,
+	});
 }

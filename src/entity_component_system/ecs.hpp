@@ -4,7 +4,6 @@
 #include "renderable_system.hpp"
 #include "equipment.hpp"
 #include "light_source.hpp"
-#include "collider_ecs.hpp"
 #include "clickable.hpp"
 #include "hoverable.hpp"
 #include "physics/physics.hpp"
@@ -31,7 +30,6 @@ class ECS :
 	public SkeletalAnimationSystem,
 	public EquipmentSystem,
 	public LightSystem,
-	public ColliderSystem,
 	public ClickableSystem,
 	public HoverableSystem,
 	public PhysicsSystem,
@@ -40,7 +38,6 @@ class ECS :
 	public TransformationSystem
 {
 public:
-	using ColliderSystem::raycast;
 	ECS() = default;
 	ECS(const ECS&) = delete;
 	ECS& operator=(const ECS&) = delete;
@@ -73,9 +70,9 @@ public:
 	Object& get_object(const ObjectID id);
 	const Object& get_object(const ObjectID id) const;
 	bool has_object(const ObjectID id) const { return objects.contains(id); }
-	DetectedEntityCollision raycast_entities(
-		const Maths::Ray& ray,
-		std::span<const EntityID> candidates) const;
+	// Adds a static, query-only body shaped like the entity's renderable meshes,
+	// so rays can pick it without it taking part in the simulation.
+	void add_mesh_query_body(EntityID id, PhysicsPersistence persistence = PhysicsPersistence::Persistent);
 
 	void serialize(Serializer& out, SceneResourceWriter& resources) const;
 	void deserialize(const Deserializer& in, SceneResourceReader& resources);

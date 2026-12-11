@@ -72,12 +72,12 @@ TEST_F(ClickableECSFixture, hit_none)
 	ASSERT_FALSE(res.bCollided);
 }
 
-TEST(ClickableECS, falls_back_to_an_entity_collider_without_a_rigid_body)
+TEST(ClickableECS, picks_a_query_only_body)
 {
 	ECS ecs;
 	Object object;
 	ecs.add_object(object);
-	ecs.add_collider(object.get_id(), std::make_unique<SphereCollider>());
+	ecs.add_rigid_body(object.get_id(), RigidBodyDefinition{ .shape = SpherePhysicsShape{}, .participation = PhysicsParticipation::QueryOnly });
 	ecs.add_clickable_entity(object.get_id());
 
 	const auto hit = ecs.check_any_entity_clicked(
@@ -106,26 +106,12 @@ TEST(ClickableECS, rejects_a_deserialized_entity_that_is_not_registered_with_the
 		SerializationError);
 }
 
-TEST(HoverableECS, falls_back_to_an_entity_collider_without_a_rigid_body)
-{
-	ECS ecs;
-	Object object;
-	ecs.add_object(object);
-	ecs.add_collider(object.get_id(), std::make_unique<SphereCollider>());
-	ecs.add_hoverable_entity(object.get_id());
-
-	const auto hit = ecs.check_any_entity_hovered(
-		Maths::Ray(-Maths::forward_vec, Maths::forward_vec));
-	ASSERT_TRUE(hit.bCollided);
-	EXPECT_EQ(hit.id, object.get_id());
-}
-
 TEST(HoverableECS, removing_an_object_removes_its_hoverable_membership)
 {
 	ECS ecs;
 	Object object;
 	ecs.add_object(object);
-	ecs.add_collider(object.get_id(), std::make_unique<SphereCollider>());
+	ecs.add_rigid_body(object.get_id(), RigidBodyDefinition{ .shape = SpherePhysicsShape{}, .participation = PhysicsParticipation::QueryOnly });
 	ecs.add_hoverable_entity(object.get_id());
 	ecs.remove_object(object.get_id());
 
@@ -170,7 +156,7 @@ TEST_F(ClickableECSFixture, serialization_round_trip_replaces_existing_state)
 	restored.add_object(object1);
 	restored.add_object(object2);
 	restored.add_object(replaced_object);
-	restored.add_collider(replaced_object.get_id(), std::make_unique<SphereCollider>());
+	restored.add_rigid_body(replaced_object.get_id(), RigidBodyDefinition{ .shape = SpherePhysicsShape{}, .participation = PhysicsParticipation::QueryOnly });
 	restored.add_clickable_entity(replaced_object.get_id());
 	restored.ClickableSystem::deserialize(serialized);
 

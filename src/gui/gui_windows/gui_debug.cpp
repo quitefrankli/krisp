@@ -13,13 +13,13 @@
 
 namespace
 {
-constexpr std::array<glm::vec3, 10> collider_colors{{
+constexpr std::array<glm::vec3, 10> physics_visual_colors{{
 	{0.15f, 0.85f, 1.00f}, {1.00f, 0.35f, 0.25f}, {0.35f, 1.00f, 0.40f},
 	{1.00f, 0.80f, 0.20f}, {0.75f, 0.40f, 1.00f}, {1.00f, 0.35f, 0.75f},
 	{0.25f, 0.55f, 1.00f}, {0.95f, 0.60f, 0.20f}, {0.30f, 1.00f, 0.75f},
 	{0.80f, 0.85f, 0.95f},
 }};
-constexpr float collider_opacity = 0.35f;
+constexpr float physics_visual_opacity = 0.35f;
 }
 
 GuiDebug::GuiDebug(UiRendererChannel& channel) :
@@ -61,17 +61,17 @@ void GuiDebug::process(GameEngine& engine)
 		selected_object.changed = false;
 	}
 
-	if (show_collider_visualisers.changed)
+	if (show_physics_visualisers.changed)
 	{
-		if (!show_collider_visualisers.value)
+		if (!show_physics_visualisers.value)
 		{
 			clear_physics_visualiser(engine);
 		}
 
-		show_collider_visualisers.changed = false;
+		show_physics_visualisers.changed = false;
 	}
 
-	if (show_collider_visualisers.value)
+	if (show_physics_visualisers.value)
 	{
 		refresh_physics_visualiser(engine);
 	}
@@ -127,9 +127,9 @@ void GuiDebug::draw()
 		show_bone_visualisers.changed = true;
 	}
 
-	if (ImGui::Checkbox("Show Collider Visualisers", &show_collider_visualisers.value))
+	if (ImGui::Checkbox("Show Physics Visualisers", &show_physics_visualisers.value))
 	{
-		show_collider_visualisers.changed = true;
+		show_physics_visualisers.changed = true;
 	}
 
 	if (ImGui::Button("Refresh Objects List"))
@@ -173,8 +173,8 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 {
 	auto& ecs = engine.get_ecs();
 	if (physics_visual_materials.empty()) {
-		physics_visual_materials.reserve(collider_colors.size());
-		for (const glm::vec3 color : collider_colors) {
+		physics_visual_materials.reserve(physics_visual_colors.size());
+		for (const glm::vec3 color : physics_visual_colors) {
 			auto material = std::make_unique<PbrMaterial>(
 				glm::vec4(color, 1.0f), 0.0f, 1.0f,
 				PbrMaterial::TextureSlots{}, 1.0f,
@@ -215,7 +215,7 @@ void GuiDebug::refresh_physics_visualiser(GameEngine& engine)
 			Renderable renderable;
 			renderable.pipeline_render_type = ERenderType::COLOR;
 			renderable.shading_mode = EShadingMode::UNLIT;
-			renderable.opacity = collider_opacity;
+			renderable.opacity = physics_visual_opacity;
 			renderable.casts_shadow = false;
 			renderable.render_on_top = true;
 			renderable.mesh_owner = ecs.get_mesh_system().add(

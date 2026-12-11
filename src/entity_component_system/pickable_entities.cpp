@@ -14,8 +14,8 @@ void PickableEntities::add(const ECS& ecs, const EntityID id)
 	if (!ecs.has_object(id))
 		throw std::invalid_argument(fmt::format(
 			"{}: Entity {} is not registered with the ECS", label, id.get_underlying()));
-	if (!ecs.has_rigid_body(id) && !ecs.has_collider(id))
-		LOG_WARNING(Utility::get_logger(), "{}: Added Entity {} with no collider", label, id.get_underlying());
+	if (!ecs.has_rigid_body(id) && !ecs.has_character_controller(id))
+		LOG_WARNING(Utility::get_logger(), "{}: Added Entity {} with no physics shape", label, id.get_underlying());
 	const auto position = std::ranges::lower_bound(entities, id);
 	if (position == entities.end() || *position != id)
 		entities.insert(position, id);
@@ -30,7 +30,7 @@ void PickableEntities::remove(const EntityID id)
 
 DetectedEntityCollision PickableEntities::raycast(const ECS& ecs, const Maths::Ray& ray) const
 {
-	return ecs.raycast_entities(ray, entities);
+	return ecs.PhysicsSystem::raycast(ray, entities);
 }
 
 void PickableEntities::serialize(Serializer& out) const
