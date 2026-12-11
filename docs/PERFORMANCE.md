@@ -139,7 +139,10 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 ### Frame preparation and submission
 
 - Snapshot construction scales with renderables, skeleton poses, bone
-  attachments, particles, and highlighted IDs. Follow cameras update after
+  attachments, particles, and highlighted IDs. While the topology revision is
+  unchanged a tick only composes transforms, visibility and bone poses; the
+  sorted definition list, its validation and the graphics-side ID indices are
+  rebuilt only when renderables are added, removed or replaced. Follow cameras update after
   physics and application ticks so camera and target share one pose.
 - Topology (draw lists, per-renderable resources) is rebuilt only when
   membership changes, and each draw item caches its material state (alpha

@@ -235,6 +235,10 @@ private:
 	std::unordered_set<ObjectID> pending_deletions;
 	std::unordered_map<RenderableID, RenderableDefinitionPtr> renderable_definitions;
 	std::unordered_map<SkeletonID, RenderSkeletonDefinitionPtr> render_skeleton_definitions;
+	// Published definitions in frame order, reused while the ECS renderable topology is unchanged.
+	std::optional<uint64_t> render_topology_revision;
+	std::vector<RenderableDefinitionPtr> render_topology_renderables;
+	std::vector<RenderSkeletonDefinitionPtr> render_topology_skeletons;
 	RenderViewState render_view_state;
 	uint64_t next_render_frame_number = 0;
 
@@ -248,6 +252,7 @@ private:
 	void process_objs_to_delete();
 	void publish_completed_render_frame();
 	RenderFrame build_render_frame();
+	void refresh_render_topology();
 	RenderableDefinitionPtr get_renderable_definition(
 		RenderableID id, const RenderableAttachment& attachment);
 	RenderSkeletonDefinitionPtr get_render_skeleton_definition(
