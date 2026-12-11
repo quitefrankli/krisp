@@ -185,7 +185,10 @@ asset (~600 KiB); other cubemaps still pay this cost synchronously at load.
 ### Physics
 
 - Jolt steps at a fixed 60 Hz with at most four accumulated steps per update,
-  using worker threads and a 10 MiB temporary allocator per world. Capacities:
+  using worker threads and a 10 MiB temporary allocator per world. Dynamic
+  bodies publish a pose blended between the last two steps by the leftover
+  accumulator fraction, so a tick that runs zero or two steps does not stutter;
+  entity poses trail the simulation by up to one step. Capacities:
   65,536 bodies, 65,536 pairs, 10,240 contacts.
 - Continuous collision detection is opt-in per body; shape changes rebuild the
   body, so batch them.
