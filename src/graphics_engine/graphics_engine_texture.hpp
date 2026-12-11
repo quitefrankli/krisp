@@ -7,6 +7,8 @@
 
 class GraphicsEngineTextureManager;
 
+// A GPU image and its view. Samplers are shared by the texture manager and chosen
+// by each binding, since one texture can be sampled in several ways.
 struct GraphicsEngineTexture
 {
 public:
@@ -14,7 +16,6 @@ public:
 		VkImage texture_image,
 		VmaAllocation allocation,
 		VkImageView texture_image_view,
-		VkSampler texture_sampler,
 		const glm::uvec3& dimensions);
 	GraphicsEngineTexture(GraphicsEngineTexture&& other) noexcept;
 	~GraphicsEngineTexture();
@@ -22,8 +23,6 @@ public:
 	void destroy(VkDevice device, VmaAllocator allocator);
 
 	VkImageView get_texture_image_view() const { return texture_image_view; }
-	VkSampler get_texture_sampler() const { return texture_sampler; }
-	void set_texture_sampler(VkSampler sampler) { texture_sampler = sampler; }
 
 	uint32_t get_width() const { return dimensions.x; }
 	uint32_t get_height() const { return dimensions.y; }
@@ -35,14 +34,6 @@ private:
 	// to the 2D nature of textures
 	VkImage texture_image = nullptr;
 	
-	/*
-		while it's possible for shaders to read texels directly off the image, it's better for the shaders to access the texels
-		through a sampler which allows for filtering and transformations. Examples include:
-		* Bilinear filtering
-		* Anisotropic filtering
-		* Repeat/clamp to edge/clamp to border
-	*/
-	VkSampler texture_sampler = nullptr;
 	VkImageView texture_image_view = nullptr;
 	VmaAllocation allocation = nullptr;
 	const glm::uvec3 dimensions;

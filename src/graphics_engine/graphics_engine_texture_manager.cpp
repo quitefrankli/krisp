@@ -82,22 +82,16 @@ GraphicsEngineTextureManager::~GraphicsEngineTextureManager()
 	}
 }
 
-GraphicsEngineTexture& GraphicsEngineTextureManager::fetch_texture(
-	const MaterialHandle& material_owner,
-	PbrMaterial::TextureSampler sampler_type)
+const GraphicsEngineTexture& GraphicsEngineTextureManager::fetch_texture(const MaterialHandle& material_owner)
 {
 	const MaterialID id = material_owner->get_id();
-	if (texture_units.contains(id))
-	{
-		auto& texture = texture_units.at(id);
-		texture.set_texture_sampler(fetch_sampler(sampler_type));
-		return texture;
-	}
+	if (const auto found = texture_units.find(id); found != texture_units.end())
+		return found->second;
 
 	const auto& material = require_texture_material(material_owner);
 	// TODO: Release CPU-side texture data after a successful upload. Cubemap uploads
 	// currently depend on retaining their six source materials and must be handled first.
-	return texture_units.emplace(id, create_texture(material, sampler_type)).first->second;
+	return texture_units.emplace(id, create_texture(material)).first->second;
 }
 
 VkSampler GraphicsEngineTextureManager::fetch_sampler(PbrMaterial::TextureSampler sampler_type)
@@ -133,7 +127,7 @@ GraphicsEngineTexture& GraphicsEngineTextureManager::fetch_neutral_texture(
 	material.semantic = semantic;
 	material.source = "(neutral PBR binding)";
 	return neutral_textures.emplace(
-		semantic, create_texture(material, PbrMaterial::TextureSampler::repeat())).first->second;
+		semantic, create_texture(material)).first->second;
 }
 
 GraphicsEngineTexture& GraphicsEngineTextureManager::fetch_cubemap_texture(
@@ -186,14 +180,11 @@ GraphicsEngineTexture& GraphicsEngineTextureManager::fetch_cubemap_texture(
 			VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_VIEW_TYPE_CUBE,
 			material_group.size());
-		VkSampler texture_sampler = fetch_sampler(PbrMaterial::TextureSampler::repeat());
-
 		return texture_units.try_emplace(
 			representative_id,
 			texture_image,
 			allocation,
 			texture_image_view,
-			texture_sampler,
 			glm::uvec3(width, height, channels)).first->second;
 	}
 	catch (...)
@@ -280,9 +271,7 @@ void GraphicsEngineTextureManager::free_texture(MaterialID id)
 	texture_units.erase(id);
 }
 
-GraphicsEngineTexture GraphicsEngineTextureManager::create_texture(
-	const TextureMaterial& material,
-	PbrMaterial::TextureSampler sampler_type)
+GraphicsEngineTexture GraphicsEngineTextureManager::create_texture(const TextureMaterial& material)
 {
 	const VkFormat format = texture_format(material);
 	VkFormatProperties format_properties;
@@ -302,8 +291,7 @@ GraphicsEngineTexture GraphicsEngineTextureManager::create_texture(
 			VK_IMAGE_VIEW_TYPE_2D,
 			1,
 			material.mip_sizes.empty() ? 1 : static_cast<uint32_t>(material.mip_sizes.size()));
-		VkSampler texture_sampler = fetch_sampler(sampler_type);
-		return GraphicsEngineTexture(texture_image, allocation, texture_image_view, texture_sampler, dim);
+		return GraphicsEngineTexture(texture_image, allocation, texture_image_view, dim);
 	}
 	catch (...)
 	{
@@ -320,23 +308,17 @@ EnvironmentLightingTextures GraphicsEngineTextureManager::create_environment_lig
 {
 	auto irradiance = create_environment_texture(
 		environment.irradiance,
-		VK_IMAGE_VIEW_TYPE_CUBE,
-		PbrMaterial::TextureSampler::clamp_to_edge(
-			PbrMaterial::TextureSampler::MipmapMode::NONE));
+		VK_IMAGE_VIEW_TYPE_CUBE);
 	try
 	{
 		auto prefiltered_specular = create_environment_texture(
 			environment.prefiltered_specular,
-			VK_IMAGE_VIEW_TYPE_CUBE,
-			PbrMaterial::TextureSampler::clamp_to_edge(
-				PbrMaterial::TextureSampler::MipmapMode::LINEAR));
+			VK_IMAGE_VIEW_TYPE_CUBE);
 		try
 		{
 			auto brdf_lut = create_environment_texture(
 				environment.brdf_lut,
-				VK_IMAGE_VIEW_TYPE_2D,
-				PbrMaterial::TextureSampler::clamp_to_edge(
-					PbrMaterial::TextureSampler::MipmapMode::NONE));
+				VK_IMAGE_VIEW_TYPE_2D);
 			return EnvironmentLightingTextures(
 				std::move(irradiance),
 				std::move(prefiltered_specular),
@@ -357,8 +339,7 @@ EnvironmentLightingTextures GraphicsEngineTextureManager::create_environment_lig
 
 GraphicsEngineTexture GraphicsEngineTextureManager::create_environment_texture(
 	const ProcessedEnvironmentImage& image,
-	const VkImageViewType view_type,
-	const PbrMaterial::TextureSampler sampler_type)
+	const VkImageViewType view_type)
 {
 	if (image.width == 0 || image.height == 0 || image.layer_count == 0
 		|| image.mip_sizes.empty())
@@ -425,7 +406,6 @@ GraphicsEngineTexture GraphicsEngineTextureManager::create_environment_texture(
 			texture_image,
 			allocation,
 			texture_image_view,
-			fetch_sampler(sampler_type),
 			glm::uvec3(image.width, image.height, image.layer_count));
 	}
 	catch (...)

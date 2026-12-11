@@ -127,14 +127,14 @@ TextureCompositor::CompositionResources TextureCompositor::create_resources(
 			resources.image, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT);
 		for (const auto& layer : material.layers)
 		{
-			const auto& source = get_graphics_engine().get_texture_mgr().fetch_texture(
-				layer.source, PbrMaterial::TextureSampler::clamp_to_edge());
+			const auto& source = get_graphics_engine().get_texture_mgr().fetch_texture(layer.source);
 			const VkDescriptorSet dset = get_rsrc_mgr().reserve_dset(dset_layout);
 			resources.layer_dsets.push_back(dset);
 			VkDescriptorImageInfo image_info{};
 			image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 			image_info.imageView = source.get_texture_image_view();
-			image_info.sampler = source.get_texture_sampler();
+			image_info.sampler = get_graphics_engine().get_texture_mgr().fetch_sampler(
+				PbrMaterial::TextureSampler::clamp_to_edge());
 			VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 			write.dstSet = dset;
 			write.dstBinding = 0;

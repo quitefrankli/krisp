@@ -339,19 +339,21 @@ void GraphicsDescriptorManager::setup_descriptor_set_layouts()
 void GraphicsDescriptorManager::bind_environment_lighting(
 	const EnvironmentLightingTextures& textures)
 {
+	auto& texture_manager = get_graphics_engine().get_texture_mgr();
+	const VkSampler base_level = texture_manager.fetch_sampler(EnvironmentLightingTextures::base_level_sampler());
 	const std::array image_infos{
 		VkDescriptorImageInfo{
-			.sampler = textures.irradiance.get_texture_sampler(),
+			.sampler = base_level,
 			.imageView = textures.irradiance.get_texture_image_view(),
 			.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 		},
 		VkDescriptorImageInfo{
-			.sampler = textures.prefiltered_specular.get_texture_sampler(),
+			.sampler = texture_manager.fetch_sampler(EnvironmentLightingTextures::mip_chain_sampler()),
 			.imageView = textures.prefiltered_specular.get_texture_image_view(),
 			.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 		},
 		VkDescriptorImageInfo{
-			.sampler = textures.brdf_lut.get_texture_sampler(),
+			.sampler = base_level,
 			.imageView = textures.brdf_lut.get_texture_image_view(),
 			.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 		},

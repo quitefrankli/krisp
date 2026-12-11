@@ -1048,7 +1048,7 @@ void GraphicsEngine::create_renderable_dsets(GraphicsRenderable &graphics_render
 			if (!binding)
 			{
 				const auto& texture = get_texture_mgr().fetch_neutral_texture(semantic);
-				info.sampler = texture.get_texture_sampler();
+				info.sampler = get_texture_mgr().fetch_sampler(PbrMaterial::TextureSampler::repeat());
 				info.imageView = texture.get_texture_image_view();
 				return info;
 			}
@@ -1062,8 +1062,8 @@ void GraphicsEngine::create_renderable_dsets(GraphicsRenderable &graphics_render
 				return info;
 			}
 
-			const auto& texture = get_texture_mgr().fetch_texture(owner, binding->sampler);
-			info.sampler = texture.get_texture_sampler();
+			const auto& texture = get_texture_mgr().fetch_texture(owner);
+			info.sampler = get_texture_mgr().fetch_sampler(binding->sampler);
 			info.imageView = texture.get_texture_image_view();
 			return info;
 		};
@@ -1109,7 +1109,7 @@ void GraphicsEngine::create_renderable_dsets(GraphicsRenderable &graphics_render
 		const CubeMapMatGroup cube_map_mat_group(renderable.material_owners);
 		const GraphicsEngineTexture &texture = get_texture_mgr().fetch_cubemap_texture(cube_map_mat_group);
 		image_info.imageView = texture.get_texture_image_view();
-		image_info.sampler = texture.get_texture_sampler();
+		image_info.sampler = get_texture_mgr().fetch_sampler(PbrMaterial::TextureSampler::repeat());
 
 		VkWriteDescriptorSet combined_image_sampler_descriptor_set{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 		combined_image_sampler_descriptor_set.dstSet = new_descriptor_set;
