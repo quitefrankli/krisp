@@ -65,6 +65,13 @@ public:
 		uint32_t alignment = 1,
 		std::string name = "") override;
 
+	// Uploads are recorded into one batch that is submitted by flush_uploads(). Staged data and
+	// recorded commands take effect on the GPU only after the batch is flushed; the frame flushes
+	// before it submits, and single-time commands flush first to keep submission order.
+	VkCommandBuffer upload_commands();
+	// Submits the pending upload batch and waits for it to complete. Does nothing when empty.
+	void flush_uploads();
+
 	void stage_data_to_buffer(
 		VkBuffer destination_buffer,
 		const uint32_t destination_buffer_offset,
@@ -113,6 +120,8 @@ private:
 		VkMemoryPropertyFlags memory_flags);
 	void free_buffer(GraphicsBuffer& buffer, GraphicsBuffer::SlotID id);
 	void update_buffer_stats();
+	// Returns the staging offset of `size` bytes reserved in the current upload batch.
+	VkDeviceSize allocate_staging(size_t size);
 
 	// For ray tracing:
 	// static constexpr VkBufferUsageFlags VERTEX_BUFFER_USAGE_FLAGS =
@@ -157,6 +166,9 @@ private:
 	GraphicsBuffer materials_buffer;
 	GraphicsBuffer global_uniform_buffer;
 	GraphicsBuffer staging_buffer;
+	VkDeviceSize staging_used = 0;
+	VkCommandBuffer upload_command_buffer = VK_NULL_HANDLE;
+	VkFence upload_fence = VK_NULL_HANDLE;
 	GraphicsBuffer bone_buffer;
 	// For ray tracing:
 	// // Maps object IDs to offsets for the dormant ray-tracing path.

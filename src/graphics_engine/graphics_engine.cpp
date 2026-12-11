@@ -49,6 +49,8 @@ GraphicsEngine::GraphicsEngine(App::Window& window_, RuntimeOptions options) :
 GraphicsEngine::~GraphicsEngine()
 {
 	fmt::print("GraphicsEngine: cleaning up\n");
+	try { get_rsrc_mgr().flush_uploads(); }
+	catch (const std::exception& error) { fmt::print("Upload cleanup failed: {}\n", error.what()); }
 	if (const auto result = vkDeviceWaitIdle(get_logical_device()); result != VK_SUCCESS)
 		fmt::print("GraphicsEngine: vkDeviceWaitIdle failed with VkResult {}\n", static_cast<int>(result));
 	try { swap_chain.drain(); }
@@ -576,6 +578,8 @@ void GraphicsEngine::enqueue_retirement(RetiredGraphicsResources resources)
 
 void GraphicsEngine::release_retired_resources(RetiredGraphicsResources resources)
 {
+	// Retired resources may have been uploaded since the last frame submission.
+	get_rsrc_mgr().flush_uploads();
 	for (auto& renderable : resources.renderables)
 	{
 		for (uint32_t frame_index = 0;
@@ -670,6 +674,8 @@ void GraphicsEngine::rebuild_per_image_resources()
 
 VkCommandBuffer GraphicsEngine::begin_single_time_commands()
 {
+	// Keep submission order: these commands may use what pending uploads write.
+	get_rsrc_mgr().flush_uploads();
 	VkCommandBuffer commandBuffer = get_rsrc_mgr().create_command_buffer();
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -814,19 +820,13 @@ void GraphicsEngine::transition_image_layout(
 		throw std::runtime_error("unsupported image layout transition!");
 	}
 
-	const bool is_external_command_buffer = command_buffer != nullptr;
-	if (!is_external_command_buffer)
-		command_buffer = begin_single_time_commands();
+	if (command_buffer == nullptr)
+		command_buffer = get_rsrc_mgr().upload_commands();
 
 	command_image_barrier(
 		command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT,
 		old_layout, new_layout, source_stage, source_access,
 		destination_stage, destination_access, layer_count, mip_levels);
-
-	if (!is_external_command_buffer)
-	{
-		end_single_time_commands(command_buffer);
-	}
 }
 
 App::Window& GraphicsEngine::get_window()
