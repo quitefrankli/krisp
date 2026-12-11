@@ -1,5 +1,6 @@
 #include "resource_loader.hpp"
 #include "gltf_document.hpp"
+#include "gltf_import.hpp"
 #include "identifications.hpp"
 #include "entity_component_system/ecs.hpp"
 
@@ -9,6 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
+namespace
+{
 struct SamplerKey
 {
 	glm::vec4 value{0.0f};
@@ -21,13 +24,6 @@ struct SamplerData
 {
 	BoneAnimation::Interpolation interpolation = BoneAnimation::Interpolation::LINEAR;
 	std::vector<SamplerKey> keys;
-};
-
-struct ImportedAnimation
-{
-	std::string name;
-	std::vector<BoneAnimation> bone_animations;
-	int source_index = -1;
 };
 
 SamplerData get_sampler_data(
@@ -103,12 +99,14 @@ SamplerData get_sampler_data(
 	return retval;
 }
 
-static std::vector<ImportedAnimation> import_animations(
+}
+
+std::vector<ImportedAnimation> import_animations(
 	const GltfDocument& document,
 	const std::vector<Bone>& initial_bones,
 	const int skin_index,
 	const std::vector<size_t>& source_joint_to_target,
-	const int selected_animation = -1)
+	const int selected_animation)
 {
 	const auto& model = document.asset;
 	const auto& skin = model.skins.at(skin_index);

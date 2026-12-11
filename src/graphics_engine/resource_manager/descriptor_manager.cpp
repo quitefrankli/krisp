@@ -1,4 +1,5 @@
 #include "descriptor_manager.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 #include "graphics_engine/environment_lighting.hpp"
 #include "graphics_buffer_manager.hpp"
 

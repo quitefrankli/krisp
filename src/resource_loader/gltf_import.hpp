@@ -1,7 +1,12 @@
+#pragma once
+
+// glTF import helpers shared by the resource loader's translation units.
 #include "resource_loader.hpp"
 #include "gltf_document.hpp"
 #include "renderable/mesh.hpp"
 #include "asset_processing/tangents.hpp"
+#include "renderable/material.hpp"
+#include "entity_component_system/skeletal.hpp"
 
 #include <fmt/core.h>
 
@@ -10,7 +15,10 @@
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <unordered_set>
+#include <vector>
 
 namespace GltfImport
 {
@@ -263,3 +271,29 @@ inline SkinnedVertices load_skinned_vertices(
 	}
 	return vertices;
 }
+
+struct ImportedAnimation
+{
+	std::string name;
+	std::vector<BoneAnimation> bone_animations;
+	int source_index = -1;
+};
+
+std::vector<ImportedAnimation> import_animations(
+	const GltfDocument& document,
+	const std::vector<Bone>& initial_bones,
+	int skin_index,
+	const std::vector<size_t>& source_joint_to_target,
+	int selected_animation = -1);
+
+void validate_gltf_materials(
+	const GltfDocument& document,
+	const std::unordered_set<size_t>& used_materials,
+	std::vector<ResourceLoader::ImportWarning>& warnings,
+	bool strict);
+
+TextureMaterial make_gltf_image_texture(
+	const GltfDocument& document,
+	size_t image_index,
+	ETextureSemantic semantic,
+	std::string_view source);

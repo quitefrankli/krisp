@@ -1,6 +1,5 @@
-#pragma once
-
 #include "pipelines.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 
 
 std::vector<VkVertexInputBindingDescription> TexturePipeline::get_binding_descriptions() const
@@ -741,3 +740,20 @@ void ParticlePipeline::mod_color_blend_attachment(VkPipelineColorBlendAttachment
 	color_blend_attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
 	color_blend_attachment.alphaBlendOp = VK_BLEND_OP_ADD;
 }
+
+// The pipeline manager creates these combinations; their template members are
+// defined in this file.
+template class StencilPipeline<ColorPipeline>;
+template class StencilPipeline<TexturePipeline>;
+template class PostStencilPipeline<ColorPipeline>;
+template class PostStencilPipeline<TexturePipeline>;
+template class PostStencilPipeline<SkinnedPipeline>;
+template class PostStencilPipeline<SkinnedColorPipeline>;
+template class PostStencilPipeline<UnlitColorPipeline>;
+template class PostStencilPipeline<UnlitTexturePipeline>;
+template class PostStencilPipeline<UnlitSkinnedPipeline>;
+template class PostStencilPipeline<UnlitSkinnedColorPipeline>;
+template class WireframePipeline<ColorPipeline>;
+template class WireframePipeline<TexturePipeline>;
+template class ShadowMapPipeline<ColorPipeline>;
+template class ShadowMapPipeline<TexturePipeline>;
