@@ -53,18 +53,32 @@ TEST_F(TileSystemFixture, move_and_retrieve_objects)
 	ASSERT_EQ(ecs.get_tile({5, 5}), nullptr);
 }
 
-TEST_F(TileSystemFixture, move_to_tile_updates_position)
+TEST_F(TileSystemFixture, move_to_tile_places_objects_over_their_tile)
 {
+	set_tile_spawner();
 	constexpr float cell_size = 5.0f;
 	ecs.spawn_tileset(8, 8, cell_size);
+	ecs.set_position(obj1.get_id(), glm::vec3(0.0f, 2.0f, 0.0f));
 
-	ecs.move_to_tile({3, 4}, obj1.get_id());
-	EXPECT_FLOAT_EQ(ecs.get_position(obj1.get_id()).x, 3 * cell_size);
-	EXPECT_FLOAT_EQ(ecs.get_position(obj1.get_id()).z, 4 * cell_size);
+	for (const TileCoord coord : { TileCoord(3, 4), TileCoord(7, 2), TileCoord(0, 0) })
+	{
+		ecs.move_to_tile(coord, obj1.get_id());
+		const auto tile = ecs.get_position(*ecs.get_tile_object(coord));
+		const auto object = ecs.get_position(obj1.get_id());
+		EXPECT_FLOAT_EQ(object.x, tile.x);
+		EXPECT_FLOAT_EQ(object.z, tile.z);
+		EXPECT_FLOAT_EQ(object.y, 2.0f);
+		EXPECT_FLOAT_EQ(ecs.get_tile_center(coord).x, tile.x);
+		EXPECT_FLOAT_EQ(ecs.get_tile_center(coord).z, tile.z);
+	}
+}
 
-	ecs.move_to_tile({7, 2}, obj1.get_id());
-	EXPECT_FLOAT_EQ(ecs.get_position(obj1.get_id()).x, 7 * cell_size);
-	EXPECT_FLOAT_EQ(ecs.get_position(obj1.get_id()).z, 2 * cell_size);
+TEST(TileCoordHash, distinguishes_mirrored_and_diagonal_coordinates)
+{
+	const TileCoordHash hash;
+	EXPECT_NE(hash({1, 1}), hash({2, 2}));
+	EXPECT_NE(hash({1, 2}), hash({2, 1}));
+	EXPECT_NE(hash({-1, 0}), hash({0, -1}));
 }
 
 TEST_F(TileSystemFixture, remove_entity_clears_from_all_tiles)
