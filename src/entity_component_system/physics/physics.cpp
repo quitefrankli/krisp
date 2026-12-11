@@ -56,7 +56,6 @@ constexpr ObjectLayer STATIC_LAYER = 0;
 constexpr ObjectLayer MOVING_LAYER = 1;
 constexpr ObjectLayer SENSOR_LAYER = 2;
 constexpr ObjectLayer NOCLIP_LAYER = 3;
-constexpr uint NUM_LAYERS = 3;
 constexpr BroadPhaseLayer BP_STATIC(0), BP_MOVING(1), BP_SENSOR(2);
 
 std::string physics_entry_path(const Deserializer& entry, std::string_view field)

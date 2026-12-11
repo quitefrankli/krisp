@@ -9,7 +9,7 @@
 #include <vector>
 
 
-class Mesh;
+struct Mesh;
 
 // Manages buffers associated with objects such as vertex buffer
 // Memory is virtualised so that the GPU sees a continuous memory space

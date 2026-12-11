@@ -1037,7 +1037,7 @@ TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_d
 
 TEST_F(GameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
 {
-	auto& player = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
+	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
 	engine.set_game_mode(EGameMode::NORMAL);
 	const glm::vec3 initial_direction = glm::normalize(

@@ -453,10 +453,10 @@ int main()
 	auto& ecs = engine.get_ecs();
 	auto& light_source = engine.spawn_object<Object>();
 	engine.attach_renderable(light_source.get_id(), Renderable{
+		.pipeline_render_type = ERenderType::COLOR,
 		.mesh_owner = ecs.get_mesh_system().add(MeshFactory::sphere()),
 		.material_owners = { ecs.get_material_system().add(
 			MaterialFactory::fetch_preset(EMaterialPreset::LIGHT_SOURCE)) },
-		.pipeline_render_type = ERenderType::COLOR
 	});
 	ecs.get_transformation(light_source.get_id()).set_position(glm::vec3(-4.0f, 20.0f, -50.0f));
 	LightComponent light_component{

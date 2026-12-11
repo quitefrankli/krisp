@@ -24,8 +24,8 @@ GraphicsEngineFrame::GraphicsEngineFrame(
 	VkImage presentation_image, uint32_t image_index) :
 	GraphicsEngineBaseModule(engine),
 	presentation_image(presentation_image),
-	swap_chain(parent_swapchain),
 	image_index(image_index),
+	swap_chain(parent_swapchain),
 	analytics(std::string("Frame ") + std::to_string(image_index), 60)
 {
 	try

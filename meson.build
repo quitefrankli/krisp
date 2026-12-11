@@ -1,15 +1,14 @@
-project('krisp', 'cpp', 'c', version: '0.1.0')
+project('krisp', 'cpp', 'c', version: '0.1.0',
+	default_options: ['cpp_std=gnu++20', 'warning_level=1'])
 
 install_dir = meson.build_root()/'bin'
 add_project_arguments(
-	'-w', # Suppresses all build warnings for c++
 	'-Werror=unused-variable',
 	'-DGLM_FORCE_DEPTH_ZERO_TO_ONE', # vulkan uses the z range -> [0, 1] as opposed to [-1, 1]
 	'-DQUILL_FMT_EXTERNAL=ON',
 	'-DGLM_ENABLE_EXPERIMENTAL',
 	# Match the SIMD feature set used by the Conan Jolt package.
 	'-msse4.2', '-mavx2', '-mf16c', '-mfma', '-mlzcnt', '-mbmi',
-	'-std=gnu++20',
 	language: 'cpp')
 if get_option('buildtype') == 'debug'
 	add_project_arguments('-D_DEBUG', '-UNDEBUG', language: 'cpp')
@@ -58,7 +57,12 @@ ffmpeg_deps = [
 	cc.find_library('swscale', required: true),
 ]
 
-conan_dependencies += ffmpeg_deps
+# Third-party headers are system headers, so their warnings do not hide ours.
+system_dependencies = []
+foreach dep : conan_dependencies
+	system_dependencies += dep.as_system()
+endforeach
+conan_dependencies = system_dependencies + ffmpeg_deps
 
 subdir('shaders')
 subdir('shared_code')

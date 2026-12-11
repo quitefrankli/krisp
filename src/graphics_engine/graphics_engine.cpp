@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine.hpp"
 #include "dynamic_rendering.hpp"
 #include "video_recorder.hpp"

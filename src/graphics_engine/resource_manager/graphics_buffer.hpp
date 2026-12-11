@@ -86,8 +86,8 @@ class AppendOnlyGraphicsBuffer
 {
 public:
 	AppendOnlyGraphicsBuffer(GraphicsBuffer&& buffer, uint32_t slot_size) :
-		buffer(std::move(buffer)),
-		slot_size(slot_size)
+		slot_size(slot_size),
+		buffer(std::move(buffer))
 	{
 	}
 
