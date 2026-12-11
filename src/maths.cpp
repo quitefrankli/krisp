@@ -7,6 +7,8 @@
 #include <glm/ext.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
 
+#include <array>
+#include <cmath>
 #include <iostream>
 #include <random>
 
@@ -249,6 +251,41 @@ namespace Maths
 		return true;
 	}
 
+	namespace
+	{
+		// Rotation of a scaled basis. Axes with zero scale carry no direction, so
+		// they are completed from the remaining axes instead of dividing by zero.
+		glm::quat orientation_from_columns(const glm::mat3& columns, const glm::vec3& scale)
+		{
+			constexpr float min_scale = 1e-12f;
+			std::array<glm::vec3, 3> axes{};
+			std::array<bool, 3> valid{};
+			int valid_count = 0;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				valid[axis] = std::abs(scale[axis]) > min_scale;
+				if (valid[axis])
+				{
+					axes[axis] = columns[axis] / scale[axis];
+					++valid_count;
+				}
+			}
+			if (valid_count == 0)
+				return glm::quat_identity<float, glm::highp>();
+			if (valid_count == 1)
+			{
+				const int axis = valid[0] ? 0 : valid[1] ? 1 : 2;
+				glm::vec3 unit(0.0f);
+				unit[axis] = 1.0f;
+				return RotationBetweenVectors(unit, glm::normalize(axes[axis]));
+			}
+			for (int axis = 0; axis < 3; ++axis)
+				if (!valid[axis])
+					axes[axis] = glm::normalize(glm::cross(axes[(axis + 1) % 3], axes[(axis + 2) % 3]));
+			return glm::quat_cast(glm::mat3(axes[0], axes[1], axes[2]));
+		}
+	}
+
 	const glm::vec3& Transform::get_pos() const
 	{
 		if (is_old(0b1000))
@@ -274,6 +311,9 @@ namespace Maths
 			scale[0] = get_vec3_len(transform[0]);
 			scale[1] = get_vec3_len(transform[1]);
 			scale[2] = get_vec3_len(transform[2]);
+			// A reflection cannot be a rotation; carry it as a negative X scale.
+			if (glm::determinant(glm::mat3(transform)) < 0.0f)
+				scale[0] = -scale[0];
 			
 			set_not_old(0b0100);
 
@@ -287,13 +327,7 @@ namespace Maths
 		{
 			assert(!is_old(0b0001));
 			// https://math.stackexchange.com/questions/237369/given-this-transformation-matrix-how-do-i-decompose-it-into-translation-rotati/417813
-			const auto scale = get_scale();
-			const glm::mat3 rotMtx(
-				glm::vec3(transform[0]) / scale[0],
-				glm::vec3(transform[1]) / scale[1],
-				glm::vec3(transform[2]) / scale[2]);
-    		orientation = glm::quat_cast(rotMtx);
-			// orientation = glm::quat_cast(transform);
+			orientation = orientation_from_columns(glm::mat3(transform), get_scale());
 			set_not_old(0b0010);
 		}
 		return orientation;
@@ -327,6 +361,15 @@ namespace Maths
 
 	void Transform::set_pos(const glm::vec3& new_pos)
 	{
+		// Translation is independent of the linear part, so a current matrix keeps
+		// any shear or reflection that its components cannot express.
+		if (!is_old(0b0001))
+		{
+			transform[3] = glm::vec4(new_pos, 1.0f);
+			position = new_pos;
+			set_not_old(0b1000);
+			return;
+		}
 		update_components_from_mat4();
 		position = new_pos;
 		is_up_to_date_flags |= 0b1000;

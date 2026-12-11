@@ -38,6 +38,25 @@ TEST(TransformationSystemTests, defaults_to_identity_and_updates_world_component
 		transformations.get_transform(entity)));
 }
 
+TEST(TransformationSystemTests, moving_a_child_of_a_non_uniformly_scaled_parent_keeps_its_shape)
+{
+	TransformationSystem transformations;
+	const EntityID parent(1);
+	const EntityID child(2);
+	transformations.add_transformation(parent);
+	transformations.add_transformation(child);
+	transformations.set_scale(parent, { 1.0f, 3.0f, 1.0f });
+	ASSERT_TRUE(transformations.attach_to(child, parent));
+	transformations.set_relative_rotation(child, glm::angleAxis(Maths::PI / 4.0f, Maths::forward_vec));
+
+	// The child's world matrix is sheared, which a TRS decomposition cannot express.
+	glm::mat4 expected = transformations.get_transform(child);
+	transformations.set_position(child, { 5.0f, 6.0f, 7.0f });
+	expected[3] = glm::vec4(5.0f, 6.0f, 7.0f, 1.0f);
+
+	EXPECT_TRUE(glm_equal(transformations.get_transform(child), expected));
+}
+
 TEST(TransformationSystemTests, stored_component_routes_world_and_relative_operations)
 {
 	TransformationSystem transformations;
