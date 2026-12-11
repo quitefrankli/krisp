@@ -307,8 +307,8 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 		renderable.mesh_owner = resources.read_mesh_reference(entry.child("mesh"));
 		for (const auto& material : entry.child("materials").elements())
 			renderable.material_owners.push_back(resources.read_material_reference(material));
-		renderable.pipeline_render_type = static_cast<ERenderType>(entry.read<int>("render_type"));
-		renderable.shading_mode = static_cast<EShadingMode>(entry.read<int>("shading_mode"));
+		renderable.pipeline_render_type = Serialization::read_enum<ERenderType>(entry, "render_type");
+		renderable.shading_mode = Serialization::read_enum<EShadingMode>(entry, "shading_mode");
 		renderable.opacity = entry.read<float>("opacity");
 		renderable.casts_shadow = entry.read<bool>("casts_shadow");
 		renderable.render_on_top = entry.read<bool>("render_on_top");

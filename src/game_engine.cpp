@@ -21,6 +21,7 @@
 #include "entity_component_system/mesh_system.hpp"
 #include "renderable/mesh_factory.hpp"
 #include "serialization/resource_provenance.hpp"
+#include "serialization/serialization_helpers.hpp"
 #include "serialization/scene_resources.hpp"
 #include "save_file_store.hpp"
 #include "constants.hpp"
@@ -1043,6 +1044,33 @@ void GameEngine::save_scene(const std::string_view save_name) const
 	}
 }
 
+namespace
+{
+// Restores a saved scene's objects and ECS state into `target`. The caller keeps
+// the returned objects alive for as long as `target` refers to them.
+std::vector<std::shared_ptr<Object>> restore_scene_content(
+	ECS& target, const Deserializer& document, const std::filesystem::path& directory)
+{
+	SceneResourceReader resources(target, directory);
+	resources.prepare(document);
+	std::vector<std::shared_ptr<Object>> restored;
+	for (const auto& saved : document.child("objects").elements())
+	{
+		if (!TypeRegistry::contains(saved.read<std::string>("type")))
+			throw SerializationError("Unsupported object type at " + saved.path());
+		auto object = TypeRegistry::create(saved.read<std::string>("type"));
+		object->deserialize(saved);
+		// Transient engine objects keep their transformations across a scene reset.
+		if (target.has_transformation(object->get_id()))
+			throw SerializationError("Duplicate object id at " + saved.path());
+		target.add_object(*object);
+		restored.push_back(std::move(object));
+	}
+	target.deserialize(document.child("ecs"), resources);
+	return restored;
+}
+}
+
 void GameEngine::load_scene(const std::string_view save_name)
 {
 	const auto path = SaveFileStore(Utility::get_saves_path()).path_for_overwrite(save_name);
@@ -1053,35 +1081,31 @@ void GameEngine::load_scene(const std::string_view save_name)
 	contents << stream.rdbuf();
 	const auto document = Deserializer::parse(contents.str());
 
-	std::vector<Deserializer> saved_objects;
-	std::unordered_map<ObjectID, bool> ids;
-	for (const auto& saved : document.child("objects").elements())
-	{
-		if (!TypeRegistry::contains(saved.read<std::string>("type")))
-			throw SerializationError("Unsupported object type at " + saved.path());
-		const ObjectID id(saved.read<uint64_t>("id"));
-		if (!ids.emplace(id, true).second)
-			throw SerializationError("Duplicate object id at " + saved.path());
-		saved_objects.push_back(saved);
-	}
-	reset_scene_state();
-	SceneResourceReader resources(ecs, path);
-	resources.prepare(document);
-	for (auto& saved : saved_objects)
-	{
-		auto object = TypeRegistry::create(saved.read<std::string>("type"));
-		object->deserialize(saved);
-		const auto id = object->get_id();
-		objects.emplace(id, object);
-		ecs.add_object(*object);
-	}
-	ecs.deserialize(document.child("ecs"), resources);
+	// Read and check everything before the current scene is touched, so a
+	// malformed save leaves it intact. Application scene state is restored last
+	// and cannot be checked in advance.
 	const auto engine_state = document.child("engine");
-	paused = engine_state.read<bool>("paused");
-	const auto saved_game_mode = static_cast<EGameMode>(engine_state.read<int>("game_mode"));
-	camera_orbit_with_right_mouse = engine_state.read<bool>("camera_orbit_with_right_mouse");
-	set_exposure_ev(document.child("render_settings").read<float>("exposure_ev"));
-	camera->deserialize(document.child("camera"));
+	const auto saved_paused = engine_state.read<bool>("paused");
+	const auto saved_game_mode = Serialization::read_enum<EGameMode>(engine_state, "game_mode");
+	const auto saved_orbit_with_right_mouse = engine_state.read<bool>("camera_orbit_with_right_mouse");
+	const auto saved_exposure_ev = document.child("render_settings").read<float>("exposure_ev");
+	const auto saved_view = Camera::read_saved_view(document.child("camera"));
+	{
+		std::vector<std::shared_ptr<Object>> dry_run_objects;
+		ECS dry_run = ecs.make_scene_dry_run();
+		dry_run_objects = restore_scene_content(dry_run, document, path);
+	}
+
+	reset_scene_state();
+	for (auto& object : restore_scene_content(ecs, document, path))
+	{
+		const auto id = object->get_id();
+		objects.emplace(id, std::move(object));
+	}
+	paused = saved_paused;
+	camera_orbit_with_right_mouse = saved_orbit_with_right_mouse;
+	set_exposure_ev(saved_exposure_ev);
+	camera->restore_view(saved_view);
 	set_game_mode(saved_game_mode);
 	application->deserialize_scene(*this, document.child("application"));
 	application->on_scene_loaded(*this);

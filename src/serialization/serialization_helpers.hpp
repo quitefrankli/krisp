@@ -8,12 +8,23 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <glm/mat4x4.hpp>
+#include <magic_enum.hpp>
 
 #include <string_view>
 #include <string>
 
 namespace Serialization
 {
+// Reads an enum stored as its integer value, rejecting values the enum does not name.
+template<typename E>
+E read_enum(const Deserializer& in, const std::string_view key)
+{
+	const auto value = magic_enum::enum_cast<E>(in.read<int>(key));
+	if (!value)
+		throw SerializationError("Invalid enum value at " + in.child(key).path());
+	return *value;
+}
+
 inline void write_vec2(Serializer& out, const std::string_view key, const glm::vec2& value)
 {
 	auto map = out.map(key);

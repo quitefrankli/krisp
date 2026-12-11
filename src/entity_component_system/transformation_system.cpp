@@ -526,8 +526,3 @@ TransformationSystem TransformationSystem::snapshot_transient_transformations() 
 	}
 	return result;
 }
-
-TransformationSystem TransformationSystem::take_transient_transformations() const
-{
-	return snapshot_transient_transformations();
-}

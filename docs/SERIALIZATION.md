@@ -79,8 +79,10 @@ the previous directory on failure where possible. Saving does not change the
 live scene: a persistent transform whose parent is transient (such as an object
 held by the editor gizmo) is stored relative to its nearest persistent ancestor.
 
-Loading validates object types and duplicate IDs before resetting the scene,
-registers imported sources from their saved descriptors, then:
+Loading first reads the engine, render and camera state, then restores the whole
+scene into a dry-run ECS (`ECS::make_scene_dry_run`) that shares the asset
+registry and holds copies of the transient transformations. Only when that
+succeeds does it reset the scene and restore it for real:
 
 1. imports each referenced model once and rebuilds generated resources;
 2. restores objects and ECS systems in dependency order;
@@ -88,9 +90,11 @@ registers imported sources from their saved descriptors, then:
 4. restores engine/camera state and publishes the next render snapshot.
 
 Malformed YAML, unsafe paths, corrupt binary data, missing sources or package
-members, invalid relationships, and unsupported types raise
-`SerializationError`. A failure after reset can leave a partially restored game
-scene; graphics keeps its last accepted frame.
+members, invalid relationships, unknown enum values, object IDs that collide
+with transient engine objects, and unsupported types raise `SerializationError`
+before the current scene is touched. Application scene state is restored last
+and cannot be checked in advance; a failure there leaves the engine scene
+loaded without it.
 
 ## Physics state
 

@@ -75,14 +75,6 @@ void require_finite(glm::vec3 value, const std::string& path)
 		throw SerializationError("Non-finite vector at " + path);
 }
 
-template<typename E>
-E read_enum(const Deserializer& in, const char* field, int max, const std::string& path)
-{
-	const int value = in.read<int>(field);
-	if (value < 0 || value > max) throw SerializationError("Invalid enum at " + path);
-	return static_cast<E>(value);
-}
-
 Vec3 to_jolt(glm::vec3 v) { return {v.x, v.y, v.z}; }
 RVec3 to_jolt_r(glm::vec3 v) { return {v.x, v.y, v.z}; }
 Quat to_jolt(glm::quat q) { return {q.x, q.y, q.z, q.w}; }
@@ -902,10 +894,10 @@ void ::PhysicsSystem::deserialize(const Deserializer& in)
 		}
 		d.shape_offset = Serialization::read_vec3(entry, "shape_offset");
 		require_finite(d.shape_offset, physics_entry_path(entry, "shape_offset"));
-		d.motion = read_enum<PhysicsMotionType>(entry, "motion", 2, physics_entry_path(entry, "motion"));
-		d.quality = read_enum<PhysicsMotionQuality>(entry, "quality", 1, physics_entry_path(entry, "quality"));
-		d.participation = read_enum<PhysicsParticipation>(entry, "participation", 2, physics_entry_path(entry, "participation"));
-		d.persistence = read_enum<PhysicsPersistence>(entry, "persistence", 1, physics_entry_path(entry, "persistence"));
+		d.motion = Serialization::read_enum<PhysicsMotionType>(entry, "motion");
+		d.quality = Serialization::read_enum<PhysicsMotionQuality>(entry, "quality");
+		d.participation = Serialization::read_enum<PhysicsParticipation>(entry, "participation");
+		d.persistence = Serialization::read_enum<PhysicsPersistence>(entry, "persistence");
 		if (d.persistence == PhysicsPersistence::Transient) throw SerializationError("Transient physics body must be omitted at " + path);
 		d.mass = entry.read<float>("mass"); d.friction = entry.read<float>("friction");
 		d.restitution = entry.read<float>("restitution"); d.linear_damping = entry.read<float>("linear_damping");

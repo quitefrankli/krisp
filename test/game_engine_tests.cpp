@@ -29,6 +29,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <functional>
 #include <thread>
 
@@ -1952,6 +1953,33 @@ TEST_F(GameEngineTests, saving_a_gizmo_selection_keeps_it_and_omits_the_transien
 		engine.get_ecs().get_position(restored->get_id()),
 		glm::vec3(2.0f, 3.0f, 4.0f)));
 	EXPECT_FALSE(engine.get_gizmo().is_active());
+}
+
+TEST_F(GameEngineTests, failed_scene_load_leaves_the_current_scene_intact)
+{
+	auto& saved = spawn_renderable_object(engine, Renderable::make_default(engine.get_ecs()));
+	const auto saved_id = saved.get_id();
+	const std::string save_name = "krisp_scene_invalid_test";
+	const auto path = save_path(save_name);
+	engine.save_scene(save_name);
+	std::string contents;
+	{
+		std::ifstream yaml(path / "scene.yaml");
+		contents.assign(std::istreambuf_iterator<char>(yaml), {});
+	}
+	{
+		std::ofstream yaml(path / "scene.yaml", std::ios::trunc);
+		yaml << std::regex_replace(contents, std::regex("render_type: [0-9]+"), "render_type: 999");
+	}
+	engine.delete_object(saved_id);
+	engine.main_loop(1.0f);
+	const auto current_id = spawn_renderable_object(engine, Renderable::make_default(engine.get_ecs())).get_id();
+
+	EXPECT_THROW(engine.load_scene(save_name), SerializationError);
+	std::filesystem::remove_all(path);
+	EXPECT_NE(engine.get_object(current_id), nullptr);
+	EXPECT_EQ(engine.get_ecs().get_renderable_ids(current_id).size(), 1u);
+	EXPECT_EQ(engine.get_object(saved_id), nullptr);
 }
 
 TEST_F(GameEngineTests, reset_scene_reregisters_transient_gizmo_colliders)

@@ -62,6 +62,18 @@ public:
 	void set_mode(Mode mode);
 	Mode get_mode() const { return mode; }
 
+	// A validated saved view, so loading can check it before changing any state.
+	struct SavedView
+	{
+		glm::vec3 position;
+		glm::vec3 focus;
+		Mode mode;
+		bool perspective;
+		glm::vec2 orthographic_horizontal_span;
+	};
+	static SavedView read_saved_view(const Deserializer& in);
+	void restore_view(const SavedView& view);
+
 	void toggle_projection();
 	void set_aspect_ratio(float aspect_ratio);
 
