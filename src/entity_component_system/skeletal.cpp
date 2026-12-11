@@ -209,6 +209,15 @@ SkeletalRenderStateSnapshot SkeletalComponent::snapshot_render_state() const
 	return snapshot;
 }
 
+std::vector<glm::mat4> SkeletalComponent::snapshot_local_transforms() const
+{
+	std::vector<glm::mat4> transforms;
+	transforms.reserve(bones.size());
+	for (const auto& bone : bones)
+		transforms.push_back(bone.relative_transform.get_mat4());
+	return transforms;
+}
+
 void SkeletalComponent::reset_pose()
 {
 	for (auto& bone : bones)

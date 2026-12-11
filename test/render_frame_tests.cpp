@@ -219,6 +219,34 @@ TEST(RenderFrameMailbox, enforces_immutable_renderable_identity)
 		std::logic_error);
 }
 
+TEST(RenderFrameMailbox, a_repeated_topology_revision_must_keep_its_topology)
+{
+	RenderFrameMailbox mailbox;
+	const auto definition = std::make_shared<const RenderableDefinition>(
+		RenderableDefinition{ .id = RenderableID(43) });
+	const auto other = std::make_shared<const RenderableDefinition>(
+		RenderableDefinition{ .id = RenderableID(44) });
+	mailbox.publish_completed(std::make_shared<const RenderFrame>(RenderFrame{
+		.topology_revision = 1,
+		.renderables = {{ .definition = definition }},
+	}));
+	mailbox.publish_completed(std::make_shared<const RenderFrame>(RenderFrame{
+		.topology_revision = 1,
+		.renderables = {{ .definition = definition, .visible = false }},
+	}));
+
+	EXPECT_THROW(
+		mailbox.publish_completed(std::make_shared<const RenderFrame>(RenderFrame{
+			.topology_revision = 1,
+			.renderables = {{ .definition = definition }, { .definition = other }},
+		})),
+		std::logic_error);
+	mailbox.publish_completed(std::make_shared<const RenderFrame>(RenderFrame{
+		.topology_revision = 2,
+		.renderables = {{ .definition = definition }, { .definition = other }},
+	}));
+}
+
 TEST(RenderFrameMailbox, enforces_immutable_skeleton_identity)
 {
 	RenderFrameMailbox mailbox;

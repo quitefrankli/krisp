@@ -143,6 +143,9 @@ struct RenderFrame
 	uint64_t frame_number = 0;
 	uint64_t simulation_tick = 0;
 	uint64_t publication_ns = 0;
+	// Frames with the same revision carry the same renderable and skeleton definitions,
+	// in the same order. Without one, consumers compare definitions in full.
+	std::optional<uint64_t> topology_revision;
 	RenderViewState view;
 	RenderCameraState camera;
 	std::vector<RenderableState> renderables;
@@ -187,12 +190,15 @@ public:
 	// may retain any returned publication without explicit waiting. Publishing
 	// replaces an unconsumed frame: the latest publication always wins.
 	// Definition identity is enforced across every publication: an active ID must
-	// retain the same definition, and a retired ID cannot be reintroduced.
+	// retain the same definition, and a retired ID cannot be reintroduced. A frame
+	// repeating the previous topology revision is only checked for matching counts.
 	void publish_completed(RenderFramePtr frame);
 	// Returns empty before the first publication.
 	CompletedRenderFramesPtr load_latest() const;
 
 private:
+	void publish(RenderFramePtr frame);
+
 	std::atomic<CompletedRenderFramesPtr> latest;
 	std::unordered_map<RenderableID, const RenderableDefinition*>
 		active_renderable_definitions;
@@ -200,4 +206,5 @@ private:
 		active_skeleton_definitions;
 	std::unordered_set<RenderableID> seen_renderable_ids;
 	std::unordered_set<SkeletonID> seen_skeleton_ids;
+	std::optional<uint64_t> published_topology_revision;
 };

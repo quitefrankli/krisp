@@ -36,6 +36,26 @@ TEST(RenderableSystem, composes_group_and_local_state_but_supports_standalone_re
 	EXPECT_FALSE(ecs.get_renderable_visibility(standalone_id));
 }
 
+TEST(RenderableSystem, topology_revision_changes_only_with_membership)
+{
+	ECS ecs;
+	const auto initial = ecs.get_renderable_topology_revision();
+	const auto id = ecs.add_renderable(Renderable::make_default(ecs));
+	const auto added = ecs.get_renderable_topology_revision();
+	EXPECT_NE(added, initial);
+
+	ecs.set_renderable_visibility(id, false);
+	ecs.set_renderable_local_transform(id, {});
+	EXPECT_EQ(ecs.get_renderable_topology_revision(), added);
+
+	const auto replacement = ecs.replace_renderable(id, Renderable::make_default(ecs));
+	const auto replaced = ecs.get_renderable_topology_revision();
+	EXPECT_NE(replaced, added);
+	EXPECT_TRUE(ecs.remove_renderable(replacement));
+	EXPECT_NE(ecs.get_renderable_topology_revision(), replaced);
+	EXPECT_NE(ECS().get_renderable_topology_revision(), ecs.get_renderable_topology_revision());
+}
+
 TEST(RenderableSystem, rejects_resources_owned_by_another_ecs)
 {
 	ECS source;

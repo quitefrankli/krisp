@@ -33,6 +33,10 @@ cannot lose a state transition. Shutdown uses a dedicated atomic stop request.
   A `SkeletonID` identifies one immutable hierarchy and inverse-bind layout;
   only its pose changes. The mailbox rejects changed definitions and retired-ID
   reintroduction.
+- **Topology revisions.** The ECS draws a process-unique revision whenever a
+  renderable is added, removed or replaced. Frames carry it; a frame repeating
+  the previous revision has the same definitions in the same order, so the
+  producer, mailbox and graphics thread skip rebuilding and re-validating them.
 - **`ObjectID` is not an ownership key.** Graphics uses it only to group
   renderables for stencil selection and per-light shadow suppression.
 - **Point lights** are published ordered by ascending `ObjectID`, at most eight
