@@ -66,5 +66,7 @@ private:
 	const UiFrame* resolved_frame = nullptr;
 	std::uint64_t resolved_generation = 0;
 	std::unordered_map<UiRendererTexture, std::unique_ptr<ImTextureData>> mirrors;
+	// Materials each material image keeps in use until it is destroyed.
+	std::unordered_map<UiRendererTexture, std::vector<MaterialID>> material_images;
 	VkDescriptorSet render_slice_descriptor = VK_NULL_HANDLE;
 };

@@ -6,7 +6,6 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 
 template<typename IDType, typename ContentType>
@@ -134,15 +133,6 @@ public:
 		return owner && owner->registered && owner->registry == registry;
 	}
 
-	/** Drains IDs whose final owner has been released from this store. */
-	std::vector<IDType> take_retired()
-	{
-		const std::lock_guard lock(registry->retired_mutex);
-		std::vector<IDType> result;
-		result.swap(registry->retired);
-		return result;
-	}
-
 private:
 	struct Registry
 	{
@@ -200,19 +190,13 @@ private:
 					removed_content = std::move(removed.mapped());
 			}
 			// Content may own handles into this registry. Destroy it without holding
-			// registry_mutex so nested handle retirement cannot deadlock.
+			// registry_mutex so nested handle removal cannot deadlock.
 			removed_content.reset();
-			{
-				const std::lock_guard lock(retired_mutex);
-				retired.push_back(id);
-			}
 		}
 
 		std::unordered_map<IDType, std::shared_ptr<ContentType>> contents;
 		std::unordered_map<IDType, std::weak_ptr<Handle>> owners;
-		std::vector<IDType> retired;
 		mutable std::mutex registry_mutex;
-		std::mutex retired_mutex;
 	};
 
 	std::shared_ptr<Registry> registry;

@@ -204,12 +204,24 @@ UiRendererTexture UiRenderer::create_texture(const UiTexturePixels& pixels)
 
 UiRendererBackend::Image UiRenderer::create_material_image(const MaterialHandle& material)
 {
-	GraphicsEngineTexture& texture = get_graphics_engine().get_texture_mgr().fetch_texture(
-		material, PbrMaterial::TextureSampler::clamp_to_edge());
-	const VkDescriptorSet descriptor = ImGui_ImplVulkan_AddTexture(
-		texture.get_texture_sampler(), texture.get_texture_image_view(),
-		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-	return { reinterpret_cast<UiRendererTexture>(descriptor), texture.get_width(), texture.get_height() };
+	auto& engine = get_graphics_engine();
+	auto references = engine.acquire_material(material);
+	try
+	{
+		GraphicsEngineTexture& texture = engine.get_texture_mgr().fetch_texture(
+			material, PbrMaterial::TextureSampler::clamp_to_edge());
+		const VkDescriptorSet descriptor = ImGui_ImplVulkan_AddTexture(
+			texture.get_texture_sampler(), texture.get_texture_image_view(),
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		const auto key = reinterpret_cast<UiRendererTexture>(descriptor);
+		material_images.emplace(key, std::move(references));
+		return { key, texture.get_width(), texture.get_height() };
+	}
+	catch (...)
+	{
+		engine.release_materials(references);
+		throw;
+	}
 }
 
 void UiRenderer::select_render_slice(const UiRenderSlice slice)
@@ -230,4 +242,9 @@ void UiRenderer::destroy_texture(const UiRendererTexture texture)
 		return;
 	}
 	ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(texture));
+	if (const auto image = material_images.find(texture); image != material_images.end())
+	{
+		get_graphics_engine().release_materials(image->second);
+		material_images.erase(image);
+	}
 }

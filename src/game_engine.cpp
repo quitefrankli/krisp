@@ -79,8 +79,6 @@ GameEngine::GameEngine(std::unique_ptr<App::Window> win,
 void GameEngine::init()
 {
 	graphics_engine->set_frame_capture_session(runtime_options.frame_capture);
-	graphics_engine->bind_resource_systems(
-		ecs.get_mesh_system(), ecs.get_material_system());
 	// Before window callbacks, so the UI platform backend can chain them.
 	ui_host = std::make_unique<UiHost>(*window, graphics_engine->get_ui_channel(), application_ui_manager,
 		UiHost::Options{ .ui = runtime_options.ui, .performance_overlay = runtime_options.performance_overlay });

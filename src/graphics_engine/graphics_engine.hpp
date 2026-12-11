@@ -15,6 +15,7 @@
 #include "pipeline/pipeline_manager.hpp"
 #include "renderers/renderer_manager.hpp"
 #include "submission_retirement_queue.hpp"
+#include "gpu_resource_references.hpp"
 // #include "raytracing.hpp" // Ray tracing is unsupported.
 #include "vulkan_wrappers.hpp"
 #include "window.hpp"
@@ -27,6 +28,7 @@
 #include <vector>
 #include <unordered_set>
 #include <optional>
+#include <span>
 
 
 class Analytics;
@@ -39,12 +41,20 @@ struct GraphicsSkeletonResources
 	uint32_t frame_allocation_count;
 };
 
+// A shared resource whose last graphics-side user was released at `generation`.
+template<typename ID>
+struct RetiredResource
+{
+	ID id;
+	std::uint64_t generation;
+};
+
 struct RetiredGraphicsResources
 {
 	std::vector<GraphicsRenderableResources> renderables;
 	std::vector<GraphicsSkeletonResources> skeletons;
-	std::vector<MaterialID> materials;
-	std::vector<MeshID> meshes;
+	std::vector<RetiredResource<MaterialID>> materials;
+	std::vector<RetiredResource<MeshID>> meshes;
 
 	bool empty() const
 	{
@@ -130,6 +140,12 @@ public: // getters and setters
 	SubmissionSerial register_graphics_submission();
 	SubmissionSerial get_last_submitted_serial() const { return last_submitted_serial; }
 	void complete_graphics_submission(SubmissionSerial serial);
+	// Records a graphics-side user of a material and of any composition layers
+	// it samples. Returns the acquired IDs to pass to release_materials().
+	std::vector<MaterialID> acquire_material(const MaterialHandle& material);
+	// Releases acquired materials; GPU data whose last user this was is freed
+	// once every submission that could reference it has completed.
+	void release_materials(std::span<const MaterialID> ids);
 
 private:
 	std::atomic<bool> should_shutdown = false;
@@ -203,6 +219,8 @@ private: // core components
 	std::unordered_map<SkeletonID, uint32_t> render_skeleton_indices;
 	std::unordered_map<SkeletonID, uint32_t> graphics_skeleton_frame_counts;
 	SubmissionRetirementQueue<RetiredGraphicsResources> retirement_queue;
+	GpuResourceReferences<MeshID> mesh_references;
+	GpuResourceReferences<MaterialID> material_references;
 	SubmissionSerial last_submitted_serial = 0;
 	SubmissionSerial completed_submission_serial = 0;
 	bool environment_lighting_initialized = false;
@@ -227,7 +245,10 @@ private:
 	void reconcile_topology(const RenderFrame& frame);
 	void prepare_skeleton_buffers(const RenderFrame& frame);
 	bool prepare_loading_frame(const RenderFramePtr& frame);
-	void retire_unused_resources();
+	void acquire_renderable_resources(const GraphicsRenderable& renderable);
+	void release_renderable_resources(
+		const GraphicsRenderable& renderable, RetiredGraphicsResources& retired);
+	void release_material(MaterialID id, RetiredGraphicsResources& retired);
 	void enqueue_retirement(RetiredGraphicsResources resources);
 	void release_retired_resources(RetiredGraphicsResources resources);
 	void rebuild_per_image_resources();
