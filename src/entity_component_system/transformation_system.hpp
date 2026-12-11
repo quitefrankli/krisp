@@ -138,7 +138,8 @@ public:
 	void serialize(Serializer& out) const;
 	void deserialize(const Deserializer& in);
 
-	TransformationSystem take_transient_transformations() const;
+	// Copies the transient transformations; links to persistent parents become roots.
+	TransformationSystem snapshot_transient_transformations() const;
 
 private:
 	TransformationComponent& component(EntityID id);
@@ -147,7 +148,6 @@ private:
 	void invalidate(EntityID id);
 	void invalidate_children(EntityID id);
 	void rebind_components();
-	TransformationSystem snapshot_transient_transformations() const;
 
 	std::unordered_map<EntityID, TransformationComponent> components;
 };

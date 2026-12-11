@@ -63,6 +63,11 @@ public:
 	void add_object(Object& object);
 	void remove_object(const ObjectID id);
 	void reset_preserving_transient_transformations();
+	// Returns an ECS without this scene's content that shares the asset registry
+	// and copies the transient transformations. Restoring a saved scene into it
+	// checks the scene, including conflicts with transient entities, without
+	// changing this ECS.
+	ECS make_scene_dry_run();
 
 	// Used by ECSComponents
 	Object& get_object(const ObjectID id);

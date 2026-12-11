@@ -79,9 +79,18 @@ AssetRegistry& ECS::assets()
 	return *asset_registry;
 }
 
+ECS ECS::make_scene_dry_run()
+{
+	ECS result;
+	assets();
+	result.asset_registry = asset_registry;
+	static_cast<TransformationSystem&>(result) = snapshot_transient_transformations();
+	return result;
+}
+
 void ECS::reset_preserving_transient_transformations()
 {
-	auto transformations = take_transient_transformations();
+	auto transformations = snapshot_transient_transformations();
 	auto renderables = take_renderables_if([&transformations](const ObjectID id) {
 		return transformations.has_transformation(id);
 	});

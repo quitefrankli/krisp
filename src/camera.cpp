@@ -58,13 +58,27 @@ void Camera::serialize(Serializer& out) const
 
 void Camera::deserialize(const Deserializer& in)
 {
-	look_at(
-		Serialization::read_vec3(in, "focus"),
-		Serialization::read_vec3(in, "position"));
-	set_orthographic_projection(Serialization::read_vec2(in, "orthographic_horizontal_span"));
-	if (projection_is_perspective != in.read<bool>("perspective"))
+	restore_view(read_saved_view(in));
+}
+
+Camera::SavedView Camera::read_saved_view(const Deserializer& in)
+{
+	return {
+		.position = Serialization::read_vec3(in, "position"),
+		.focus = Serialization::read_vec3(in, "focus"),
+		.mode = Serialization::read_enum<Mode>(in, "mode"),
+		.perspective = in.read<bool>("perspective"),
+		.orthographic_horizontal_span = Serialization::read_vec2(in, "orthographic_horizontal_span"),
+	};
+}
+
+void Camera::restore_view(const SavedView& view)
+{
+	look_at(view.focus, view.position);
+	set_orthographic_projection(view.orthographic_horizontal_span);
+	if (projection_is_perspective != view.perspective)
 		toggle_projection();
-	set_mode(static_cast<Mode>(in.read<int>("mode")));
+	set_mode(view.mode);
 }
 
 
