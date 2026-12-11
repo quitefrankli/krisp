@@ -29,7 +29,6 @@ protected:
 	void TearDown() override
 	{
 		std::filesystem::remove_all(directory);
-		ResourceProvenance::clear();
 	}
 
 	std::filesystem::path directory;
@@ -291,11 +290,11 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 	const auto loaded = TestAssets::load_model(source, "static_mesh_textured.gltf");
 	const auto base_owner = loaded.meshes[0].renderables[0].material_owners.front();
 	const auto& base = dynamic_cast<const PbrMaterial&>(base_owner->get());
-	const auto* provenance = ResourceProvenance::material(base_owner->get_id());
+	const auto* provenance = source.provenance().material(base_owner->get_id());
 	ASSERT_NE(provenance, nullptr);
 	const auto source_provenance = *provenance;
 	auto emissive_owner = TestAssets::fetch_texture(
-		source.get_material_system(), "texture.jpg", ETextureSemantic::COLOR);
+		source, "texture.jpg", ETextureSemantic::COLOR);
 	auto slots = base.textures;
 	slots.emissive = PbrMaterial::TextureBinding{
 		.texture = emissive_owner->get_id(),
@@ -310,7 +309,7 @@ TEST_F(SceneResourcesTests, round_trips_imported_pbr_property_and_emissive_textu
 	auto override_owner = source.get_material_system().add(std::make_unique<PbrMaterial>(
 		base.data.base_color_factor, base.data.metallic_factor, base.data.roughness_factor,
 		slots, base.data.normal_scale, properties));
-	ResourceProvenance::register_material_override(override_owner->get_id(), {
+	source.provenance().register_material_override(override_owner->get_id(), {
 		.source = source_provenance,
 		.original = {
 			.base_color_factor = base.data.base_color_factor,

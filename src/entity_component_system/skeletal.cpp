@@ -251,7 +251,7 @@ bool SkeletalSystem::remove_skeleton(const SkeletonID id)
 		throw std::logic_error("SkeletalSystem::remove_skeleton: skeleton is still referenced");
 	get_ecs().stop_animation(id);
 	skeletons.erase(id);
-	ResourceProvenance::erase_skeleton(id);
+	get_ecs().provenance().erase_skeleton(id);
 	return true;
 }
 
@@ -478,7 +478,7 @@ bool SkeletalAnimationSystem::remove_skeletal_animation(const AnimationID animat
 		stop_animation(skeleton_id);
 
 	animations.erase(animation_id);
-	ResourceProvenance::erase_animation(animation_id);
+	get_ecs().provenance().erase_animation(animation_id);
 	return true;
 }
 

@@ -172,7 +172,7 @@ inline ResourceLoader::LoadedAnimations load_animations(
 }
 
 inline MaterialHandle fetch_texture(
-	MaterialSystem& materials,
+	ECS& ecs,
 	const std::string_view source,
 	const ETextureSemantic semantic = ETextureSemantic::COLOR)
 {
@@ -181,7 +181,7 @@ inline MaterialHandle fetch_texture(
 		AssetLoadOptions options;
 		options.name = std::string(source);
 		registry.load_asset(source, options);
-		return registry.acquire_texture(materials, options.name, semantic);
+		return registry.acquire_texture(ecs, options.name, semantic);
 	});
 }
 

@@ -605,7 +605,7 @@ void GameEngine::spawn_cubemap(
 		AssetLoadOptions options;
 		options.name = name;
 		assets().load_asset(fmt::format("textures/skybox/{}.jpg", texture_name), options);
-		renderable.material_owners.push_back(assets().acquire_texture(ecs.get_material_system(), name));
+		renderable.material_owners.push_back(assets().acquire_texture(ecs, name));
 	}
 	auto& object = spawn_object<Object>();
 	attach_renderable(object.get_id(), std::move(renderable));
@@ -694,7 +694,6 @@ void GameEngine::reset_scene_state()
 	render_view_state.stenciled_objects.clear();
 	render_view_state.exposure_ev = 0.0f;
 	render_view_state.shadows_enabled = true;
-	ResourceProvenance::clear();
 	tile_renderable.reset();
 	configure_ecs();
 	for (const auto& [_, object] : objects)
@@ -752,10 +751,10 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	std::vector<MaterialHandle> replacement_textures;
 
 	std::optional<ImportedPbrMaterialOverride> material_override;
-	if (const auto* previous = ResourceProvenance::material_override(
+	if (const auto* previous = ecs.provenance().material_override(
 		renderable.material_owners.front()->get_id()))
 		material_override = *previous;
-	else if (const auto* source = ResourceProvenance::material(
+	else if (const auto* source = ecs.provenance().material(
 		renderable.material_owners.front()->get_id()); source
 		&& source->kind == EExternalResourceKind::Model && source->image < 0)
 		material_override = ImportedPbrMaterialOverride{
@@ -816,7 +815,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			for (const auto& overlay : texture_edit.overlays)
 				layers.push_back({
 					.source = assets().acquire_texture(
-						ecs.get_material_system(), overlay.texture_asset, ETextureSemantic::COLOR),
+						ecs, overlay.texture_asset, ETextureSemantic::COLOR),
 					.centre = overlay.centre,
 					.scale = overlay.scale,
 					.rotation_radians = overlay.rotation_radians,
@@ -833,7 +832,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 				throw std::runtime_error(
 					"GameEngine::set_renderable_pbr_material: replacement texture name is empty");
 			owner = assets().acquire_texture(
-				ecs.get_material_system(), texture_edit.source, semantic);
+				ecs, texture_edit.source, semantic);
 		}
 		slot = PbrMaterial::TextureBinding{
 			owner->get_id(), sampler };
@@ -926,7 +925,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	retain_slot(slots.occlusion);
 	renderable.material_owners = std::move(owners);
 	if (material_override)
-		ResourceProvenance::register_material_override(material_id, std::move(*material_override));
+		ecs.provenance().register_material_override(material_id, std::move(*material_override));
 	return ecs.replace_renderable(renderable_id, std::move(renderable));
 }
 

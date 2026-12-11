@@ -62,7 +62,7 @@ The GLFW window is created hidden and shown when `run()` begins; a `Loading...`
 overlay is presented before the callback runs. Ownership during startup:
 
 - CPU workers parse and decode registered asset sources into source-owned
-  caches. They never touch the live ECS or provenance registry.
+  caches. They never touch the live ECS or its provenance registry.
 - The game thread adopts assets into live stores, creates skeletons and objects,
   and registers provenance. It pumps window events every 10 ms while waiting
   on workers and between model mesh-node groups. Other work in the callback and

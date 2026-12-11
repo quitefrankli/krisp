@@ -33,9 +33,9 @@ struct EquipmentFixture
 	void register_sources(RenderableID id, std::string source)
 	{
 		const auto& renderable = ecs.get_renderable(id).renderable;
-		ResourceProvenance::register_mesh(renderable.get_mesh_id(), { .source = source });
+		ecs.provenance().register_mesh(renderable.get_mesh_id(), { .source = source });
 		for (const auto material : renderable.get_material_ids())
-			ResourceProvenance::register_material(material, { .source = source });
+			ecs.provenance().register_material(material, { .source = source });
 	}
 
 	EquipmentDefinition definition(EquipmentSlot slot = EquipmentSlot::MainHand, std::string bone = "hand") const

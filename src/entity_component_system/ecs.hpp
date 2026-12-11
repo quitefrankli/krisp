@@ -14,6 +14,7 @@
 #include "objects/object.hpp"
 #include "material_system.hpp"
 #include "mesh_system.hpp"
+#include "serialization/resource_provenance.hpp"
 
 #include <unordered_map>
 #include <memory>
@@ -55,6 +56,8 @@ public:
 	MaterialSystem& get_material_system() { return material_system; }
 	const MaterialSystem& get_material_system() const { return material_system; }
 	AssetRegistry& assets();
+	ResourceProvenance& provenance() { return resource_provenance; }
+	const ResourceProvenance& provenance() const { return resource_provenance; }
 
 	// Used by GameEngine
 	void add_object(Object& object);
@@ -76,5 +79,6 @@ private:
 	std::shared_ptr<AssetRegistry> asset_registry;
 	MeshSystem mesh_system;
 	MaterialSystem material_system;
+	ResourceProvenance resource_provenance;
 	std::unordered_map<ObjectID, Object*> objects;
 };

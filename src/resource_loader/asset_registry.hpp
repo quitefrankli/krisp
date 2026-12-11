@@ -114,22 +114,22 @@ public:
 	{
 		return AssetHandle<Kind>(find_entry(name, Kind));
 	}
-	MaterialHandle acquire_texture(MaterialSystem &, const TextureAssetHandle &,
+	MaterialHandle acquire_texture(ECS &, const TextureAssetHandle &,
 	                               ETextureSemantic = ETextureSemantic::COLOR);
-	MaterialHandle acquire_texture(MaterialSystem &store, std::string_view name,
+	MaterialHandle acquire_texture(ECS &ecs, std::string_view name,
 	                               ETextureSemantic semantic = ETextureSemantic::COLOR)
 	{
-		return acquire_texture(store, find<AssetKind::Texture>(name), semantic);
+		return acquire_texture(ecs, find<AssetKind::Texture>(name), semantic);
 	}
-	MeshHandle acquire_mesh(MeshSystem &, const MeshAssetHandle &);
-	MeshHandle acquire_mesh(MeshSystem &store, std::string_view name)
+	MeshHandle acquire_mesh(ECS &, const MeshAssetHandle &);
+	MeshHandle acquire_mesh(ECS &ecs, std::string_view name)
 	{
-		return acquire_mesh(store, find<AssetKind::Mesh>(name));
+		return acquire_mesh(ecs, find<AssetKind::Mesh>(name));
 	}
-	std::vector<MaterialHandle> acquire_material(MaterialSystem &, const MaterialAssetHandle &);
-	std::vector<MaterialHandle> acquire_material(MaterialSystem &store, std::string_view name)
+	std::vector<MaterialHandle> acquire_material(ECS &, const MaterialAssetHandle &);
+	std::vector<MaterialHandle> acquire_material(ECS &ecs, std::string_view name)
 	{
-		return acquire_material(store, find<AssetKind::Material>(name));
+		return acquire_material(ecs, find<AssetKind::Material>(name));
 	}
 	SkeletonID instantiate_skeleton(ECS &, const SkeletonAssetHandle &);
 	SkeletonID instantiate_skeleton(ECS &ecs, std::string_view name)
@@ -151,7 +151,7 @@ public:
 
 	// Persistence explicitly registers sources before resolving their saved selectors.
 	ResourceLoader::LoadedModel restore_model(ECS &, const ImportedResourceProvenance &);
-	MaterialHandle restore_texture(MaterialSystem &, const ImportedResourceProvenance &);
+	MaterialHandle restore_texture(ECS &, const ImportedResourceProvenance &);
 	ResourceLoader::LoadedAnimations restore_animations(ECS &, const ImportedResourceProvenance &, SkeletonID);
 
 	// File-picker naming helper: caller supplies every name through a callback.
