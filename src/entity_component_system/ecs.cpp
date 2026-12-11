@@ -1,55 +1,79 @@
 #include "ecs.hpp"
 #include "resource_loader/asset_registry.hpp"
 #include "serialization/serializer.hpp"
+#include "utility.hpp"
 
-#include <glm/gtx/norm.hpp>
+#include <quill/LogMacros.h>
 
 #include <vector>
 
 
+ECS::Systems::Systems(const ObjectRegistry& objects, ResourceProvenance& provenance,
+	const MeshSystem& meshes, const MaterialSystem& materials) :
+	physics(transforms),
+	particles(transforms),
+	clickables(objects, physics),
+	hoverables(objects, physics),
+	renderables(objects, transforms, provenance, meshes, materials, skeletons),
+	skeletons(transforms, renderables, provenance),
+	animations(skeletons, provenance),
+	equipment(transforms, renderables, skeletons)
+{
+	renderables.add_listener(skeletons);
+	renderables.add_listener(equipment);
+	skeletons.add_listener(animations);
+}
+
+ECS::ECS()
+{
+	rebuild_systems();
+}
+
+void ECS::rebuild_systems()
+{
+	systems.reset();
+	systems.emplace(objects, resource_provenance, mesh_system, material_system);
+}
+
 void ECS::process(const float delta_secs)
 {
-	SkeletalAnimationSystem::process(delta_secs);
-	SkeletalSystem::process(delta_secs);
-	PhysicsSystem::process(delta_secs);
-	ParticleSystem::process(delta_secs);
+	systems->animations.process(delta_secs);
+	systems->skeletons.process(delta_secs);
+	systems->physics.process(delta_secs);
+	systems->particles.process(delta_secs);
 }
 
 void ECS::serialize(Serializer& out, SceneResourceWriter& resources) const
 {
-	TransformationSystem::serialize(out);
-	ClickableSystem::serialize(out);
-	HoverableSystem::serialize(out);
-	LightSystem::serialize(out);
-	ColliderSystem::serialize(out, resources);
-	PhysicsSystem::serialize(out);
-	SkeletalSystem::serialize(out, resources);
-	RenderableSystem::serialize(out, resources);
-	SkeletalAnimationSystem::serialize(out, resources);
-	EquipmentSystem::serialize(out);
-	TileSystem::serialize(out);
+	systems->transforms.serialize(out);
+	systems->clickables.serialize(out);
+	systems->hoverables.serialize(out);
+	systems->lights.serialize(out);
+	systems->physics.serialize(out, resources);
+	systems->skeletons.serialize(out, resources);
+	systems->renderables.serialize(out, resources);
+	systems->animations.serialize(out, resources);
+	systems->equipment.serialize(out);
 }
 
 void ECS::deserialize(const Deserializer& in, SceneResourceReader& resources)
 {
-	TransformationSystem::deserialize(in);
-	ClickableSystem::deserialize(in);
-	HoverableSystem::deserialize(in);
-	LightSystem::deserialize(in);
-	PhysicsSystem::deserialize(in);
-	SkeletalSystem::deserialize(in, resources);
-	RenderableSystem::deserialize(in, resources);
-	ColliderSystem::deserialize(in, resources);
-	SkeletalSystem::deserialize_bone_attachments(in, resources);
-	SkeletalAnimationSystem::deserialize(in, resources);
-	EquipmentSystem::deserialize(in, resources);
-	TileSystem::deserialize(in);
+	systems->transforms.deserialize(in);
+	systems->clickables.deserialize(in);
+	systems->hoverables.deserialize(in);
+	systems->lights.deserialize(in);
+	systems->skeletons.deserialize(in, resources);
+	systems->renderables.deserialize(in, resources);
+	systems->physics.deserialize(in, resources);
+	systems->skeletons.deserialize_bone_attachments(in, resources);
+	systems->animations.deserialize(in, resources);
+	systems->equipment.deserialize(in, resources);
 }
 
 void ECS::add_object(Object& object)
 {
-	objects.emplace(object.get_id(), &object);
-	add_transformation(
+	objects.add(object);
+	systems->transforms.add_transformation(
 		object.get_id(),
 		object.is_transient()
 			? TransformationPersistence::Transient
@@ -58,18 +82,16 @@ void ECS::add_object(Object& object)
 
 void ECS::remove_object(const ObjectID id)
 {
-	EquipmentSystem::remove_entity(id);
-	SkeletalSystem::remove_entity(id);
-	RenderableSystem::remove_object_renderables(id);
-	LightSystem::remove_entity(id);
-	ColliderSystem::remove_entity(id);
-	ClickableSystem::remove_entity(id);
-	HoverableSystem::remove_entity(id);
-	PhysicsSystem::remove_entity(id);
-	ParticleSystem::remove_entity(id);
-	TileSystem::remove_entity(id);
-	objects.erase(id);
-	remove_transformation(id);
+	systems->equipment.remove_entity(id);
+	systems->skeletons.remove_entity(id);
+	systems->renderables.remove_object_renderables(id);
+	systems->lights.remove_light_source(id);
+	systems->clickables.remove_clickable_entity(id);
+	systems->hoverables.remove_hoverable_entity(id);
+	systems->physics.remove_entity(id);
+	systems->particles.remove_entity(id);
+	objects.remove(id);
+	systems->transforms.remove_transformation(id);
 }
 
 AssetRegistry& ECS::assets()
@@ -79,72 +101,49 @@ AssetRegistry& ECS::assets()
 	return *asset_registry;
 }
 
-ECS ECS::make_scene_dry_run()
+std::unique_ptr<ECS> ECS::make_scene_dry_run()
 {
-	ECS result;
+	auto result = std::make_unique<ECS>();
 	assets();
-	result.asset_registry = asset_registry;
-	static_cast<TransformationSystem&>(result) = snapshot_transient_transformations();
+	result->asset_registry = asset_registry;
+	result->transforms() = systems->transforms.snapshot_transient_transformations();
 	return result;
 }
 
 void ECS::reset_preserving_transient_transformations()
 {
-	auto transformations = snapshot_transient_transformations();
-	auto renderables = take_renderables_if([&transformations](const ObjectID id) {
+	auto transformations = systems->transforms.snapshot_transient_transformations();
+	auto renderables = systems->renderables.take_renderables_if([&transformations](const ObjectID id) {
 		return transformations.has_transformation(id);
 	});
-	std::unordered_map<ObjectID, Object*> transient_objects;
-	for (const auto& [id, object] : objects)
+	ObjectRegistry transient_objects;
+	for (const auto& [id, object] : objects.all())
 		if (transformations.has_transformation(id))
-			transient_objects.emplace(id, object);
-	auto meshes = std::move(mesh_system);
-	auto materials = std::move(material_system);
-	auto assets = std::move(asset_registry);
-	*this = ECS{};
-	asset_registry = std::move(assets);
-	mesh_system = std::move(meshes);
-	material_system = std::move(materials);
-	static_cast<TransformationSystem&>(*this) = std::move(transformations);
+			transient_objects.add(*object);
 	objects = std::move(transient_objects);
-	restore_renderables(std::move(renderables));
+	resource_provenance = ResourceProvenance{};
+	rebuild_systems();
+	systems->transforms = std::move(transformations);
+	systems->renderables.restore_renderables(std::move(renderables));
 }
 
-Object& ECS::get_object(const ObjectID id)
+void ECS::add_mesh_query_body(const EntityID id, const PhysicsPersistence persistence)
 {
-	assert(objects.find(id) != objects.end());
-	return *objects.at(id);
-}
-
-const Object& ECS::get_object(const ObjectID id) const
-{
-	assert(objects.find(id) != objects.end());
-	return *objects.at(id);
-}
-
-DetectedEntityCollision ECS::raycast_entities(
-	const Maths::Ray& ray,
-	const std::span<const EntityID> candidates) const
-{
-	std::vector<EntityID> physics_candidates;
-	std::vector<EntityID> collider_candidates;
-	physics_candidates.reserve(candidates.size());
-	collider_candidates.reserve(candidates.size());
-	for (const EntityID id : candidates)
+	MeshPhysicsShape shape;
+	for (const auto renderable_id : systems->renderables.get_renderable_ids(id))
 	{
-		if (has_rigid_body(id) || has_character_controller(id))
-			physics_candidates.push_back(id);
-		else if (has_collider(id))
-			collider_candidates.push_back(id);
+		const MeshHandle& mesh = systems->renderables.get_renderable(renderable_id).renderable.mesh_owner;
+		if (mesh->get().get_indices().size() >= 3)
+			shape.meshes.push_back(mesh);
 	}
-
-	const auto physics_hit = PhysicsSystem::raycast(ray, physics_candidates);
-	const auto collider_hit = ColliderSystem::raycast(ray, collider_candidates);
-	if (!physics_hit.bCollided)
-		return collider_hit;
-	if (!collider_hit.bCollided)
-		return physics_hit;
-	return glm::distance2(ray.origin, physics_hit.intersection)
-		<= glm::distance2(ray.origin, collider_hit.intersection)
-		? physics_hit : collider_hit;
+	if (shape.meshes.empty())
+	{
+		LOG_WARNING(Utility::get_logger(), "ECS: Entity {} has no triangle mesh to query", id.get_underlying());
+		return;
+	}
+	systems->physics.add_rigid_body(id, RigidBodyDefinition{
+		.shape = std::move(shape),
+		.participation = PhysicsParticipation::QueryOnly,
+		.persistence = persistence,
+	});
 }

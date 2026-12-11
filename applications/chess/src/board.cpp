@@ -9,7 +9,7 @@
 #include <utility>
 
 
-Board::Board(PieceSpawner spawner, ECS& ecs)
+Board::Board(PieceSpawner spawner, ECS& ecs, TileSystem& tiles)
 {
 	const auto assets = ecs.assets().load_asset("kassets/chess_set.kasset");
 	auto loaded_model = ecs.assets().instantiate_model(
@@ -66,8 +66,8 @@ Board::Board(PieceSpawner spawner, ECS& ecs)
 		{
 			auto& board = spawner(loaded_model.meshes[i].renderables, info.type, info.side);
 			board.set_name("chess_board");
-			ecs.get_transformation(board.get_id()).set_scale(glm::vec3(85.0f));
-			ecs.get_transformation(board.get_id()).set_position(Maths::up_vec * -1.3f);
+			ecs.transforms().get_transformation(board.get_id()).set_scale(glm::vec3(85.0f));
+			ecs.transforms().get_transformation(board.get_id()).set_position(Maths::up_vec * -1.3f);
 			continue;
 		}
 
@@ -77,11 +77,11 @@ Board::Board(PieceSpawner spawner, ECS& ecs)
 			renderable.local_transform.set_pos(glm::vec3(0.0f));
 		auto& piece = spawner(std::move(renderables), info.type, info.side);
 		piece.set_name(loaded_model.meshes[i].name);
-		ecs.get_transformation(piece.get_id()).set_scale(glm::vec3(100.0f));
-		ecs.move_to_tile(TileCoord(info.x, info.y), piece.get_id());
+		ecs.transforms().get_transformation(piece.get_id()).set_scale(glm::vec3(100.0f));
+		tiles.move_to_tile(TileCoord(info.x, info.y), piece.get_id());
 
 		const float TILE_SIZE = 5.0f;
-		ecs.get_transformation(piece.get_id()).set_position(
+		ecs.transforms().get_transformation(piece.get_id()).set_position(
 			glm::vec3((info.x-3.5f)*TILE_SIZE, 0, (info.y-3.5f)*TILE_SIZE));
 	}
 }

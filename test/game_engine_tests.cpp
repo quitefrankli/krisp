@@ -3,6 +3,8 @@
 #include <iapplication.hpp>
 #include <interface/gizmo.hpp>
 #include <game_objects/player_character.hpp>
+#include <modules/player/player_module.hpp>
+#include <modules/tiles/tiles_module.hpp>
 #include <gui/gui_windows/gui_model_spawner.hpp>
 
 #include "test_helper.hpp"
@@ -75,6 +77,12 @@ public:
 	GameEngineTestsMockGraphicsEngine& get_mock_gfx() { return static_cast<GameEngineTestsMockGraphicsEngine&>(engine.get_graphics_engine()); }
 };
 
+class PlayerGameEngineTests : public GameEngineTests
+{
+public:
+	PlayerModule& players = engine.add_module<PlayerModule>();
+};
+
 namespace
 {
 class TemporaryMutatedGltf
@@ -105,12 +113,6 @@ public:
 
 private:
 	std::filesystem::path path;
-};
-
-class PlayerlessNormalApplication : public DummyApplication
-{
-public:
-	bool allows_playerless_normal_mode() const override { return true; }
 };
 
 class MouseButtonApplication : public DummyApplication
@@ -171,7 +173,7 @@ Object& spawn_renderable_object(
 
 RenderableID only_renderable_id(const GameEngine& engine, const ObjectID object_id)
 {
-	const auto ids = engine.get_ecs().get_renderable_ids(object_id);
+	const auto ids = engine.get_ecs().renderables().get_renderable_ids(object_id);
 	if (ids.size() != 1)
 		throw std::runtime_error("object does not have exactly one renderable");
 	return ids.front();
@@ -365,7 +367,7 @@ TEST_F(GameEngineTests, publishes_initial_and_post_update_render_frames)
 	ASSERT_NE(initial->current, nullptr);
 	EXPECT_EQ(initial->previous, nullptr);
 	EXPECT_EQ(initial->current->frame_number, 0);
-	EXPECT_EQ(initial->current->renderables.size(), engine.get_ecs().get_renderable_ids().size());
+	EXPECT_EQ(initial->current->renderables.size(), engine.get_ecs().renderables().get_renderable_ids().size());
 	EXPECT_TRUE(glm_equal(initial->current->camera.view, engine.get_camera().get_view()));
 	EXPECT_TRUE(glm_equal(initial->current->camera.projection, engine.get_camera().get_projection()));
 	EXPECT_TRUE(glm_equal(initial->current->camera.position, engine.get_camera().get_position()));
@@ -425,9 +427,9 @@ TEST_F(GameEngineTests, snapshots_object_hierarchy_and_reuses_unchanged_definiti
 	auto& parent = engine.spawn_object<Object>();
 	auto& child = spawn_renderable_object(engine, Renderable::make_default(engine.get_ecs()));
 	const RenderableID child_renderable = only_renderable_id(engine, child.get_id());
-	engine.get_ecs().set_position(parent.get_id(), { 2.0f, 0.0f, 0.0f });
-	engine.get_ecs().set_position(child.get_id(), { 2.0f, 3.0f, 0.0f });
-	engine.get_ecs().attach_to(child.get_id(), parent.get_id());
+	engine.get_ecs().transforms().set_position(parent.get_id(), { 2.0f, 0.0f, 0.0f });
+	engine.get_ecs().transforms().set_position(child.get_id(), { 2.0f, 3.0f, 0.0f });
+	engine.get_ecs().transforms().attach_to(child.get_id(), parent.get_id());
 	child.set_visibility(false);
 
 	engine.main_loop(0.1f);
@@ -436,19 +438,19 @@ TEST_F(GameEngineTests, snapshots_object_hierarchy_and_reuses_unchanged_definiti
 	const auto& first_child = find_render_object(*first_frame, child.get_id());
 	ASSERT_NE(first_child.definition, nullptr);
 	EXPECT_FALSE(first_child.visible);
-	EXPECT_TRUE(glm_equal(first_child.model_transform, engine.get_ecs().get_transform(child.get_id())));
+	EXPECT_TRUE(glm_equal(first_child.model_transform, engine.get_ecs().transforms().get_transform(child.get_id())));
 
 	const auto first_definition = first_child.definition;
 	child.set_visibility(true);
-	engine.get_ecs().set_relative_position(child.get_id(), { 0.0f, 4.0f, 0.0f });
+	engine.get_ecs().transforms().set_relative_position(child.get_id(), { 0.0f, 4.0f, 0.0f });
 	engine.main_loop(0.1f);
 	const auto pose_only_frame =
 		engine.get_graphics_engine().load_latest_completed_render_frames()->current;
 	EXPECT_EQ(find_render_object(*pose_only_frame, child.get_id()).definition, first_definition);
 
-	auto changed_renderable = engine.get_ecs().get_renderable(child_renderable).renderable;
+	auto changed_renderable = engine.get_ecs().renderables().get_renderable(child_renderable).renderable;
 	changed_renderable.casts_shadow = false;
-	const RenderableID replacement_id = engine.get_ecs().replace_renderable(
+	const RenderableID replacement_id = engine.get_ecs().renderables().replace_renderable(
 		child_renderable, std::move(changed_renderable));
 	engine.main_loop(0.1f);
 	const auto definition_frame =
@@ -456,7 +458,7 @@ TEST_F(GameEngineTests, snapshots_object_hierarchy_and_reuses_unchanged_definiti
 	const auto replacement = find_render_object(*definition_frame, child.get_id()).definition;
 	EXPECT_NE(replacement, first_definition);
 	EXPECT_EQ(replacement->id, replacement_id);
-	EXPECT_FALSE(engine.get_ecs().has_renderable(child_renderable));
+	EXPECT_FALSE(engine.get_ecs().renderables().has_renderable(child_renderable));
 	EXPECT_FALSE(replacement->casts_shadow);
 }
 
@@ -468,7 +470,7 @@ TEST_F(GameEngineTests, snapshots_skeleton_pose_with_immutable_definitions)
 	Bone child;
 	child.parent_node = 0;
 	child.relative_transform.set_pos({ 0.0f, 2.0f, 0.0f });
-	const SkeletonID skeleton_id = engine.get_ecs().add_skeleton({ root, child });
+	const SkeletonID skeleton_id = engine.get_ecs().skeletons().add_skeleton({ root, child });
 	auto& object = engine.spawn_object<Object>();
 	auto skinned = Renderable::make_default(engine.get_ecs());
 	skinned.pipeline_render_type = ERenderType::SKINNED_COLOR;
@@ -483,7 +485,7 @@ TEST_F(GameEngineTests, snapshots_skeleton_pose_with_immutable_definitions)
 	ASSERT_EQ(first_definition->bones.size(), 2);
 	EXPECT_EQ(first_definition->bones[1].parent_index, 0);
 
-	engine.get_ecs().get_skeletal_component(skeleton_id)
+	engine.get_ecs().skeletons().get_skeletal_component(skeleton_id)
 		.get_bone_local_transform(1).set_pos({ 0.0f, 3.0f, 0.0f });
 	engine.main_loop(0.1f);
 	const auto pose_frame =
@@ -496,12 +498,12 @@ TEST_F(GameEngineTests, snapshots_skeleton_pose_with_immutable_definitions)
 
 	const auto first_object_definition =
 		find_renderable(*pose_frame, renderable_id).definition;
-	const SkeletonID replacement_skeleton = engine.get_ecs().add_skeleton({ root });
+	const SkeletonID replacement_skeleton = engine.get_ecs().skeletons().add_skeleton({ root });
 	auto replacement_renderable =
-		engine.get_ecs().get_renderable(renderable_id).renderable;
-	const RenderableID replacement_renderable_id = engine.get_ecs().add_renderable(
+		engine.get_ecs().renderables().get_renderable(renderable_id).renderable;
+	const RenderableID replacement_renderable_id = engine.get_ecs().renderables().add_renderable(
 		std::move(replacement_renderable), object.get_id(), replacement_skeleton);
-	engine.get_ecs().remove_renderable(renderable_id);
+	engine.get_ecs().renderables().remove_renderable(renderable_id);
 	engine.main_loop(0.1f);
 	const auto binding_frame =
 		engine.get_graphics_engine().load_latest_completed_render_frames()->current;
@@ -524,10 +526,10 @@ TEST_F(GameEngineTests, snapshots_particles_and_all_lights_immutably)
 		.enabled = false,
 		.casts_shadow = true,
 	};
-	engine.get_ecs().add_light_source(first_light.get_id(), first_component);
+	engine.get_ecs().lights().add_light_source(first_light.get_id(), first_component);
 	auto& parent = engine.spawn_object<Object>();
-	engine.get_ecs().get_transformation(parent.get_id()).set_position({10.0f, 0.0f, 0.0f});
-	auto& first_transform = engine.get_ecs().get_transformation(first_light.get_id());
+	engine.get_ecs().transforms().get_transformation(parent.get_id()).set_position({10.0f, 0.0f, 0.0f});
+	auto& first_transform = engine.get_ecs().transforms().get_transformation(first_light.get_id());
 	ASSERT_TRUE(first_transform.attach_to(parent.get_id()));
 	first_transform.set_relative_position({1.0f, 2.0f, 3.0f});
 	auto& second_light = engine.spawn_object<Object>();
@@ -537,8 +539,8 @@ TEST_F(GameEngineTests, snapshots_particles_and_all_lights_immutably)
 		.enabled = true,
 		.casts_shadow = false,
 	};
-	engine.get_ecs().add_light_source(second_light.get_id(), second_component);
-	engine.get_ecs().get_transformation(second_light.get_id()).set_position({-4.0f, 5.0f, 6.0f});
+	engine.get_ecs().lights().add_light_source(second_light.get_id(), second_component);
+	engine.get_ecs().transforms().get_transformation(second_light.get_id()).set_position({-4.0f, 5.0f, 6.0f});
 
 	engine.main_loop(1.0f);
 
@@ -564,8 +566,8 @@ TEST_F(GameEngineTests, snapshots_particles_and_all_lights_immutably)
 	EXPECT_FALSE(second->casts_shadow);
 	EXPECT_TRUE(glm_equal(second->position, glm::vec3(-4.0f, 5.0f, 6.0f)));
 
-	engine.get_ecs().get_transformation(parent.get_id()).set_position({20.0f, 0.0f, 0.0f});
-	auto* changed = engine.get_ecs().get_light_component(first_light.get_id());
+	engine.get_ecs().transforms().get_transformation(parent.get_id()).set_position({20.0f, 0.0f, 0.0f});
+	auto* changed = engine.get_ecs().lights().get_light_component(first_light.get_id());
 	changed->intensity = 4.0f;
 	changed->enabled = true;
 	engine.get_ecs().remove_object(second_light.get_id());
@@ -619,24 +621,34 @@ TEST_F(GameEngineTests, camera_render_helpers_are_engine_owned_transient_objects
 	EXPECT_EQ(count_persistent_objects(engine), 0);
 }
 
-TEST_F(GameEngineTests, tab_does_not_leave_editor_mode_without_a_player)
+TEST_F(PlayerGameEngineTests, tab_does_not_leave_editor_mode_without_a_player)
 {
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
-	EXPECT_EQ(engine.get_active_player(), nullptr);
+	EXPECT_EQ(players.get_active_player(), nullptr);
 }
 
-TEST(GameEngine, opted_in_application_can_enter_normal_mode_without_a_player)
+TEST_F(GameEngineTests, enters_normal_mode_without_a_player_module)
 {
-	TestableGameEngine engine(std::make_unique<PlayerlessNormalApplication>());
-
 	engine.set_game_mode(EGameMode::NORMAL);
 
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), nullptr);
 	EXPECT_FALSE(engine.get_ui_host().is_engine_ui_active());
+}
+
+TEST_F(PlayerGameEngineTests, removing_the_active_player_returns_to_editor_mode)
+{
+	auto& player = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
+	engine.set_game_mode(EGameMode::NORMAL);
+	ASSERT_EQ(players.get_active_player(), &player);
+
+	engine.delete_object(player.get_id());
+	engine.main_loop(0.0f);
+
+	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
+	EXPECT_EQ(players.get_active_player(), nullptr);
 }
 
 TEST(GameEngine, routes_uncaptured_left_clicks_to_the_application)
@@ -653,26 +665,25 @@ TEST(GameEngine, routes_uncaptured_left_clicks_to_the_application)
 	EXPECT_TRUE(pressed);
 }
 
-TEST_F(GameEngineTests, tab_toggles_modes_and_cycles_available_players)
+TEST_F(PlayerGameEngineTests, tab_toggles_modes_and_cycles_available_players)
 {
 	auto& first = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& second = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), &first);
+	EXPECT_EQ(players.get_active_player(), &first);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::NORMAL);
-	EXPECT_EQ(engine.get_active_player(), &second);
+	EXPECT_EQ(players.get_active_player(), &second);
 }
 
 TEST_F(GameEngineTests, normal_mode_captures_the_cursor_and_editor_mode_releases_it)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	engine.set_game_mode(EGameMode::NORMAL);
 	EXPECT_TRUE(engine.get_window().is_cursor_captured());
@@ -683,7 +694,6 @@ TEST_F(GameEngineTests, normal_mode_captures_the_cursor_and_editor_mode_releases
 
 TEST_F(GameEngineTests, game_mode_activates_only_its_ui_layer)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 
 	EXPECT_TRUE(engine.get_ui_host().is_engine_ui_active());
 	EXPECT_FALSE(engine.get_ui_host().is_application_ui_active());
@@ -700,7 +710,6 @@ TEST_F(GameEngineTests, game_mode_activates_only_its_ui_layer)
 TEST_F(GameEngineTests, normal_mode_disables_and_rejects_gizmo_selection)
 {
 	auto& object = engine.spawn_object<Object>();
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& gizmo = engine.get_gizmo();
 	gizmo.init();
 	gizmo.select_object(&object);
@@ -717,7 +726,6 @@ TEST_F(GameEngineTests, normal_mode_disables_and_rejects_gizmo_selection)
 
 TEST_F(GameEngineTests, normal_mode_scroll_zooms_even_when_gui_wants_the_mouse)
 {
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
 	engine.set_game_mode(EGameMode::NORMAL);
 	const float normal_focal_length = engine.get_camera().get_focal_length();
@@ -731,7 +739,7 @@ TEST_F(GameEngineTests, normal_mode_scroll_zooms_even_when_gui_wants_the_mouse)
 	EXPECT_FLOAT_EQ(engine.get_camera().get_focal_length(), editor_focal_length);
 }
 
-TEST_F(GameEngineTests, normal_mode_routes_movement_to_the_active_player)
+TEST_F(PlayerGameEngineTests, normal_mode_routes_movement_to_the_active_player)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -742,76 +750,76 @@ TEST_F(GameEngineTests, normal_mode_routes_movement_to_the_active_player)
 	engine.key_callback({ GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.main_loop(0.5f);
 
-	EXPECT_TRUE(glm_equal(engine.get_ecs().get_position(player.get_id()), Maths::forward_vec));
+	EXPECT_TRUE(glm_equal(engine.get_ecs().transforms().get_position(player.get_id()), Maths::forward_vec));
 	const glm::vec3 camera_right =
-		engine.get_ecs().get_rotation(engine.get_camera().focus_obj->get_id()) * Maths::right_vec;
+		engine.get_ecs().transforms().get_rotation(engine.get_camera().focus_obj->get_id()) * Maths::right_vec;
 	EXPECT_TRUE(glm_equal(
 		engine.get_camera().get_focus(),
-		engine.get_ecs().get_position(player.get_id()) + definition.camera_focus_offset
+		engine.get_ecs().transforms().get_position(player.get_id()) + definition.camera_focus_offset
 			+ camera_right * definition.camera_horizontal_offset));
 }
 
-TEST_F(GameEngineTests, noclip_command_toggles_only_the_active_player_and_validates_arguments)
+TEST_F(PlayerGameEngineTests, noclip_command_toggles_only_the_active_player_and_validates_arguments)
 {
 	auto& first = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	auto& second = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
-	engine.get_ecs().add_character_controller(first.get_id());
-	engine.get_ecs().add_character_controller(second.get_id());
+	engine.get_ecs().physics().add_character_controller(first.get_id());
+	engine.get_ecs().physics().add_character_controller(second.get_id());
 
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "No active player.");
-	EXPECT_FALSE(engine.get_ecs().is_character_noclip(first.get_id()));
-	EXPECT_FALSE(engine.get_ecs().is_character_noclip(second.get_id()));
+	EXPECT_FALSE(engine.get_ecs().physics().is_character_noclip(first.get_id()));
+	EXPECT_FALSE(engine.get_ecs().physics().is_character_noclip(second.get_id()));
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip on"), "Usage: noclip");
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	ASSERT_EQ(engine.get_active_player(), &first);
+	ASSERT_EQ(players.get_active_player(), &first);
 	const auto help = engine.get_commands().execute(engine, "help");
 	EXPECT_NE(help.find("noclip - Toggle active-player collision and gravity"), std::string::npos);
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "Noclip enabled.");
-	EXPECT_TRUE(engine.get_ecs().is_character_noclip(first.get_id()));
-	EXPECT_FALSE(engine.get_ecs().is_character_noclip(second.get_id()));
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_noclip(first.get_id()));
+	EXPECT_FALSE(engine.get_ecs().physics().is_character_noclip(second.get_id()));
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip extra"), "Usage: noclip");
-	EXPECT_TRUE(engine.get_ecs().is_character_noclip(first.get_id()));
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_noclip(first.get_id()));
 
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	ASSERT_EQ(engine.get_active_player(), &second);
+	ASSERT_EQ(players.get_active_player(), &second);
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "Noclip enabled.");
-	EXPECT_TRUE(engine.get_ecs().is_character_noclip(first.get_id()));
-	EXPECT_TRUE(engine.get_ecs().is_character_noclip(second.get_id()));
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_noclip(first.get_id()));
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_noclip(second.get_id()));
 	EXPECT_EQ(engine.get_commands().execute(engine, "noclip"), "Noclip disabled.");
-	EXPECT_TRUE(engine.get_ecs().is_character_noclip(first.get_id()));
-	EXPECT_FALSE(engine.get_ecs().is_character_noclip(second.get_id()));
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_noclip(first.get_id()));
+	EXPECT_FALSE(engine.get_ecs().physics().is_character_noclip(second.get_id()));
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_controller_in_three_dimensions_without_gravity)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_controller_in_three_dimensions_without_gravity)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
 	auto& player = engine.spawn_object<PlayerCharacter>(definition);
-	engine.get_ecs().add_character_controller(player.get_id());
+	engine.get_ecs().physics().add_character_controller(player.get_id());
 	engine.get_camera().look_at(Maths::forward_vec, { 0.0f, 0.0f, -2.0f });
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	engine.get_ecs().set_character_noclip(player.get_id(), true);
+	engine.get_ecs().physics().set_character_noclip(player.get_id(), true);
 	engine.key_callback({ GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.key_callback({ GLFW_KEY_SPACE, EKeyModifier::NONE, EInputAction::PRESS });
 
 	for (int frame = 0; frame < 30; ++frame)
 		engine.main_loop(1.0f / 60.0f);
 
-	const glm::vec3 position = engine.get_ecs().get_position(player.get_id());
+	const glm::vec3 position = engine.get_ecs().transforms().get_position(player.get_id());
 	EXPECT_GT(position.z, 0.5f);
 	EXPECT_GT(position.y, 0.5f);
-	EXPECT_FALSE(engine.get_ecs().is_character_grounded(player.get_id()));
-	EXPECT_FALSE(engine.get_ecs().launch_character(player.get_id(), definition.jump_speed));
+	EXPECT_FALSE(engine.get_ecs().physics().is_character_grounded(player.get_id()));
+	EXPECT_FALSE(engine.get_ecs().physics().launch_character(player.get_id(), definition.jump_speed));
 }
 
-TEST_F(GameEngineTests, noclip_forward_movement_follows_camera_pitch)
+TEST_F(PlayerGameEngineTests, noclip_forward_movement_follows_camera_pitch)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
 	auto& player = engine.spawn_object<PlayerCharacter>(definition);
-	engine.get_ecs().add_character_controller(player.get_id());
+	engine.get_ecs().physics().add_character_controller(player.get_id());
 	engine.get_camera().look_at({ 0.0f, 2.0f, 5.0f }, Maths::zero_vec);
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
 	player.set_noclip_enabled(engine.get_ecs(), true);
@@ -820,26 +828,26 @@ TEST_F(GameEngineTests, noclip_forward_movement_follows_camera_pitch)
 	for (int frame = 0; frame < 30; ++frame)
 		engine.main_loop(1.0f / 60.0f);
 
-	const glm::vec3 position = engine.get_ecs().get_position(player.get_id());
+	const glm::vec3 position = engine.get_ecs().transforms().get_position(player.get_id());
 	EXPECT_GT(position.y, 0.2f);
 	EXPECT_GT(position.z, 0.5f);
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_controller_down_with_left_control)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_controller_down_with_left_control)
 {
 	auto& player = engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
-	engine.get_ecs().add_character_controller(player.get_id());
+	engine.get_ecs().physics().add_character_controller(player.get_id());
 	engine.key_callback({ GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS });
-	engine.get_ecs().set_character_noclip(player.get_id(), true);
+	engine.get_ecs().physics().set_character_noclip(player.get_id(), true);
 	engine.key_callback({ GLFW_KEY_LEFT_CONTROL, EKeyModifier::NONE, EInputAction::PRESS });
 
 	for (int frame = 0; frame < 30; ++frame)
 		engine.main_loop(1.0f / 60.0f);
 
-	EXPECT_LT(engine.get_ecs().get_position(player.get_id()).y, -0.5f);
+	EXPECT_LT(engine.get_ecs().transforms().get_position(player.get_id()).y, -0.5f);
 }
 
-TEST_F(GameEngineTests, noclip_input_moves_a_player_without_a_controller_in_three_dimensions)
+TEST_F(PlayerGameEngineTests, noclip_input_moves_a_player_without_a_controller_in_three_dimensions)
 {
 	PlayerDefinition definition;
 	definition.movement_speed = 2.0f;
@@ -852,15 +860,15 @@ TEST_F(GameEngineTests, noclip_input_moves_a_player_without_a_controller_in_thre
 
 	engine.main_loop(0.5f);
 
-	const glm::vec3 position = engine.get_ecs().get_position(player.get_id());
+	const glm::vec3 position = engine.get_ecs().transforms().get_position(player.get_id());
 	EXPECT_GT(position.z, 0.5f);
 	EXPECT_GT(position.y, 0.5f);
 }
 
-TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_after_stepping_off)
+TEST_F(PlayerGameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_after_stepping_off)
 {
 	const auto& floor = engine.spawn_object<Object>();
-	engine.get_ecs().add_rigid_body(floor.get_id(), RigidBodyDefinition{
+	engine.get_ecs().physics().add_rigid_body(floor.get_id(), RigidBodyDefinition{
 		.shape = TriangleMeshPhysicsShape{
 			.vertices = {
 				{ -4.0f, 0.0f, -4.0f }, { -4.0f, 0.0f, 4.0f },
@@ -871,7 +879,7 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	PlayerDefinition definition;
 	definition.animation_transition_secs = 0.0f;
 	auto& player = engine.spawn_object<PlayerCharacter>(definition);
-	engine.get_ecs().add_character_controller(player.get_id(), CharacterControllerDefinition{
+	engine.get_ecs().physics().add_character_controller(player.get_id(), CharacterControllerDefinition{
 		.radius = definition.capsule_radius,
 		.height = 1.9f,
 		.max_slope_angle = glm::radians(45.0f),
@@ -881,9 +889,9 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 
 	Bone root;
 	root.name = "Root";
-	const SkeletonID skeleton = engine.get_ecs().add_skeleton({ root });
+	const SkeletonID skeleton = engine.get_ecs().skeletons().add_skeleton({ root });
 	const auto rig = make_skeletal_rig_signature(
-		engine.get_ecs().get_skeletal_component(skeleton).get_bones());
+		engine.get_ecs().skeletons().get_skeletal_component(skeleton).get_bones());
 	const auto add_clip = [&](const std::string& name, const float duration) {
 		BoneAnimation animation;
 		animation.animation_start_secs = 0.0f;
@@ -891,7 +899,7 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 		animation.translation_track.keys = {
 			{ 0.0f, glm::vec3(0.0f) }, { duration, glm::vec3(0.0f) },
 		};
-		return engine.get_ecs().add_skeletal_animation(name, { animation }, rig);
+		return engine.get_ecs().animations().add_skeletal_animation(name, { animation }, rig);
 	};
 	const AnimationID idle = add_clip("NeutralIdle", 0.2f);
 	const AnimationID jump = add_clip("NeutralJump", 2.0f);
@@ -916,10 +924,10 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	engine.set_game_mode(EGameMode::NORMAL);
 
 	engine.main_loop(1.0f / 60.0f);
-	ASSERT_TRUE(engine.get_ecs().is_character_grounded(player.get_id()));
+	ASSERT_TRUE(engine.get_ecs().physics().is_character_grounded(player.get_id()));
 	player.request_jump();
 	engine.main_loop(1.0f / 60.0f);
-	auto playback = engine.get_ecs().get_animation_playback(skeleton);
+	auto playback = engine.get_ecs().animations().get_animation_playback(skeleton);
 	ASSERT_TRUE(playback.has_value());
 	EXPECT_EQ(playback->animation_id, jump);
 	EXPECT_FALSE(playback->looping);
@@ -930,7 +938,7 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	for (int frame = 0; frame < 180; ++frame)
 	{
 		engine.main_loop(1.0f / 60.0f);
-		playback = engine.get_ecs().get_animation_playback(skeleton);
+		playback = engine.get_ecs().animations().get_animation_playback(skeleton);
 		ASSERT_TRUE(playback.has_value());
 		if (playback->animation_id == fall)
 			saw_fall = playback->looping;
@@ -951,7 +959,7 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	for (int frame = 0; frame < 90; ++frame)
 	{
 		engine.main_loop(1.0f / 60.0f);
-		playback = engine.get_ecs().get_animation_playback(skeleton);
+		playback = engine.get_ecs().animations().get_animation_playback(skeleton);
 		ASSERT_TRUE(playback.has_value());
 		if (playback->animation_id == fall && playback->looping)
 		{
@@ -962,10 +970,10 @@ TEST_F(GameEngineTests, player_controller_jumps_falls_lands_resumes_and_falls_af
 	EXPECT_TRUE(saw_step_off_fall);
 }
 
-TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_during_controller_motion)
+TEST_F(PlayerGameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_during_controller_motion)
 {
 	const auto& floor = engine.spawn_object<Object>();
-	engine.get_ecs().add_rigid_body(floor.get_id(), RigidBodyDefinition{
+	engine.get_ecs().physics().add_rigid_body(floor.get_id(), RigidBodyDefinition{
 		.shape = TriangleMeshPhysicsShape{
 			.vertices = {
 				{ -10.0f, 0.0f, -10.0f }, { -10.0f, 0.0f, 10.0f },
@@ -978,7 +986,7 @@ TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_d
 	auto& player = engine.spawn_object<PlayerCharacter>(definition);
 	engine.attach_renderable(
 		player.get_id(), Renderable::make_default(engine.get_ecs()));
-	engine.get_ecs().add_character_controller(player.get_id(), CharacterControllerDefinition{
+	engine.get_ecs().physics().add_character_controller(player.get_id(), CharacterControllerDefinition{
 		.radius = definition.capsule_radius,
 		.height = 1.9f,
 		.max_slope_angle = glm::radians(45.0f),
@@ -1012,30 +1020,30 @@ TEST_F(GameEngineTests, normal_mode_follow_camera_tracks_completed_player_pose_d
 		engine.main_loop(1.0f / 60.0f);
 		expect_camera_focus_to_match_completed_player_pose();
 	}
-	ASSERT_TRUE(engine.get_ecs().is_character_grounded(player.get_id()));
-	const glm::vec3 takeoff_position = engine.get_ecs().get_position(player.get_id());
+	ASSERT_TRUE(engine.get_ecs().physics().is_character_grounded(player.get_id()));
+	const glm::vec3 takeoff_position = engine.get_ecs().transforms().get_position(player.get_id());
 
 	engine.key_callback({ GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.key_callback({ GLFW_KEY_SPACE, EKeyModifier::NONE, EInputAction::PRESS });
 	engine.main_loop(0.0f);
 	expect_camera_focus_to_match_completed_player_pose();
-	float maximum_height = engine.get_ecs().get_position(player.get_id()).y;
+	float maximum_height = engine.get_ecs().transforms().get_position(player.get_id()).y;
 	constexpr std::array frame_deltas{ 1.0f / 120.0f, 1.0f / 60.0f, 1.0f / 40.0f };
 	for (int frame = 0; frame < 120; ++frame)
 	{
 		engine.main_loop(frame_deltas[static_cast<size_t>(frame) % frame_deltas.size()]);
-		maximum_height = std::max(maximum_height, engine.get_ecs().get_position(player.get_id()).y);
+		maximum_height = std::max(maximum_height, engine.get_ecs().transforms().get_position(player.get_id()).y);
 		expect_camera_focus_to_match_completed_player_pose();
 	}
 	engine.main_loop(0.0f);
 	expect_camera_focus_to_match_completed_player_pose();
 
 	EXPECT_GT(maximum_height, takeoff_position.y + 0.5f);
-	EXPECT_GT(engine.get_ecs().get_position(player.get_id()).z, takeoff_position.z + 0.5f);
-	EXPECT_TRUE(engine.get_ecs().is_character_grounded(player.get_id()));
+	EXPECT_GT(engine.get_ecs().transforms().get_position(player.get_id()).z, takeoff_position.z + 0.5f);
+	EXPECT_TRUE(engine.get_ecs().physics().is_character_grounded(player.get_id()));
 }
 
-TEST_F(GameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
+TEST_F(PlayerGameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -1051,7 +1059,7 @@ TEST_F(GameEngineTests, player_rotation_does_not_rotate_the_follow_camera)
 	EXPECT_TRUE(glm_equal(moved_direction, initial_direction));
 }
 
-TEST_F(GameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
+TEST_F(PlayerGameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -1071,7 +1079,7 @@ TEST_F(GameEngineTests, normal_mode_orbits_camera_without_a_mouse_button)
 		glm::dot(rotated_direction, initial_direction), -1.0f, 1.0f)), 0.2f);
 }
 
-TEST_F(GameEngineTests, released_cursor_does_not_orbit_the_follow_camera)
+TEST_F(PlayerGameEngineTests, released_cursor_does_not_orbit_the_follow_camera)
 {
 	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.get_camera().look_at(Maths::zero_vec, { 0.0f, 2.0f, -5.0f });
@@ -1098,9 +1106,9 @@ TEST_F(GameEngineTests, spawn_cubemap_creates_a_generic_object)
 	const auto object = std::ranges::find_if(engine.get_objects(), [](const auto& entry) {
 		return !entry.second->is_transient();
 	})->second;
-	const auto renderable_ids = engine.get_ecs().get_renderable_ids(object->get_id());
+	const auto renderable_ids = engine.get_ecs().renderables().get_renderable_ids(object->get_id());
 	ASSERT_EQ(renderable_ids.size(), 1);
-	const auto& renderable = engine.get_ecs().get_renderable(renderable_ids.front()).renderable;
+	const auto& renderable = engine.get_ecs().renderables().get_renderable(renderable_ids.front()).renderable;
 	EXPECT_EQ(renderable.pipeline_render_type, ERenderType::CUBEMAP);
 	EXPECT_EQ(renderable.material_owners.size(), 6);
 	EXPECT_FALSE(renderable.casts_shadow);
@@ -1120,9 +1128,9 @@ TEST_F(GameEngineTests, app_skybox_does_not_use_engine_precomputed_environment)
 	const auto object = std::ranges::find_if(engine.get_objects(), [](const auto& entry) {
 		return !entry.second->is_transient();
 	})->second;
-	const auto renderable_ids = engine.get_ecs().get_renderable_ids(object->get_id());
+	const auto renderable_ids = engine.get_ecs().renderables().get_renderable_ids(object->get_id());
 	ASSERT_EQ(renderable_ids.size(), 1);
-	const auto& renderable = engine.get_ecs().get_renderable(renderable_ids.front()).renderable;
+	const auto& renderable = engine.get_ecs().renderables().get_renderable(renderable_ids.front()).renderable;
 	EXPECT_FALSE(renderable.environment_lighting_asset.has_value());
 }
 
@@ -1140,26 +1148,23 @@ TEST_F(GameEngineTests, model_spawner_imports_each_mesh_node_as_clickable)
 
 	for (const ObjectID object_id : spawned)
 	{
-		const auto renderable_ids = engine.get_ecs().get_renderable_ids(object_id);
+		const auto renderable_ids = engine.get_ecs().renderables().get_renderable_ids(object_id);
 		ASSERT_EQ(renderable_ids.size(), 1u);
 		const auto& renderable = engine.get_ecs()
-			.get_renderable(renderable_ids.front()).renderable;
-		const auto& pick_data = renderable.mesh_owner->get().get_pick_data();
-		ASSERT_TRUE(pick_data.has_triangles());
-		const auto& triangle = pick_data.get_triangles().front();
-		const auto& positions = pick_data.get_positions();
+			.renderables().get_renderable(renderable_ids.front()).renderable;
+		const Mesh& mesh = renderable.mesh_owner->get();
+		const auto& indices = mesh.get_indices();
+		ASSERT_GE(indices.size(), 3u);
+		const auto positions = mesh.copy_positions();
 		const glm::mat4 model_transform = renderable.get_model_transform(
-			engine.get_ecs().get_maths_transform(object_id).get_mat4());
-		const glm::vec3 a = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[0]], 1.0f));
-		const glm::vec3 b = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[1]], 1.0f));
-		const glm::vec3 c = glm::vec3(
-			model_transform * glm::vec4(positions[triangle.vertices[2]], 1.0f));
+			engine.get_ecs().transforms().get_maths_transform(object_id).get_mat4());
+		const glm::vec3 a = glm::vec3(model_transform * glm::vec4(positions[indices[0]], 1.0f));
+		const glm::vec3 b = glm::vec3(model_transform * glm::vec4(positions[indices[1]], 1.0f));
+		const glm::vec3 c = glm::vec3(model_transform * glm::vec4(positions[indices[2]], 1.0f));
 		const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a));
 		const glm::vec3 centre = (a + b + c) / 3.0f;
 
-		const auto clicked = engine.get_ecs().check_any_entity_clicked(
+		const auto clicked = engine.get_ecs().clickables().check_any_entity_clicked(
 			Maths::Ray(centre + normal, -normal));
 		ASSERT_TRUE(clicked.bCollided);
 		EXPECT_EQ(clicked.id, object_id);
@@ -1182,10 +1187,10 @@ TEST_F(GameEngineTests, object_spawner_creates_a_clickable_textured_pbr_cube)
 		return !entry.second->is_transient();
 	});
 	ASSERT_NE(object, engine.get_objects().end());
-	const auto renderable_ids = engine.get_ecs().get_renderable_ids(object->first);
+	const auto renderable_ids = engine.get_ecs().renderables().get_renderable_ids(object->first);
 	ASSERT_EQ(renderable_ids.size(), 1u);
 	const auto& renderable = engine.get_ecs()
-		.get_renderable(renderable_ids.front()).renderable;
+		.renderables().get_renderable(renderable_ids.front()).renderable;
 	EXPECT_EQ(renderable.pipeline_render_type, ERenderType::STANDARD);
 	EXPECT_NE(dynamic_cast<const TexMesh*>(&renderable.mesh_owner->get()), nullptr);
 	const auto& material = dynamic_cast<const PbrMaterial&>(
@@ -1198,7 +1203,7 @@ TEST_F(GameEngineTests, object_spawner_creates_a_clickable_textured_pbr_cube)
 	EXPECT_EQ(texture.semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(texture.source, "engine/object_spawner/checkerboard");
 
-	const auto clicked = engine.get_ecs().check_any_entity_clicked(
+	const auto clicked = engine.get_ecs().clickables().check_any_entity_clicked(
 		Maths::Ray(glm::vec3(0.0f, 0.0f, -2.0f), Maths::forward_vec));
 	ASSERT_TRUE(clicked.bCollided);
 	EXPECT_EQ(clicked.id, object->first);
@@ -1209,13 +1214,13 @@ TEST_F(GameEngineTests, scene_round_trips_generated_mesh_and_pbr_material)
 	const glm::vec4 base_color(0.2f, 0.3f, 0.4f, 1.0f);
 	constexpr float metallic = 0.6f;
 	constexpr float roughness = 0.25f;
-	auto original_owner = engine.get_ecs().get_material_system().add(
+	auto original_owner = engine.get_ecs().materials().add(
 		std::make_unique<PbrMaterial>(base_color, metallic, roughness));
-	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::cube());
+	auto mesh_owner = engine.get_ecs().meshes().add(MeshFactory::cube());
 	Renderable renderable{ .pipeline_render_type = ERenderType::COLOR,
 		.mesh_owner = mesh_owner, .material_owners = { original_owner } };
 	auto& object = spawn_renderable_object(engine, renderable);
-	engine.get_ecs().add_mesh_collider(object.get_id());
+	engine.get_ecs().add_mesh_query_body(object.get_id());
 	const auto object_id = object.get_id();
 	const std::string save_name = "krisp_scene_material_test";
 	const auto path = save_path(save_name);
@@ -1226,7 +1231,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_mesh_and_pbr_material)
 		return entry.path().extension() == ".dat";
 	}), 1);
 	engine.load_scene(save_name);
-	const auto& restored = engine.get_ecs().get_renderable(
+	const auto& restored = engine.get_ecs().renderables().get_renderable(
 		only_renderable_id(engine, object_id)).renderable;
 	const auto& restored_mesh = dynamic_cast<const ColorMesh&>(restored.mesh_owner->get());
 	const auto& restored_material = dynamic_cast<const PbrMaterial&>(restored.material_owners[0]->get());
@@ -1234,7 +1239,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_mesh_and_pbr_material)
 	EXPECT_EQ(restored_material.data.base_color_factor, base_color);
 	EXPECT_EQ(restored_material.data.metallic_factor, metallic);
 	EXPECT_EQ(restored_material.data.roughness_factor, roughness);
-	EXPECT_NE(engine.get_ecs().get_collider(object_id), nullptr);
+	EXPECT_TRUE(engine.get_ecs().physics().has_rigid_body(object_id));
 	std::filesystem::remove_all(path);
 }
 
@@ -1249,8 +1254,8 @@ TEST_F(GameEngineTests, replaces_a_pbr_material_as_an_immutable_renderable_updat
 		original, base_color, 0.6f, 0.25f);
 
 	EXPECT_NE(replacement, original);
-	EXPECT_FALSE(engine.get_ecs().has_renderable(original));
-	const auto& updated = engine.get_ecs().get_renderable(replacement).renderable;
+	EXPECT_FALSE(engine.get_ecs().renderables().has_renderable(original));
+	const auto& updated = engine.get_ecs().renderables().get_renderable(replacement).renderable;
 	ASSERT_EQ(updated.material_owners.size(), 1);
 	const auto& material = dynamic_cast<const PbrMaterial&>(
 		updated.material_owners.front()->get());
@@ -1261,10 +1266,10 @@ TEST_F(GameEngineTests, replaces_a_pbr_material_as_an_immutable_renderable_updat
 
 TEST_F(GameEngineTests, pbr_edit_clones_a_shared_material_for_only_the_selected_mesh)
 {
-	auto shared_material = engine.get_ecs().get_material_system().add(
+	auto shared_material = engine.get_ecs().materials().add(
 		std::make_unique<PbrMaterial>(
 			glm::vec4(0.3f, 0.4f, 0.5f, 1.0f), 0.2f, 0.8f));
-	auto shared_mesh = engine.get_ecs().get_mesh_system().add(MeshFactory::cube());
+	auto shared_mesh = engine.get_ecs().meshes().add(MeshFactory::cube());
 	const Renderable template_renderable{
 		.pipeline_render_type = ERenderType::COLOR,
 		.mesh_owner = shared_mesh,
@@ -1286,8 +1291,8 @@ TEST_F(GameEngineTests, pbr_edit_clones_a_shared_material_for_only_the_selected_
 		});
 
 	const auto& edited = dynamic_cast<const PbrMaterial&>(engine.get_ecs()
-		.get_renderable(edited_id).renderable.material_owners.front()->get());
-	const auto& untouched_renderable = engine.get_ecs().get_renderable(untouched_id).renderable;
+		.renderables().get_renderable(edited_id).renderable.material_owners.front()->get());
+	const auto& untouched_renderable = engine.get_ecs().renderables().get_renderable(untouched_id).renderable;
 	const auto& untouched = dynamic_cast<const PbrMaterial&>(
 		untouched_renderable.material_owners.front()->get());
 	EXPECT_NE(edited.get_id(), shared_material->get_id());
@@ -1310,7 +1315,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 	const RenderableID imported = engine.attach_renderable(
 		object_id, std::move(loaded.meshes.front().renderables.front()));
 	const auto& imported_material = dynamic_cast<const PbrMaterial&>(
-		engine.get_ecs().get_renderable(imported).renderable.material_owners.front()->get());
+		engine.get_ecs().renderables().get_renderable(imported).renderable.material_owners.front()->get());
 
 	const RenderableID edited = engine.set_renderable_pbr_material(imported, PbrMaterialEdit{
 		.base_color_factor = imported_material.data.base_color_factor,
@@ -1328,7 +1333,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 		},
 	});
 	const auto* saved_override = engine.get_ecs().provenance().material_override(
-		engine.get_ecs().get_renderable(edited).renderable.material_owners.front()->get_id());
+		engine.get_ecs().renderables().get_renderable(edited).renderable.material_owners.front()->get_id());
 	ASSERT_NE(saved_override, nullptr);
 	EXPECT_FALSE(saved_override->base_color_factor.has_value());
 	ASSERT_TRUE(saved_override->roughness_factor.has_value());
@@ -1350,7 +1355,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 	const auto path = save_path(save_name);
 	engine.save_scene(save_name);
 	engine.load_scene(save_name);
-	const auto& restored_renderable = engine.get_ecs().get_renderable(
+	const auto& restored_renderable = engine.get_ecs().renderables().get_renderable(
 		only_renderable_id(engine, object_id)).renderable;
 	const auto& restored = dynamic_cast<const PbrMaterial&>(
 		restored_renderable.material_owners.front()->get());
@@ -1382,7 +1387,7 @@ TEST_F(GameEngineTests, reverting_an_imported_factor_removes_the_sparse_override
 	const RenderableID imported = engine.attach_renderable(
 		object.get_id(), std::move(loaded.meshes.front().renderables.front()));
 	const auto& source = dynamic_cast<const PbrMaterial&>(
-		engine.get_ecs().get_renderable(imported).renderable.material_owners.front()->get());
+		engine.get_ecs().renderables().get_renderable(imported).renderable.material_owners.front()->get());
 	const auto source_data = source.data;
 	const RenderableID changed = engine.set_renderable_pbr_material(imported, PbrMaterialEdit{
 		.base_color_factor = source_data.base_color_factor,
@@ -1397,7 +1402,7 @@ TEST_F(GameEngineTests, reverting_an_imported_factor_removes_the_sparse_override
 		.normal_scale = source_data.normal_scale,
 	});
 	const auto* material_override = engine.get_ecs().provenance().material_override(
-		engine.get_ecs().get_renderable(reverted).renderable.material_owners.front()->get_id());
+		engine.get_ecs().renderables().get_renderable(reverted).renderable.material_owners.front()->get_id());
 	ASSERT_NE(material_override, nullptr);
 	EXPECT_FALSE(material_override->roughness_factor.has_value());
 }
@@ -1420,7 +1425,7 @@ TEST_F(GameEngineTests, scene_round_trips_distinct_semantics_for_one_gltf_textur
 
 	engine.save_scene(save_name);
 	engine.load_scene(save_name);
-	const auto& restored = engine.get_ecs().get_renderable(
+	const auto& restored = engine.get_ecs().renderables().get_renderable(
 		only_renderable_id(engine, object_id)).renderable;
 	const auto& pbr = dynamic_cast<const PbrMaterial&>(
 		restored.material_owners.front()->get());
@@ -1455,7 +1460,7 @@ TEST_F(GameEngineTests, scene_round_trips_replaced_imported_texture_override)
 	const RenderableID imported = engine.attach_renderable(
 		object_id, std::move(loaded.meshes.front().renderables.front()));
 	const auto& imported_material = dynamic_cast<const PbrMaterial&>(
-		engine.get_ecs().get_renderable(imported).renderable.material_owners.front()->get());
+		engine.get_ecs().renderables().get_renderable(imported).renderable.material_owners.front()->get());
 	engine.set_renderable_pbr_material(imported, PbrMaterialEdit{
 		.base_color_factor = imported_material.data.base_color_factor,
 		.metallic_factor = imported_material.data.metallic_factor,
@@ -1471,7 +1476,7 @@ TEST_F(GameEngineTests, scene_round_trips_replaced_imported_texture_override)
 
 	engine.save_scene(save_name);
 	engine.load_scene(save_name);
-	const auto& restored = engine.get_ecs().get_renderable(
+	const auto& restored = engine.get_ecs().renderables().get_renderable(
 		only_renderable_id(engine, object_id)).renderable;
 	const auto& pbr = dynamic_cast<const PbrMaterial&>(
 		restored.material_owners.front()->get());
@@ -1518,7 +1523,7 @@ TEST_F(GameEngineTests, occlusion_texture_edits_share_packed_textures_and_clear)
 			.occlusion_texture = {
 				.action = PbrTextureEdit::Action::Replace, .source = "texture.jpg" },
 		});
-	const auto& edited_renderable = engine.get_ecs().get_renderable(edited).renderable;
+	const auto& edited_renderable = engine.get_ecs().renderables().get_renderable(edited).renderable;
 	const PbrMatGroup with_occlusion(edited_renderable.material_owners);
 	ASSERT_TRUE(with_occlusion.pbr().textures.occlusion.has_value());
 	EXPECT_EQ(with_occlusion.pbr().textures.occlusion->texture,
@@ -1529,7 +1534,7 @@ TEST_F(GameEngineTests, occlusion_texture_edits_share_packed_textures_and_clear)
 	const auto cleared = engine.set_renderable_pbr_material(edited, PbrMaterialEdit{
 		.occlusion_texture = { .action = PbrTextureEdit::Action::Clear },
 	});
-	const auto& cleared_renderable = engine.get_ecs().get_renderable(cleared).renderable;
+	const auto& cleared_renderable = engine.get_ecs().renderables().get_renderable(cleared).renderable;
 	const PbrMatGroup without_occlusion(cleared_renderable.material_owners);
 	EXPECT_FALSE(without_occlusion.pbr().textures.occlusion.has_value());
 	EXPECT_EQ(without_occlusion.pbr().data.texture_flags & SDS::PBR_OCCLUSION_TEXTURE, 0u);
@@ -1562,7 +1567,7 @@ TEST_F(GameEngineTests, base_color_overlays_append_without_changing_other_pbr_pr
 			.emissive_texture = {
 				.action = PbrTextureEdit::Action::Replace, .source = "texture.jpg" },
 		});
-	const PbrMatGroup before(engine.get_ecs().get_renderable(edited).renderable.material_owners);
+	const PbrMatGroup before(engine.get_ecs().renderables().get_renderable(edited).renderable.material_owners);
 	const auto metallic_binding = before.pbr().textures.metallic_roughness;
 	const auto emissive_binding = before.pbr().textures.emissive;
 	const TextureCompositionOverlay overlay{
@@ -1572,8 +1577,8 @@ TEST_F(GameEngineTests, base_color_overlays_append_without_changing_other_pbr_pr
 	};
 	const auto first = engine.composite_renderable_base_color(edited, { overlay });
 	const auto second = engine.composite_renderable_base_color(first, { overlay });
-	EXPECT_FALSE(engine.get_ecs().has_renderable(first));
-	const auto& updated = engine.get_ecs().get_renderable(second).renderable;
+	EXPECT_FALSE(engine.get_ecs().renderables().has_renderable(first));
+	const auto& updated = engine.get_ecs().renderables().get_renderable(second).renderable;
 	const PbrMatGroup materials(updated.material_owners);
 	const auto& pbr = materials.pbr();
 	EXPECT_EQ(updated.get_mesh_id(), mesh_id);
@@ -1607,25 +1612,25 @@ TEST_F(GameEngineTests, base_color_overlays_append_without_changing_other_pbr_pr
 		std::vector<TextureCompositionOverlay>(CSTS::MAX_TEXTURE_COMPOSITION_LAYERS, overlay)),
 		std::invalid_argument);
 	EXPECT_EQ(only_renderable_id(engine, object.get_id()), second);
-	EXPECT_EQ(engine.get_ecs().get_renderable(second).renderable.material_owners.front()->get_id(),
+	EXPECT_EQ(engine.get_ecs().renderables().get_renderable(second).renderable.material_owners.front()->get_id(),
 		pbr.get_id());
 
 	const auto composition_id = composition.get_id();
 	const auto factor_edited = engine.set_renderable_pbr_material(
 		second, glm::vec4(1.0f), 0.2f, 0.5f);
-	const PbrMatGroup factor_materials(engine.get_ecs().get_renderable(factor_edited).renderable.material_owners);
+	const PbrMatGroup factor_materials(engine.get_ecs().renderables().get_renderable(factor_edited).renderable.material_owners);
 	EXPECT_EQ(factor_materials.pbr().textures.base_color->texture, composition_id);
 	const auto replaced = engine.set_renderable_pbr_material(factor_edited, PbrMaterialEdit{
 		.base_color_texture = { .action = PbrTextureEdit::Action::Replace, .source = "texture.jpg" },
 	});
-	const PbrMatGroup replacement_materials(engine.get_ecs().get_renderable(replaced).renderable.material_owners);
+	const PbrMatGroup replacement_materials(engine.get_ecs().renderables().get_renderable(replaced).renderable.material_owners);
 	EXPECT_NE(dynamic_cast<const TextureMaterial*>(
 		&replacement_materials.texture_owner(*replacement_materials.pbr().textures.base_color)->get()), nullptr);
 	const auto recomposed = engine.composite_renderable_base_color(replaced, { overlay });
 	const auto cleared = engine.set_renderable_pbr_material(recomposed, PbrMaterialEdit{
 		.base_color_texture = { .action = PbrTextureEdit::Action::Clear },
 	});
-	const PbrMatGroup cleared_materials(engine.get_ecs().get_renderable(cleared).renderable.material_owners);
+	const PbrMatGroup cleared_materials(engine.get_ecs().renderables().get_renderable(cleared).renderable.material_owners);
 	EXPECT_FALSE(cleared_materials.pbr().textures.base_color.has_value());
 	EXPECT_THROW(engine.composite_renderable_base_color(cleared, { overlay }), std::invalid_argument);
 	EXPECT_EQ(only_renderable_id(engine, object.get_id()), cleared);
@@ -1642,14 +1647,14 @@ TEST_F(GameEngineTests, scene_round_trips_imported_pbr_base_color_overlays)
 			{ .texture_asset = "texture.jpg", .opacity = 0.4f },
 			{ .texture_asset = "texture.jpg", .centre = { 0.2f, 0.3f }, .opacity = 0.7f },
 		});
-	const auto& before = engine.get_ecs().get_renderable(replacement).renderable;
+	const auto& before = engine.get_ecs().renderables().get_renderable(replacement).renderable;
 	const PbrMatGroup before_materials(before.material_owners);
 	const auto base_sampler = before_materials.pbr().textures.base_color->sampler;
 	const std::string save_name = "krisp_scene_imported_overlay_test";
 	engine.save_scene(save_name);
 	engine.load_scene(save_name);
 
-	const auto& restored = engine.get_ecs().get_renderable(only_renderable_id(engine, object_id)).renderable;
+	const auto& restored = engine.get_ecs().renderables().get_renderable(only_renderable_id(engine, object_id)).renderable;
 	const PbrMatGroup materials(restored.material_owners);
 	const auto& pbr = materials.pbr();
 	ASSERT_TRUE(pbr.textures.base_color.has_value());
@@ -1694,7 +1699,7 @@ TEST_F(GameEngineTests, scene_load_replaces_renderable_identity_when_resources_a
 	engine.save_scene(save_name);
 
 	engine.load_scene(save_name);
-	const auto restored_ids = engine.get_ecs().get_renderable_ids(object_id);
+	const auto restored_ids = engine.get_ecs().renderables().get_renderable_ids(object_id);
 	ASSERT_EQ(restored_ids.size(), 1);
 	EXPECT_NE(restored_ids.front(), old_id);
 	EXPECT_NO_THROW(engine.main_loop(0.1f));
@@ -1715,14 +1720,14 @@ TEST_F(GameEngineTests, scene_round_trips_generated_texture_payload_and_metadata
 		std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
 		std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8} };
 	texture->data = std::make_unique<OwnedTextureData>(pixels);
-	auto texture_owner = engine.get_ecs().get_material_system().add(std::move(texture));
+	auto texture_owner = engine.get_ecs().materials().add(std::move(texture));
 	PbrMaterial::TextureSlots texture_slots{
 		.normal = PbrMaterial::TextureBinding{ texture_owner->get_id() },
 	};
-	auto pbr_owner = engine.get_ecs().get_material_system().add(
+	auto pbr_owner = engine.get_ecs().materials().add(
 		std::make_unique<PbrMaterial>(
 			glm::vec4(1.0f), 1.0f, 1.0f, texture_slots));
-	auto mesh_owner = engine.get_ecs().get_mesh_system().add(
+	auto mesh_owner = engine.get_ecs().meshes().add(
 		MeshFactory::cube(MeshFactory::EVertexType::TEXTURE));
 	Renderable renderable{ .pipeline_render_type = ERenderType::STANDARD,
 		.mesh_owner = mesh_owner, .material_owners = { pbr_owner, texture_owner } };
@@ -1737,7 +1742,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_texture_payload_and_metadata
 	}), 2);
 	engine.load_scene(save_name);
 	const auto& restored = dynamic_cast<const TextureMaterial&>(
-		engine.get_ecs().get_renderable(only_renderable_id(engine, object_id))
+		engine.get_ecs().renderables().get_renderable(only_renderable_id(engine, object_id))
 			.renderable.material_owners[1]->get());
 	EXPECT_EQ(restored.width, 2u);
 	EXPECT_EQ(restored.height, 1u);
@@ -1759,12 +1764,12 @@ TEST_F(GameEngineTests, scene_round_trips_generated_skinned_mesh)
 		vertex.bone_ids = glm::vec4(0.0f);
 		vertex.bone_weights = { 1.0f, 0.0f, 0.0f, 0.0f };
 	}
-	auto mesh = engine.get_ecs().get_mesh_system().add(
+	auto mesh = engine.get_ecs().meshes().add(
 		std::make_unique<SkinnedMesh>(vertices, VertexIndices{ 0, 1, 2 }));
-	auto material = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
+	auto material = engine.get_ecs().materials().add(std::make_unique<PbrMaterial>());
 	Bone bone;
 	bone.name = "root";
-	const auto skeleton = engine.get_ecs().add_skeleton({ bone });
+	const auto skeleton = engine.get_ecs().skeletons().add_skeleton({ bone });
 	Renderable renderable{ .pipeline_render_type = ERenderType::SKINNED_COLOR,
 		.mesh_owner = mesh, .material_owners = { material } };
 	auto& object = spawn_renderable_object(engine, std::move(renderable), skeleton);
@@ -1775,7 +1780,7 @@ TEST_F(GameEngineTests, scene_round_trips_generated_skinned_mesh)
 	engine.save_scene(save_name);
 	engine.load_scene(save_name);
 	const auto& restored = dynamic_cast<const SkinnedMesh&>(
-		engine.get_ecs().get_renderable(only_renderable_id(engine, object_id))
+		engine.get_ecs().renderables().get_renderable(only_renderable_id(engine, object_id))
 			.renderable.mesh_owner->get());
 	ASSERT_EQ(restored.get_vertices().size(), vertices.size());
 	EXPECT_EQ(restored.get_vertices()[2].pos, vertices[2].pos);
@@ -1787,7 +1792,9 @@ TEST_F(GameEngineTests, scene_load_is_visible_in_the_next_completed_snapshot)
 {
 	auto& object = engine.spawn_object<Object>();
 	const ObjectID object_id = object.get_id();
-	engine.get_ecs().add_collider(object_id, std::make_unique<BoxCollider>());
+	engine.get_ecs().physics().add_rigid_body(object_id, RigidBodyDefinition{
+		.participation = PhysicsParticipation::QueryOnly,
+	});
 	const std::string save_name = "krisp_scene_spawn_after_ecs_test";
 	const auto path = save_path(save_name);
 	engine.save_scene(save_name);
@@ -1796,8 +1803,8 @@ TEST_F(GameEngineTests, scene_load_is_visible_in_the_next_completed_snapshot)
 	engine.main_loop(0.1f);
 	std::filesystem::remove_all(path);
 
-	EXPECT_NE(engine.get_ecs().get_collider(object_id), nullptr);
-	EXPECT_TRUE(engine.get_ecs().get_renderable_ids(object_id).empty());
+	EXPECT_TRUE(engine.get_ecs().physics().has_rigid_body(object_id));
+	EXPECT_TRUE(engine.get_ecs().renderables().get_renderable_ids(object_id).empty());
 }
 
 TEST_F(GameEngineTests, scene_round_trips_imported_factor_material_by_provenance)
@@ -1824,11 +1831,11 @@ TEST_F(GameEngineTests, scene_round_trips_imported_factor_material_by_provenance
 	std::filesystem::remove_all(path);
 	const auto* restored = engine.get_object(object_id);
 	ASSERT_NE(restored, nullptr);
-	const auto restored_ids = engine.get_ecs().get_renderable_ids(restored->get_id());
+	const auto restored_ids = engine.get_ecs().renderables().get_renderable_ids(restored->get_id());
 	ASSERT_EQ(restored_ids.size(), 1);
-	const auto& restored_renderable = engine.get_ecs().get_renderable(restored_ids.front()).renderable;
-	EXPECT_TRUE(engine.get_ecs().get_mesh_system().contains(restored_renderable.get_mesh_id()));
-	EXPECT_TRUE(engine.get_ecs().get_material_system().contains(restored_renderable.get_material_id(0)));
+	const auto& restored_renderable = engine.get_ecs().renderables().get_renderable(restored_ids.front()).renderable;
+	EXPECT_TRUE(engine.get_ecs().meshes().contains(restored_renderable.get_mesh_id()));
+	EXPECT_TRUE(engine.get_ecs().materials().contains(restored_renderable.get_material_id(0)));
 }
 
 TEST_F(GameEngineTests, scene_round_trips_imported_skeleton_and_animation_by_provenance)
@@ -1845,7 +1852,7 @@ TEST_F(GameEngineTests, scene_round_trips_imported_skeleton_and_animation_by_pro
 	engine.attach_renderables(object.get_id(), model.meshes.front().renderables,
 		*model.meshes.front().skeleton_id);
 	const ObjectID object_id = object.get_id();
-	engine.get_ecs().play_animation(*model.meshes.front().skeleton_id, animations.animations.front(), true);
+	engine.get_ecs().animations().play_animation(*model.meshes.front().skeleton_id, animations.animations.front(), true);
 	const std::string save_name = "krisp_scene_imported_animation_test";
 	const auto path = save_path(save_name);
 
@@ -1859,11 +1866,11 @@ TEST_F(GameEngineTests, scene_round_trips_imported_skeleton_and_animation_by_pro
 	std::filesystem::remove_all(path);
 	const auto* restored = engine.get_object(object_id);
 	ASSERT_NE(restored, nullptr);
-	const auto restored_ids = engine.get_ecs().get_renderable_ids(restored->get_id());
+	const auto restored_ids = engine.get_ecs().renderables().get_renderable_ids(restored->get_id());
 	ASSERT_FALSE(restored_ids.empty());
-	const auto restored_skeleton = engine.get_ecs().get_renderable(restored_ids.front()).skeleton_id;
+	const auto restored_skeleton = engine.get_ecs().renderables().get_renderable(restored_ids.front()).skeleton_id;
 	ASSERT_TRUE(restored_skeleton);
-	EXPECT_NO_THROW(engine.get_ecs().get_skeletal_component(*restored_skeleton));
+	EXPECT_NO_THROW(engine.get_ecs().skeletons().get_skeletal_component(*restored_skeleton));
 }
 
 TEST_F(GameEngineTests, scene_round_trips_an_unbound_imported_skeleton)
@@ -1877,9 +1884,9 @@ TEST_F(GameEngineTests, scene_round_trips_an_unbound_imported_skeleton)
 	EXPECT_NO_THROW(engine.load_scene(save_name));
 	std::filesystem::remove_all(path);
 
-	const auto skeletons = engine.get_ecs().get_skeleton_ids();
+	const auto skeletons = engine.get_ecs().skeletons().get_skeleton_ids();
 	ASSERT_EQ(skeletons.size(), 1);
-	EXPECT_NO_THROW(engine.get_ecs().get_skeletal_component(skeletons.front()));
+	EXPECT_NO_THROW(engine.get_ecs().skeletons().get_skeletal_component(skeletons.front()));
 }
 
 TEST_F(GameEngineTests, scene_round_trips_looping_standalone_animation_by_provenance)
@@ -1895,16 +1902,16 @@ TEST_F(GameEngineTests, scene_round_trips_looping_standalone_animation_by_proven
 		engine.get_ecs(), "standalone_animation.gltf",
 		*model.meshes.front().skeleton_id);
 	ASSERT_FALSE(imported.animations.empty());
-	engine.get_ecs().play_animation(*model.meshes.front().skeleton_id, imported.animations.front(), true);
+	engine.get_ecs().animations().play_animation(*model.meshes.front().skeleton_id, imported.animations.front(), true);
 	const std::string save_name = "krisp_scene_standalone_animation_test";
 	const auto path = save_path(save_name);
 
 	engine.save_scene(save_name);
 	EXPECT_NO_THROW(engine.load_scene(save_name));
 	std::filesystem::remove_all(path);
-	const auto restored_ids = engine.get_ecs().get_renderable_ids(object_id);
+	const auto restored_ids = engine.get_ecs().renderables().get_renderable_ids(object_id);
 	ASSERT_FALSE(restored_ids.empty());
-	const auto restored_skeleton = engine.get_ecs().get_renderable(restored_ids.front()).skeleton_id;
+	const auto restored_skeleton = engine.get_ecs().renderables().get_renderable(restored_ids.front()).skeleton_id;
 	ASSERT_TRUE(restored_skeleton);
 	EXPECT_NO_THROW(engine.get_ecs().process(0.1f));
 }
@@ -1935,7 +1942,7 @@ TEST_F(GameEngineTests, scene_load_restores_camera_state)
 TEST_F(GameEngineTests, saving_a_gizmo_selection_keeps_it_and_omits_the_transient_parent)
 {
 	auto& object = engine.spawn_object<Object>();
-	engine.get_ecs().set_position(object.get_id(), { 2.0f, 3.0f, 4.0f });
+	engine.get_ecs().transforms().set_position(object.get_id(), { 2.0f, 3.0f, 4.0f });
 	const ObjectID object_id = object.get_id();
 	engine.get_gizmo().init();
 	engine.get_gizmo().select_object(&object);
@@ -1950,7 +1957,7 @@ TEST_F(GameEngineTests, saving_a_gizmo_selection_keeps_it_and_omits_the_transien
 	const auto* restored = engine.get_object(object_id);
 	ASSERT_NE(restored, nullptr);
 	EXPECT_TRUE(glm_equal(
-		engine.get_ecs().get_position(restored->get_id()),
+		engine.get_ecs().transforms().get_position(restored->get_id()),
 		glm::vec3(2.0f, 3.0f, 4.0f)));
 	EXPECT_FALSE(engine.get_gizmo().is_active());
 }
@@ -1978,29 +1985,22 @@ TEST_F(GameEngineTests, failed_scene_load_leaves_the_current_scene_intact)
 	EXPECT_THROW(engine.load_scene(save_name), SerializationError);
 	std::filesystem::remove_all(path);
 	EXPECT_NE(engine.get_object(current_id), nullptr);
-	EXPECT_EQ(engine.get_ecs().get_renderable_ids(current_id).size(), 1u);
+	EXPECT_EQ(engine.get_ecs().renderables().get_renderable_ids(current_id).size(), 1u);
 	EXPECT_EQ(engine.get_object(saved_id), nullptr);
 }
 
-TEST_F(GameEngineTests, reset_scene_reregisters_transient_gizmo_colliders)
+TEST_F(GameEngineTests, reset_scene_keeps_transient_gizmo_query_bodies)
 {
 	engine.get_gizmo().init();
-	const auto count_transient = [this]() {
-		return std::ranges::count_if(engine.get_ecs().get_all_colliders(), [](const auto& entry) {
-			return entry.second.persistence == ColliderPersistence::Transient;
+	const auto count_transient_bodies = [this]() {
+		return std::ranges::count_if(engine.get_objects(), [this](const auto& entry) {
+			return entry.second->is_transient() && engine.get_ecs().physics().has_rigid_body(entry.first);
 		});
 	};
 
-	EXPECT_EQ(count_transient(), 10);
-	for (const auto& [id, collider] : engine.get_ecs().get_all_colliders())
-		if (collider.persistence == ColliderPersistence::Transient)
-		{
-			const auto* helper = engine.get_object(id);
-			ASSERT_NE(helper, nullptr);
-			EXPECT_TRUE(helper->is_transient());
-		}
+	EXPECT_EQ(count_transient_bodies(), 10);
 	engine.reset_scene();
-	EXPECT_EQ(count_transient(), 10);
+	EXPECT_EQ(count_transient_bodies(), 10);
 }
 
 TEST_F(GameEngineTests, reset_scene_preserves_transient_helpers_and_removes_scene_objects)
@@ -2016,9 +2016,9 @@ TEST_F(GameEngineTests, reset_scene_preserves_transient_helpers_and_removes_scen
 		if (object->is_transient())
 		{
 			helpers.push_back(object.get());
-			for (const RenderableID id : engine.get_ecs().get_renderable_ids(object->get_id()))
+			for (const RenderableID id : engine.get_ecs().renderables().get_renderable_ids(object->get_id()))
 			{
-				const auto& renderable = engine.get_ecs().get_renderable(id).renderable;
+				const auto& renderable = engine.get_ecs().renderables().get_renderable(id).renderable;
 				helper_meshes.push_back(renderable.get_mesh_id());
 				const auto material_ids = renderable.get_material_ids();
 				helper_materials.insert(helper_materials.end(), material_ids.begin(), material_ids.end());
@@ -2034,9 +2034,9 @@ TEST_F(GameEngineTests, reset_scene_preserves_transient_helpers_and_removes_scen
 	for (const auto* helper : helpers)
 		EXPECT_EQ(engine.get_object(helper->get_id()), helper);
 	for (const MeshID mesh_id : helper_meshes)
-		EXPECT_TRUE(engine.get_ecs().get_mesh_system().contains(mesh_id));
+		EXPECT_TRUE(engine.get_ecs().meshes().contains(mesh_id));
 	for (const MaterialID material_id : helper_materials)
-		EXPECT_TRUE(engine.get_ecs().get_material_system().contains(material_id));
+		EXPECT_TRUE(engine.get_ecs().materials().contains(material_id));
 }
 
 TEST_F(GameEngineTests, scene_serialization_omits_transient_helpers)
@@ -2058,7 +2058,7 @@ TEST_F(GameEngineTests, scene_serialization_omits_transient_helpers)
 	EXPECT_EQ(std::ranges::find(keys, "materials"), keys.end());
 }
 
-TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_ecs_colliders)
+TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_query_bodies)
 {
 	auto& object = engine.spawn_object<Object>();
 	auto& gizmo = engine.get_gizmo();
@@ -2069,7 +2069,7 @@ TEST_F(GameEngineTests, gizmo_hit_testing_uses_registered_ecs_colliders)
 	EXPECT_TRUE(gizmo.check_collision(ray));
 }
 
-TEST_F(GameEngineTests, centre_cube_ecs_collider_preserves_corner_hit_region)
+TEST_F(GameEngineTests, centre_cube_query_body_preserves_corner_hit_region)
 {
 	auto& object = engine.spawn_object<Object>();
 	auto& gizmo = engine.get_gizmo();
@@ -2089,11 +2089,11 @@ TEST(GameEngineOwnershipTests, engines_have_isolated_ecs_instances)
 {
 	TestableGameEngine first;
 	TestableGameEngine second;
-	first.get_ecs().add_light_source(ObjectID::generate_new_id(), LightComponent{});
+	first.get_ecs().lights().add_light_source(ObjectID::generate_new_id(), LightComponent{});
 
 	EXPECT_NE(&first.get_ecs(), &second.get_ecs());
-	EXPECT_TRUE(first.get_ecs().has_light_source());
-	EXPECT_FALSE(second.get_ecs().has_light_source());
+	EXPECT_TRUE(first.get_ecs().lights().has_light_source());
+	EXPECT_FALSE(second.get_ecs().lights().has_light_source());
 }
 
 TEST_F(GameEngineTests, reset_scene_replaces_ecs_state_and_preserves_its_address)
@@ -2101,31 +2101,33 @@ TEST_F(GameEngineTests, reset_scene_replaces_ecs_state_and_preserves_its_address
 	ECS* const original_ecs = &engine.get_ecs();
 	auto& object = engine.spawn_object<Object>();
 	const ObjectID object_id = object.get_id();
-	engine.get_ecs().add_light_source(object.get_id(), LightComponent{});
-	engine.get_ecs().add_collider(object.get_id(), std::make_unique<BoxCollider>());
-	engine.get_ecs().add_rigid_body(object.get_id(), RigidBodyDefinition{
+	engine.get_ecs().lights().add_light_source(object.get_id(), LightComponent{});
+	engine.get_ecs().physics().add_rigid_body(object.get_id(), RigidBodyDefinition{
 		.motion = PhysicsMotionType::Dynamic,
 	});
-	engine.get_ecs().spawn_particle_emitter(object.get_id(), ParticleEmitterConfig{});
+	engine.get_ecs().particles().spawn_particle_emitter(object.get_id(), ParticleEmitterConfig{});
 	Bone root;
 	root.name = "Root";
-	const SkeletonID skeleton = engine.get_ecs().add_skeleton({ root });
-	const auto rig = make_skeletal_rig_signature(engine.get_ecs().get_skeletal_component(skeleton).get_bones());
-	engine.get_ecs().add_skeletal_animation("Idle", { BoneAnimation{} }, rig);
+	const SkeletonID skeleton = engine.get_ecs().skeletons().add_skeleton({ root });
+	const auto rig = make_skeletal_rig_signature(engine.get_ecs().skeletons().get_skeletal_component(skeleton).get_bones());
+	engine.get_ecs().animations().add_skeletal_animation("Idle", { BoneAnimation{} }, rig);
 
 	engine.reset_scene();
 
 	EXPECT_EQ(&engine.get_ecs(), original_ecs);
 	EXPECT_EQ(engine.get_object(object_id), nullptr);
-	EXPECT_FALSE(engine.get_ecs().has_light_source());
-	EXPECT_TRUE(engine.get_ecs().get_all_colliders().empty());
-	EXPECT_TRUE(engine.get_ecs().get_skeletal_animations().empty());
-	EXPECT_FALSE(engine.get_ecs().has_rigid_body(object_id));
+	EXPECT_FALSE(engine.get_ecs().lights().has_light_source());
+	EXPECT_TRUE(engine.get_ecs().animations().get_skeletal_animations().empty());
+	EXPECT_FALSE(engine.get_ecs().physics().has_rigid_body(object_id));
 	std::vector<SDS::ParticleInstanceData> particles;
-	engine.get_ecs().prepare_render_data(particles);
+	engine.get_ecs().particles().prepare_render_data(particles);
 	EXPECT_TRUE(particles.empty());
-	EXPECT_NO_THROW(engine.get_ecs().spawn_tileset(1, 1, 1.0f));
+	auto& tiles = engine.add_module<TilesModule>().tiles();
+	tiles.spawn_tileset(1, 1, 1.0f);
+	ASSERT_TRUE(tiles.get_tile_object(TileCoord(0, 0)));
 	engine.reset_scene();
+	EXPECT_FALSE(tiles.get_tile_object(TileCoord(0, 0)));
+	EXPECT_NO_THROW(tiles.spawn_tileset(1, 1, 1.0f));
 }
 
 TEST_F(GameEngineTests, main_loop)
@@ -2146,8 +2148,8 @@ TEST_F(GameEngineTests, spawning_and_deleting_objects)
 
 TEST_F(GameEngineTests, resource_cleanup)
 {
-	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
-	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
+	auto mesh_owner = engine.get_ecs().meshes().add(MeshFactory::icosahedron());
+	auto material_owner = engine.get_ecs().materials().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
 	const MaterialID material_id = material_owner->get_id();
 	Renderable renderable;
@@ -2164,17 +2166,17 @@ TEST_F(GameEngineTests, resource_cleanup)
 	engine.main_loop(1.0f);
 	engine.main_loop(1.0f);
 
-	EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
-	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_FALSE(engine.get_ecs().meshes().contains(mesh_id));
+	EXPECT_FALSE(engine.get_ecs().materials().contains(material_id));
 }
 
 TEST_F(GameEngineTests, dont_cleanup_resource_if_not_ready)
 {
-	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
-	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
+	auto mesh_owner = engine.get_ecs().meshes().add(MeshFactory::icosahedron());
+	auto material_owner = engine.get_ecs().materials().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
 	const MaterialID material_id = material_owner->get_id();
-	auto external_material_owner = engine.get_ecs().get_material_system().acquire(material_id);
+	auto external_material_owner = engine.get_ecs().materials().acquire(material_id);
 	Renderable renderable;
 	renderable.mesh_owner = mesh_owner;
 	renderable.material_owners = { material_owner };
@@ -2188,16 +2190,16 @@ TEST_F(GameEngineTests, dont_cleanup_resource_if_not_ready)
 	engine.main_loop(1.0f);
 	engine.main_loop(1.0f);
 
-	EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
-	EXPECT_TRUE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_FALSE(engine.get_ecs().meshes().contains(mesh_id));
+	EXPECT_TRUE(engine.get_ecs().materials().contains(material_id));
 	external_material_owner.reset();
-	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_FALSE(engine.get_ecs().materials().contains(material_id));
 }
 
 TEST_F(GameEngineTests, shared_renderable_resources_are_retained_for_each_spawned_object)
 {
-	auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
-	auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
+	auto mesh_owner = engine.get_ecs().meshes().add(MeshFactory::icosahedron());
+	auto material_owner = engine.get_ecs().materials().add(std::make_unique<PbrMaterial>());
 	const MeshID mesh_id = mesh_owner->get_id();
 	const MaterialID material_id = material_owner->get_id();
 	Renderable renderable{
@@ -2217,21 +2219,21 @@ TEST_F(GameEngineTests, shared_renderable_resources_are_retained_for_each_spawne
 
 	engine.delete_object(first_id);
 	engine.main_loop(1.0f);
-	EXPECT_TRUE(engine.get_ecs().get_mesh_system().contains(mesh_id));
-	EXPECT_TRUE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_TRUE(engine.get_ecs().meshes().contains(mesh_id));
+	EXPECT_TRUE(engine.get_ecs().materials().contains(material_id));
 
 	engine.delete_object(second_id);
 	engine.main_loop(1.0f);
-	EXPECT_TRUE(engine.get_ecs().get_mesh_system().contains(mesh_id));
-	EXPECT_TRUE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_TRUE(engine.get_ecs().meshes().contains(mesh_id));
+	EXPECT_TRUE(engine.get_ecs().materials().contains(material_id));
 	EXPECT_FALSE(mesh_lifetime.expired());
 	EXPECT_FALSE(material_lifetime.expired());
 
 	// The last frame containing the object remains available as "previous".
 	// Advancing once releases its immutable definition and retained assets.
 	engine.main_loop(1.0f);
-	EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
-	EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
+	EXPECT_FALSE(engine.get_ecs().meshes().contains(mesh_id));
+	EXPECT_FALSE(engine.get_ecs().materials().contains(material_id));
 	EXPECT_TRUE(mesh_lifetime.expired());
 	EXPECT_TRUE(material_lifetime.expired());
 }
@@ -2243,8 +2245,8 @@ TEST_F(GameEngineTests, deleting_multiple_objects_releases_each_resource)
 	std::vector<ObjectID> object_ids;
 	for (int i = 0; i < 2; ++i)
 	{
-		auto mesh_owner = engine.get_ecs().get_mesh_system().add(MeshFactory::icosahedron());
-		auto material_owner = engine.get_ecs().get_material_system().add(std::make_unique<PbrMaterial>());
+		auto mesh_owner = engine.get_ecs().meshes().add(MeshFactory::icosahedron());
+		auto material_owner = engine.get_ecs().materials().add(std::make_unique<PbrMaterial>());
 		mesh_ids.push_back(mesh_owner->get_id());
 		material_ids.push_back(material_owner->get_id());
 		Renderable renderable;
@@ -2259,9 +2261,9 @@ TEST_F(GameEngineTests, deleting_multiple_objects_releases_each_resource)
 	engine.main_loop(1.0f);
 
 	for (const auto mesh_id : mesh_ids)
-		EXPECT_FALSE(engine.get_ecs().get_mesh_system().contains(mesh_id));
+		EXPECT_FALSE(engine.get_ecs().meshes().contains(mesh_id));
 	for (const auto material_id : material_ids)
-		EXPECT_FALSE(engine.get_ecs().get_material_system().contains(material_id));
+		EXPECT_FALSE(engine.get_ecs().materials().contains(material_id));
 }
 
 TEST_F(GameEngineTests, deleting_object_during_skeletal_animation_is_safe)
@@ -2278,7 +2280,7 @@ TEST_F(GameEngineTests, deleting_object_during_skeletal_animation_is_safe)
 
 	auto& object = engine.spawn_object<Object>();
 	engine.attach_renderables(object.get_id(), model.meshes[0].renderables, *skeleton_id);
-	engine.get_ecs().play_animation(*skeleton_id, animations.animations[0], true);
+	engine.get_ecs().animations().play_animation(*skeleton_id, animations.animations[0], true);
 	engine.main_loop(0.1f);
 
 	engine.delete_object(object.get_id());
@@ -2305,8 +2307,8 @@ TEST(GameEngineScene, restores_physics_before_application_state_and_load_callbac
 			ball = ObjectID(in.read<uint64_t>("ball"));
 			score = in.read<int>("score");
 			EXPECT_NE(engine.get_object(ball), nullptr);
-			EXPECT_TRUE(engine.get_ecs().has_rigid_body(ball));
-			EXPECT_EQ(engine.get_ecs().get_linear_velocity(ball), glm::vec3(2.0f, 0.0f, 0.0f));
+			EXPECT_TRUE(engine.get_ecs().physics().has_rigid_body(ball));
+			EXPECT_EQ(engine.get_ecs().physics().get_linear_velocity(ball), glm::vec3(2.0f, 0.0f, 0.0f));
 			restored = true;
 		}
 		void on_scene_loaded(GameEngine& engine) override
@@ -2325,20 +2327,20 @@ TEST(GameEngineScene, restores_physics_before_application_state_and_load_callbac
 	object.set_name("Editable display label");
 	const auto id = object.get_id();
 	state.ball = id;
-	engine.get_ecs().add_rigid_body(id, RigidBodyDefinition{
+	engine.get_ecs().physics().add_rigid_body(id, RigidBodyDefinition{
 		.shape = SpherePhysicsShape{0.5f}, .motion = PhysicsMotionType::Dynamic});
-	engine.get_ecs().set_linear_velocity(id, {2.0f, 0.0f, 0.0f});
+	engine.get_ecs().physics().set_linear_velocity(id, {2.0f, 0.0f, 0.0f});
 	const std::string save_name = "krisp_application_physics_round_trip";
 	const auto path = save_path(save_name);
 	engine.save_scene(save_name);
 	state.score = 99;
 	state.ball = ObjectID{};
-	engine.get_ecs().remove_rigid_body(id);
+	engine.get_ecs().physics().remove_rigid_body(id);
 
 	engine.load_scene(save_name);
 	EXPECT_EQ(state.ball, id);
 	EXPECT_TRUE(state.notified);
-	EXPECT_TRUE(engine.get_ecs().is_body_active(id));
+	EXPECT_TRUE(engine.get_ecs().physics().is_body_active(id));
 	std::filesystem::remove_all(path);
 }
 
@@ -2422,7 +2424,6 @@ TEST(GameEngine, application_can_consume_shortcuts_before_engine_dispatch)
 		}
 	};
 	TestableGameEngine engine(std::make_unique<InputApplication>());
-	engine.spawn_object<PlayerCharacter>(PlayerDefinition{});
 	engine.key_callback({GLFW_KEY_TAB, EKeyModifier::NONE, EInputAction::PRESS});
 	EXPECT_EQ(engine.get_game_mode(), EGameMode::EDITOR);
 	engine.key_callback({GLFW_KEY_W, EKeyModifier::NONE, EInputAction::PRESS});

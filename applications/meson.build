@@ -1,5 +1,5 @@
 internal_app_sources = {
-    'sandbox': ['sandbox.cpp'],
+    'sandbox': ['sandbox.cpp', 'experimental.cpp'],
     'benchmarks': ['benchmarks.cpp'],
     'chess': ['src/chess.cpp', 'src/board.cpp', 'src/pieces.cpp'],
     'tetris': ['tetris.cpp'],

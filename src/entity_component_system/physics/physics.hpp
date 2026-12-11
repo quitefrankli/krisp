@@ -1,6 +1,7 @@
 #pragma once
 
 #include "entity_component_system/common.hpp"
+#include "entity_component_system/mesh_system.hpp"
 #include "identifications.hpp"
 #include "maths.hpp"
 
@@ -14,8 +15,11 @@
 #include <vector>
 
 class ECS;
+class TransformationSystem;
 class Serializer;
 class Deserializer;
+class SceneResourceWriter;
+class SceneResourceReader;
 
 // Determines whether simulation can move a body.
 enum class PhysicsMotionType { Static, Kinematic, Dynamic };
@@ -36,7 +40,12 @@ struct TriangleMeshPhysicsShape
 	std::vector<glm::vec3> vertices;
 	std::vector<uint32_t> indices;
 };
-using PhysicsShape = std::variant<BoxPhysicsShape, SpherePhysicsShape, CapsulePhysicsShape, TriangleMeshPhysicsShape>;
+// The triangles of render meshes, in their local space, for static bodies such as
+// pickable scene geometry. Saved scenes reference the meshes rather than copying them.
+// Degenerate triangles are skipped.
+struct MeshPhysicsShape { std::vector<MeshHandle> meshes; };
+using PhysicsShape = std::variant<BoxPhysicsShape, SpherePhysicsShape, CapsulePhysicsShape, TriangleMeshPhysicsShape,
+	MeshPhysicsShape>;
 
 // Configuration for a virtual capsule character. Entity transforms represent
 // the character's feet; the capsule is raised by half its total height.
@@ -95,7 +104,8 @@ struct PhysicsDebugBody
 class PhysicsSystem
 {
 public:
-	PhysicsSystem();
+	// Bodies follow the transforms of the entities they belong to.
+	explicit PhysicsSystem(TransformationSystem& transforms);
 	~PhysicsSystem();
 	PhysicsSystem(PhysicsSystem&&) noexcept;
 	PhysicsSystem& operator=(PhysicsSystem&&) noexcept;
@@ -148,6 +158,8 @@ public:
 
 	// Returns the closest hit, or a result with bCollided == false.
 	DetectedEntityCollision raycast(const Maths::Ray& ray, std::optional<EntityID> ignored = std::nullopt) const;
+	// Tests only the candidates' shapes. Rigid bodies are placed at their entities'
+	// current positions and rotations, so entities moved this tick pick correctly.
 	DetectedEntityCollision raycast(const Maths::Ray& ray, std::span<const EntityID> candidates) const;
 	// Sweeps a sphere through the displacement and returns its center at impact
 	// with a normal pointing from the surface toward the sphere. The fraction is
@@ -162,15 +174,14 @@ public:
 	std::vector<PhysicsDebugBody> get_debug_bodies() const;
 	std::vector<PhysicsDebugTriangle> get_debug_shape_triangles(EntityID id) const;
 
-	void serialize(Serializer& out) const;
-	void deserialize(const Deserializer& in);
-
-protected:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
-	void remove_entity(EntityID id) { remove_rigid_body(id); remove_character_controller(id); }
+	void serialize(Serializer& out, SceneResourceWriter& resources) const;
+	void deserialize(const Deserializer& in, SceneResourceReader& resources);
 
 private:
+	friend class ECS;
+	void remove_entity(EntityID id) { remove_rigid_body(id); remove_character_controller(id); }
+
+	TransformationSystem* transforms;
 	class Impl;
 	std::unique_ptr<Impl> impl;
 };

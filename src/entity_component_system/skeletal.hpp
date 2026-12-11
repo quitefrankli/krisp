@@ -3,6 +3,7 @@
 #include "identifications.hpp"
 #include "shared_data_structures.hpp"
 #include "maths.hpp"
+#include "renderable_listener.hpp"
 
 #include <string>
 #include <string_view>
@@ -12,7 +13,9 @@
 
 using Entity = ObjectID;
 
-class ECS;
+class TransformationSystem;
+class RenderableSystem;
+class ResourceProvenance;
 class Serializer;
 class Deserializer;
 class SceneResourceWriter;
@@ -124,11 +127,24 @@ private:
 	std::vector<Bone> bones;
 };
 
-class SkeletalSystem
+// Told before a skeleton is removed.
+class SkeletonListener
 {
 public:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	virtual void on_skeleton_removed(SkeletonID id) = 0;
+
+protected:
+	~SkeletonListener() = default;
+};
+
+class SkeletalSystem final : public RenderableListener
+{
+public:
+	SkeletalSystem(TransformationSystem& transforms, const RenderableSystem& renderables,
+		ResourceProvenance& provenance) :
+		transforms(&transforms), renderables(&renderables), resource_provenance(&provenance) {}
+
+	void add_listener(SkeletonListener& listener) { listeners.push_back(&listener); }
 
 	SkeletonID add_skeleton(const std::vector<Bone>& bones);
 	bool remove_skeleton(SkeletonID id);
@@ -144,16 +160,17 @@ public:
 		Entity attached, RenderableID source_renderable, std::string_view bone_name,
 		Maths::Transform local_transform = {});
 	bool detach_entity_from_bone(Entity attached);
-	void on_renderable_removed(RenderableID id);
-	void on_renderable_replaced(RenderableID old_id, RenderableID new_id);
 	void serialize(Serializer& out, SceneResourceWriter& resources) const;
 	void deserialize(const Deserializer& in, SceneResourceReader& resources);
 	void deserialize_bone_attachments(const Deserializer& in, SceneResourceReader& resources);
 
-protected:
-	void remove_entity(Entity id);
-
 private:
+	friend class ECS;
+	void remove_entity(Entity id);
+	void on_renderable_removed(RenderableID id) override;
+	void on_renderable_replaced(RenderableID old_id, RenderableID new_id) override;
+	void notify_skeleton_removed(SkeletonID id);
+
 	struct BoneAttachment
 	{
 		RenderableID source_renderable;
@@ -161,11 +178,15 @@ private:
 		Maths::Transform local_transform;
 	};
 
+	TransformationSystem* transforms;
+	const RenderableSystem* renderables;
+	ResourceProvenance* resource_provenance;
+	std::vector<SkeletonListener*> listeners;
 	std::unordered_map<SkeletonID, SkeletalComponent> skeletons;
 	std::unordered_map<Entity, BoneAttachment> bone_attachments;
 };
 
-class SkeletalAnimationSystem
+class SkeletalAnimationSystem final : public SkeletonListener
 {
 public:
 	static constexpr float DEFAULT_PLAYBACK_SPEED = 1.0f;
@@ -180,8 +201,8 @@ public:
 		float speed = DEFAULT_PLAYBACK_SPEED;
 	};
 
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	SkeletalAnimationSystem(SkeletalSystem& skeletons, ResourceProvenance& provenance) :
+		skeletons(&skeletons), resource_provenance(&provenance) {}
 
 	void process(const float delta_secs);
 
@@ -226,6 +247,10 @@ private:
 	};
 
 	void apply_animation_pose(SkeletonID skeleton_id);
+	void on_skeleton_removed(SkeletonID id) override { stop_animation(id); }
+
+	SkeletalSystem* skeletons;
+	ResourceProvenance* resource_provenance;
 
 	std::unordered_map<AnimationID, SkeletalAnimation> animations;
 	std::unordered_map<SkeletonID, AnimationID> active_animations;

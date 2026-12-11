@@ -10,9 +10,7 @@
 #include "analytics.hpp"
 #include "interface/gizmo.hpp"
 #include "gui/gui_manager.hpp"
-#include "experimental.hpp"
 #include "iapplication.hpp"
-#include "game_objects/player_character.hpp"
 #include "entity_component_system/material_system.hpp"
 #include "renderable/material_factory.hpp"
 #include "renderable/material_group.hpp"
@@ -85,7 +83,7 @@ void GameEngine::init()
 	camera_focus_object->set_transient(true);
 	auto& camera_focus = spawn_object(std::move(camera_focus_object));
 	auto camera_focus_renderable = Renderable::make_default(
-		ecs, ecs.get_mesh_system().add(MeshFactory::sphere()));
+		ecs, ecs.meshes().add(MeshFactory::sphere()));
 	camera_focus_renderable.shading_mode = EShadingMode::UNLIT;
 	camera_focus_renderable.casts_shadow = false;
 	if (runtime_options.ui) attach_renderable(camera_focus.get_id(), std::move(camera_focus_renderable));
@@ -103,14 +101,10 @@ void GameEngine::init()
 	gizmo = std::make_unique<Gizmo>(*this);
 	window->setup_callbacks(*this);
 	camera->look_at(Maths::zero_vec, glm::vec3(0.0f, 3.0f, -3.0f));
-	experimental = std::make_unique<Experimental>(*this);
-
-	get_gui_manager().template spawn_gui<GuiMusic>(audio_engine.create_source());
 	TPS_counter = std::make_unique<Analytics>("TPS Tracker", [this](float tps) {
 		set_tps(float(1e6) / tps);
 	}, 1, CSTS::TRACKER_LOG_PERIOD_SECONDS);
 
-	configure_ecs();
 	commands.add("help", "List available commands", [](GameEngine& engine, std::string_view args) {
 		if (!args.empty()) return std::string("Usage: help");
 		std::string result;
@@ -123,40 +117,9 @@ void GameEngine::init()
 		engine.shutdown();
 		return std::string("Exiting...");
 	});
-	commands.add("noclip", "Toggle active-player collision and gravity", [](GameEngine& engine, std::string_view args) {
-		if (!args.empty()) return std::string("Usage: noclip");
-		auto* player = engine.get_active_player();
-		if (!player) return std::string("No active player.");
-		const bool enabled = !player->is_noclip_enabled(engine.get_ecs());
-		player->set_noclip_enabled(engine.get_ecs(), enabled);
-		return std::string(enabled ? "Noclip enabled." : "Noclip disabled.");
-	});
 	application->create_ui(*this, application_ui_manager);
 	application_ui_manager.seal();
 	publish_completed_render_frame();
-}
-
-void GameEngine::configure_ecs()
-{
-	ecs.set_tile_spawner([this]() -> Object&
-	{
-		MaterialHandle new_tile_material;
-		if (!tile_renderable || !ecs.get_material_system().contains(tile_renderable->get_material_id(0)))
-		{
-			new_tile_material = ecs.get_material_system().add(
-				std::make_unique<PbrMaterial>(glm::vec4(0.45f, 0.45f, 0.45f, 1.0f), 0.0f, 1.0f));
-			auto tile_mesh = ecs.get_mesh_system().add(MeshFactory::cube());
-			tile_renderable = Renderable{
-				.pipeline_render_type = ERenderType::COLOR,
-				.mesh_owner = std::move(tile_mesh),
-				.material_owners = { new_tile_material },
-			};
-		}
-
-		auto& object = spawn_object<Object>();
-		attach_renderable(object.get_id(), *tile_renderable);
-		return object;
-	});
 }
 
 namespace
@@ -419,36 +382,24 @@ void GameEngine::main_loop(const float time_delta)
 
 		if (game_mode == EGameMode::EDITOR || free_camera_movement)
 			camera->process_keyboard_movement(keyboard, time_delta);
-		// I just realised there is a MUCH more efficient method of doing this
-		// all we need to do is find intersection point of ray with plane of tileset
-		// and check if that point is within bounds of tileset, then we can calculate hovered tile coord from that point
-		// and take into account gaps between tiles as well, this is way more efficient than checking ray intersection with every single tile's collider
-		const auto hover_result = ecs.process_hover(get_mouse_ray());
-		if (hover_result.prev_hovered)
-		{
-			unhighlight_object(*get_object(*hover_result.prev_hovered));
-		}
-
-		if (hover_result.new_hovered)
-		{
-			highlight_object(*get_object(*hover_result.new_hovered));
-		}
+		const auto hover_result = ecs.hoverables().process_hover(get_mouse_ray());
+		if (hover_result.left)
+			unhighlight_object(*get_object(*hover_result.left));
+		if (hover_result.entered)
+			highlight_object(*get_object(*hover_result.entered));
 
 	}
 
 	if (!is_paused())
 	{
-		if (game_mode == EGameMode::NORMAL && active_player)
-		{
-			active_player->pre_update(keyboard, *camera, ecs, time_delta);
-		}
+		for (const auto& module : modules)
+			module->on_pre_tick(*this, time_delta);
 		application->on_pre_tick(*this, time_delta);
 		ecs.process(time_delta);
-		experimental->process(time_delta);
 		application->on_tick(*this, time_delta);
 		application->on_post_tick(*this, time_delta);
-		if (game_mode == EGameMode::NORMAL && active_player)
-			camera->update_follow();
+		for (const auto& module : modules)
+			module->on_post_tick(*this, time_delta);
 	}
 	camera->sync_audio_listener();
 	publish_completed_render_frame();
@@ -458,33 +409,9 @@ void GameEngine::set_game_mode(const EGameMode mode)
 {
 	if (game_mode == mode)
 		return;
-	if (mode == EGameMode::NORMAL)
-	{
-		std::vector<PlayerCharacter*> players;
-		for (const auto& [_, object] : objects)
-			if (auto* player = dynamic_cast<PlayerCharacter*>(object.get()))
-				players.push_back(player);
-		std::ranges::sort(players, {}, [](const PlayerCharacter* player)
-		{
-			return player->get_id().get_underlying();
-		});
-		if (players.empty())
-		{
-			if (!application->allows_playerless_normal_mode())
-			{
-				LOG_WARNING(Utility::get_logger(),
-					"Cannot enter normal game mode without a PlayerCharacter");
-				return;
-			}
-			active_player = nullptr;
-		}
-		else
-		{
-			const auto current = std::ranges::find(players, active_player);
-			active_player = current == players.end() || std::next(current) == players.end()
-				? players.front() : *std::next(current);
-		}
-	}
+	for (const auto& module : modules)
+		if (!module->on_enter_game_mode(*this, mode))
+			return;
 	game_mode = mode;
 	ui_host->set_layers_active(runtime_options.ui && game_mode == EGameMode::EDITOR,
 		runtime_options.ui && game_mode == EGameMode::NORMAL);
@@ -497,13 +424,6 @@ void GameEngine::set_game_mode(const EGameMode mode)
 	// Gizmo children are ordinary overlay renderables, so hiding the selected
 	// gizmo also removes it from the graphics pass outside editor mode.
 	gizmo->deselect();
-	if (active_player)
-	{
-		camera->follow(
-			*active_player,
-			active_player->get_definition().camera_focus_offset,
-			active_player->get_definition().camera_horizontal_offset);
-	}
 	window->set_cursor_captured(normal_mode_cursor_captured);
 	mouse->update_pos();
 }
@@ -557,7 +477,7 @@ RenderableID GameEngine::attach_renderable(
 	const std::optional<SkeletonID> skeleton_id)
 {
 	validate_renderable_resources(renderable);
-	return ecs.add_renderable(std::move(renderable), object_id, skeleton_id);
+	return ecs.renderables().add_renderable(std::move(renderable), object_id, skeleton_id);
 }
 
 std::vector<RenderableID> GameEngine::attach_renderables(
@@ -567,7 +487,7 @@ std::vector<RenderableID> GameEngine::attach_renderables(
 {
 	for (const auto& renderable : renderables)
 		validate_renderable_resources(renderable);
-	return ecs.add_renderables(std::move(renderables), object_id, skeleton_id);
+	return ecs.renderables().add_renderables(std::move(renderables), object_id, skeleton_id);
 }
 
 void GameEngine::spawn_cubemap(
@@ -591,7 +511,7 @@ void GameEngine::spawn_cubemap(
 	renderable.pipeline_render_type = ERenderType::CUBEMAP;
 	renderable.casts_shadow = false;
 	renderable.environment_lighting_asset = std::move(environment_lighting_asset);
-	auto mesh_owner = ecs.get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
+	auto mesh_owner = ecs.meshes().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR));
 	renderable.mesh_owner = std::move(mesh_owner);
 	for (const auto texture_name : skybox_faces)
 	{
@@ -607,11 +527,11 @@ void GameEngine::spawn_cubemap(
 
 void GameEngine::validate_renderable_resources(const Renderable& renderable) const
 {
-	if (!renderable.mesh_owner || !ecs.get_mesh_system().contains(renderable.get_mesh_id()))
+	if (!renderable.mesh_owner || !ecs.meshes().contains(renderable.get_mesh_id()))
 		throw std::runtime_error("GameEngine::attach_renderable: mesh owner is missing or invalid");
 	for (const auto& material_owner : renderable.material_owners)
 	{
-		if (!material_owner || !ecs.get_material_system().contains(material_owner->get_id()))
+		if (!material_owner || !ecs.materials().contains(material_owner->get_id()))
 			throw std::runtime_error("GameEngine::attach_renderable: material owner is missing or invalid");
 	}
 }
@@ -620,9 +540,9 @@ Object & GameEngine::spawn_particle_emitter(const ParticleEmitterConfig & config
 {
 	auto& obj = spawn_object<Object>();
 	attach_renderable(obj.get_id(), Renderable::make_default(ecs));
-	ecs.get_transformation(obj.get_id()).set_scale(glm::vec3(0.2f));
+	ecs.transforms().get_transformation(obj.get_id()).set_scale(glm::vec3(0.2f));
 	obj.set_visibility(false);
-	ecs.spawn_particle_emitter(obj.get_id(), config);
+	ecs.particles().spawn_particle_emitter(obj.get_id(), config);
 	return obj;
 }
 
@@ -646,20 +566,15 @@ void GameEngine::process_objs_to_delete()
 		// TODO: fix visualisers
 		// if (ecs.has_skeletal_component(id))
 		// {
-		// 	const auto& bone_visualisers = ecs.get_skeletal_component(id).get_visualisers();
+		// 	const auto& bone_visualisers = ecs.skeletons().get_skeletal_component(id).get_visualisers();
 		// 	for (const auto bone_visualiser : bone_visualisers)
 		// 	{
 		// 		delete_object(bone_visualiser);
 		// 	}
 		// }
 
-		ecs.remove_clickable_entity(id);
-		const Object& object = *get_object(id);
-		if (&object == active_player)
-		{
-			set_game_mode(EGameMode::EDITOR);
-			active_player = nullptr;
-		}
+		for (const auto& module : modules)
+			module->on_object_removed(*this, id);
 		ecs.remove_object(id);
 		objects.erase(id);
 		render_view_state.stenciled_objects.erase(id);
@@ -680,7 +595,6 @@ void GameEngine::reset_scene_state()
 	std::erase_if(objects, [](const auto& entry) {
 		return !entry.second->is_transient();
 	});
-	active_player = nullptr;
 	game_mode = EGameMode::EDITOR;
 	ui_host->set_layers_active(true, false);
 	entities_to_delete = {};
@@ -688,12 +602,12 @@ void GameEngine::reset_scene_state()
 	render_view_state.stenciled_objects.clear();
 	render_view_state.exposure_ev = 0.0f;
 	render_view_state.shadows_enabled = true;
-	tile_renderable.reset();
-	configure_ecs();
 	for (const auto& [_, object] : objects)
 		if (!ecs.has_object(object->get_id()))
 			ecs.add_object(*object);
-	gizmo->register_colliders();
+	gizmo->register_query_bodies();
+	for (const auto& module : modules)
+		module->on_scene_reset(*this);
 
 	camera->set_mode(Camera::Mode::ORBIT);
 	camera->look_at(Maths::zero_vec, glm::vec3(0.0f, 3.0f, -3.0f));
@@ -715,9 +629,9 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	const float metallic_factor,
 	const float roughness_factor)
 {
-	if (!ecs.has_renderable(renderable_id))
+	if (!ecs.renderables().has_renderable(renderable_id))
 		throw std::runtime_error("GameEngine::set_renderable_pbr_material: renderable not found");
-	const auto& renderable = ecs.get_renderable(renderable_id).renderable;
+	const auto& renderable = ecs.renderables().get_renderable(renderable_id).renderable;
 	const PbrMatGroup current(renderable.material_owners);
 	return set_renderable_pbr_material(renderable_id, PbrMaterialEdit{
 		.base_color_factor = base_color_factor,
@@ -736,9 +650,9 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	const RenderableID renderable_id,
 	const PbrMaterialEdit& edit)
 {
-	if (!ecs.has_renderable(renderable_id))
+	if (!ecs.renderables().has_renderable(renderable_id))
 		throw std::runtime_error("GameEngine::set_renderable_pbr_material: renderable not found");
-	auto renderable = ecs.get_renderable(renderable_id).renderable;
+	auto renderable = ecs.renderables().get_renderable(renderable_id).renderable;
 	const PbrMatGroup current_group(renderable.material_owners);
 	const auto& current = current_group.pbr();
 	auto slots = current.textures;
@@ -816,7 +730,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 					.tint = overlay.tint,
 					.opacity = overlay.opacity,
 				});
-			owner = ecs.get_material_system().add(std::make_unique<CompositedTextureMaterial>(
+			owner = ecs.materials().add(std::make_unique<CompositedTextureMaterial>(
 				base.width, base.height, std::move(layers)));
 			sampler = slot->sampler;
 		}
@@ -898,7 +812,7 @@ RenderableID GameEngine::set_renderable_pbr_material(
 			.emissive_factor = edit.emissive_factor,
 			.occlusion_strength = edit.occlusion_strength,
 		});
-	auto material_owner = ecs.get_material_system().add(std::move(material));
+	auto material_owner = ecs.materials().add(std::move(material));
 	const MaterialID material_id = material_owner->get_id();
 	std::vector<MaterialHandle> owners{ material_owner };
 	const auto retain_slot = [&](const std::optional<PbrMaterial::TextureBinding>& slot)
@@ -920,18 +834,18 @@ RenderableID GameEngine::set_renderable_pbr_material(
 	renderable.material_owners = std::move(owners);
 	if (material_override)
 		ecs.provenance().register_material_override(material_id, std::move(*material_override));
-	return ecs.replace_renderable(renderable_id, std::move(renderable));
+	return ecs.renderables().replace_renderable(renderable_id, std::move(renderable));
 }
 
 RenderableID GameEngine::composite_renderable_base_color(
 	const RenderableID renderable_id,
 	const std::vector<TextureCompositionOverlay>& overlays)
 {
-	if (!ecs.has_renderable(renderable_id))
+	if (!ecs.renderables().has_renderable(renderable_id))
 		throw std::runtime_error("GameEngine::composite_renderable_base_color: renderable not found");
 	if (overlays.empty())
 		return renderable_id;
-	const PbrMatGroup materials(ecs.get_renderable(renderable_id).renderable.material_owners);
+	const PbrMatGroup materials(ecs.renderables().get_renderable(renderable_id).renderable.material_owners);
 	const auto& current = materials.pbr();
 	return set_renderable_pbr_material(renderable_id, PbrMaterialEdit{
 		.base_color_factor = current.data.base_color_factor,
@@ -1005,6 +919,13 @@ void GameEngine::save_scene(const std::string_view save_name) const
 		}
 		auto saved_ecs = document.map("ecs");
 		ecs.serialize(saved_ecs, resources);
+		auto saved_modules = document.map("modules");
+		for (const auto& module : modules)
+			if (!module->scene_key().empty())
+			{
+				auto saved_module = saved_modules.map(module->scene_key());
+				module->serialize_scene(saved_module);
+			}
 		auto saved_application = document.map("application");
 		application->serialize_scene(saved_application);
 
@@ -1054,7 +975,7 @@ std::vector<std::shared_ptr<Object>> restore_scene_content(
 		auto object = TypeRegistry::create(saved.read<std::string>("type"));
 		object->deserialize(saved);
 		// Transient engine objects keep their transformations across a scene reset.
-		if (target.has_transformation(object->get_id()))
+		if (target.transforms().has_transformation(object->get_id()))
 			throw SerializationError("Duplicate object id at " + saved.path());
 		target.add_object(*object);
 		restored.push_back(std::move(object));
@@ -1085,8 +1006,11 @@ void GameEngine::load_scene(const std::string_view save_name)
 	const auto saved_view = Camera::read_saved_view(document.child("camera"));
 	{
 		std::vector<std::shared_ptr<Object>> dry_run_objects;
-		ECS dry_run = ecs.make_scene_dry_run();
-		dry_run_objects = restore_scene_content(dry_run, document, path);
+		const auto dry_run = ecs.make_scene_dry_run();
+		dry_run_objects = restore_scene_content(*dry_run, document, path);
+		for (const auto& module : modules)
+			if (!module->scene_key().empty())
+				module->check_scene(*dry_run, document.child("modules").child(module->scene_key()));
 	}
 
 	reset_scene_state();
@@ -1099,6 +1023,9 @@ void GameEngine::load_scene(const std::string_view save_name)
 	camera_orbit_with_right_mouse = saved_orbit_with_right_mouse;
 	set_exposure_ev(saved_exposure_ev);
 	camera->restore_view(saved_view);
+	for (const auto& module : modules)
+		if (!module->scene_key().empty())
+			module->deserialize_scene(*this, document.child("modules").child(module->scene_key()));
 	set_game_mode(saved_game_mode);
 	application->deserialize_scene(*this, document.child("application"));
 	application->on_scene_loaded(*this);

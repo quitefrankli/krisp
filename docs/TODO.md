@@ -55,8 +55,8 @@ writes both. Remaining format work:
 
 ## Expand Jolt integration
 
-- Add a native Jolt debug renderer for collision shapes and remove dependence
-  on the retired engine collider visualizer.
+- Add a native Jolt debug renderer for collision shapes in place of the debug
+  GUI's per-body triangle meshes.
 - Add engine-owned APIs for constraints, vehicles, ragdolls, and soft bodies
   when an application needs them.
 - Static triangle-mesh shapes and virtual capsule controllers are available through the physics API. Expand controller capabilities only when concrete requirements establish the need.
@@ -73,6 +73,12 @@ Measurements are in [PERFORMANCE.md](PERFORMANCE.md#measured-hotspots).
   Vulkan 1.4 modernisation.
 - Fix frame-pacing stutter from independently paced game and graphics loops
   (repeated and skipped snapshots as their phases drift).
+- Cull renderables outside the camera and light frusta; every visible
+  renderable is currently drawn in every pass.
+- Instance draws that share a mesh and material instead of issuing one draw
+  per renderable.
+- Upload through a dedicated transfer queue so large uploads overlap rendering
+  instead of sharing the graphics queue.
 
 ## Smaller correctness issues
 

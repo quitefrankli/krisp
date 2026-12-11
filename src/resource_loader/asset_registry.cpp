@@ -867,7 +867,7 @@ MaterialHandle AssetRegistry::acquire_texture(ECS &ecs, const TextureAssetHandle
 	prepare_entry(handle.entry, semantic);
 	const std::lock_guard lock(handle.entry->source->mutex);
 	auto owner = texture_data(handle.entry, semantic);
-	auto result = ecs.get_material_system().add_shared(owner->shared_content());
+	auto result = ecs.materials().add_shared(owner->shared_content());
 	auto p = selected_provenance(*handle.entry);
 	p.kind = EExternalResourceKind::Texture;
 	p.texture_semantic = static_cast<int>(semantic);
@@ -882,7 +882,7 @@ MeshHandle AssetRegistry::acquire_mesh(ECS &ecs, const MeshAssetHandle &handle)
 	prepare_entry(handle.entry);
 	const std::lock_guard lock(handle.entry->source->mutex);
 	auto owner = mesh_data(handle.entry);
-	auto result = ecs.get_mesh_system().add_shared(owner->shared_content());
+	auto result = ecs.meshes().add_shared(owner->shared_content());
 	ecs.provenance().register_mesh(result->get_id(), selected_provenance(*handle.entry));
 	return result;
 }
@@ -895,14 +895,14 @@ std::vector<MaterialHandle> AssetRegistry::acquire_material(ECS &ecs, const Mate
 	const std::lock_guard lock(handle.entry->source->mutex);
 	std::vector<MaterialHandle> result;
 	for (const auto &owner : material_data(handle.entry))
-		result.push_back(ecs.get_material_system().add_shared(owner->shared_content()));
+		result.push_back(ecs.materials().add_shared(owner->shared_content()));
 	if (!result.empty())
 		ecs.provenance().register_material(result.front()->get_id(), selected_provenance(*handle.entry));
 	for (const auto &[id, image] :
 	     handle.entry->source->documents.at(handle.entry->definition.member)
 	         .material_decoder.material_image_sources(handle.entry->definition.selector.material))
 	{
-		const auto &texture = dynamic_cast<const TextureMaterial &>(ecs.get_material_system().get(id));
+		const auto &texture = dynamic_cast<const TextureMaterial &>(ecs.materials().get(id));
 		auto p = provenance(*handle.entry, {.image = image});
 		p.kind = EExternalResourceKind::Texture;
 		p.texture_semantic = static_cast<int>(texture.semantic);
@@ -917,7 +917,7 @@ SkeletonID AssetRegistry::instantiate_skeleton(ECS &ecs, const SkeletonAssetHand
 		throw ResourceLoadError("Empty skeleton asset handle");
 	prepare_entry(handle.entry);
 	const std::lock_guard lock(handle.entry->source->mutex);
-	auto id = ecs.add_skeleton(skeleton_data(handle.entry));
+	auto id = ecs.skeletons().add_skeleton(skeleton_data(handle.entry));
 	ecs.provenance().register_skeleton(id, selected_provenance(*handle.entry));
 	return id;
 }
@@ -930,7 +930,7 @@ AnimationID AssetRegistry::bind_animation(ECS &ecs, const AnimationAssetHandle &
 	const std::lock_guard lock(handle.entry->source->mutex);
 	const auto &clip = animation_data(handle.entry);
 	const auto &source = skeleton_data(handle.entry);
-	const auto &target = ecs.get_skeletal_component(skeleton).get_bones();
+	const auto &target = ecs.skeletons().get_skeletal_component(skeleton).get_bones();
 	auto mapping = joint_mapping(source, target, false);
 	std::vector<BoneAnimation> tracks(target.size());
 	for (size_t i = 0; i < mapping.size(); ++i)
@@ -939,13 +939,13 @@ AnimationID AssetRegistry::bind_animation(ECS &ecs, const AnimationAssetHandle &
 	std::vector<std::string> joint_order;
 	for (const auto &bone : target)
 		joint_order.push_back(bone.name);
-	for (const auto &[id, animation] : ecs.get_skeletal_animations())
+	for (const auto &[id, animation] : ecs.animations().get_skeletal_animations())
 		if (animation.joint_order == joint_order)
 			if (const auto *existing = ecs.provenance().animation(id))
 				if (existing->source == p.source && existing->member == p.member && same_registration(*existing, p) &&
 				    existing->skin == p.skin && existing->animation == p.animation)
 					return id;
-	auto id = ecs.add_skeletal_animation(clip.name, std::move(tracks), make_skeletal_rig_signature(target),
+	auto id = ecs.animations().add_skeletal_animation(clip.name, std::move(tracks), make_skeletal_rig_signature(target),
 	                                     handle.entry->source->path, std::move(joint_order));
 	ecs.provenance().register_animation(id, p);
 	return id;
@@ -965,7 +965,7 @@ ResourceLoader::LoadedModel AssetRegistry::instantiate_model(ECS &ecs, const Ass
 	std::optional<ResourceLoader::DecodedModel> remapped;
 	if (target)
 	{
-		const auto &bones = ecs.get_skeletal_component(*target).get_bones();
+		const auto &bones = ecs.skeletons().get_skeletal_component(*target).get_bones();
 		bool reorder = false;
 		for (const auto &[skin, source] : decoded.skins)
 		{
@@ -999,7 +999,7 @@ ResourceLoader::LoadedModel AssetRegistry::instantiate_model(ECS &ecs, const Ass
 		if (state->checkpoint) state->checkpoint();
 		if (mesh.source_skin >= 0)
 		{
-			mesh.skeleton_id = target ? *target : ecs.add_skeleton(actual.skins.at(mesh.source_skin));
+			mesh.skeleton_id = target ? *target : ecs.skeletons().add_skeleton(actual.skins.at(mesh.source_skin));
 			auto p = provenance(
 				*handle.entry,
 				{.scene = handle.entry->definition.selector.scene, .node = mesh.source_node, .skin = mesh.source_skin});
@@ -1009,12 +1009,12 @@ ResourceLoader::LoadedModel AssetRegistry::instantiate_model(ECS &ecs, const Ass
 		for (auto &renderable : mesh.renderables)
 		{
 			const auto mesh_id = renderable.mesh_owner->get_id();
-			renderable.mesh_owner = ecs.get_mesh_system().add_shared(renderable.mesh_owner->shared_content());
+			renderable.mesh_owner = ecs.meshes().add_shared(renderable.mesh_owner->shared_content());
 			ecs.provenance().register_mesh(mesh_id, provenance(*handle.entry, actual.mesh_provenance.at(mesh_id)));
 			for (auto &owner : renderable.material_owners)
 			{
 				const auto id = owner->get_id();
-				owner = ecs.get_material_system().add_shared(owner->shared_content());
+				owner = ecs.materials().add_shared(owner->shared_content());
 				if (actual.material_provenance.contains(id))
 					ecs.provenance().register_material(id,
 					                                      provenance(*handle.entry, actual.material_provenance.at(id)));

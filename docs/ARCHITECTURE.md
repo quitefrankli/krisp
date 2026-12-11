@@ -115,6 +115,49 @@ state and the game thread never touches Vulkan. Draw commands carry opaque
 Screenshot, recording, and loading flags are atomics on the same channel, which
 lives in `GraphicsEngineBase` next to the render-frame mailbox.
 
+## Entity component system
+
+`ECS` owns one instance of each component system (transforms, renderables,
+skeletons, animations, equipment, lights, clickables, hoverables, physics,
+particles) and exposes them through accessors such as `ecs.physics()`. Each
+system is constructed with only the systems it reads. The two back-edges, from
+renderables to the skeleton and equipment systems and from skeletons to
+animations, are `RenderableListener` and `SkeletonListener` notifications. The
+ECS keeps cross-system operations: adding and removing objects, scene
+serialization, resets and dry runs. It is not movable; a reset rebuilds the
+systems in place, so references to them remain valid.
+
+## Engine modules
+
+Behaviour that only some applications want is packaged as an `EngineModule`
+under `src/modules/` and enabled with `GameEngine::add_module<T>()`, which
+constructs the module with the engine. Modules receive tick, key, game-mode,
+object-removal and scene-reset hooks in the order they were added, and may save
+scene state under their own key in the scene document's `modules` map. Saved
+module state is checked against the dry-run ECS before a load touches the live
+scene, so a module must be added before loading scenes that contain its state.
+
+- `PlayerModule` makes normal mode drive a `PlayerCharacter`: entering normal
+  mode activates the next player by object ID (and is refused without one),
+  the camera follows it, Space jumps, and the `noclip` command toggles it.
+  Without the module, normal mode has no player or camera follow.
+- `TilesModule` owns a `TileSystem` of hoverable tile grids and saves it with
+  the scene.
+
+Hover highlighting is generic: the engine highlights whichever hoverable entity
+the mouse ray hits.
+
+## Physics and picking
+
+Jolt is the only collision system. Clickable and hoverable entities, tiles and
+gizmo handles are picked by casting rays against their Jolt shapes; entities
+that should be pickable without taking part in the simulation get a static
+`QueryOnly` body, and `ECS::add_mesh_query_body` shapes one from the entity's
+renderable meshes. Bodies are scaled by their entity's world scale, refreshed
+when the scale changes. Candidate raycasts place rigid bodies at their entity's
+current pose, so entities moved since the last physics step pick where they
+are drawn.
+
 ## Graphics engine components
 
 | Area | Responsibility |

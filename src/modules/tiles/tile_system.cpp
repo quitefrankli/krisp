@@ -1,5 +1,5 @@
 #include "tile_system.hpp"
-#include "ecs.hpp"
+#include "entity_component_system/ecs.hpp"
 #include "serialization/serializer.hpp"
 
 #include <algorithm>
@@ -19,7 +19,7 @@ void TileSet::move_to_tile(const TileCoord& coord, const ObjectID object_id, ECS
 	object_to_coord[object_id] = coord;
 
 	const glm::vec3 center = get_tile_center(coord);
-	ecs.set_position(object_id, glm::vec3(center.x, ecs.get_position(object_id).y, center.z));
+	ecs.transforms().set_position(object_id, glm::vec3(center.x, ecs.transforms().get_position(object_id).y, center.z));
 }
 
 void TileSet::remove_object(const ObjectID& object_id)
@@ -57,17 +57,16 @@ void TileSystem::spawn_tileset(int rows, int cols, float cell_size, const TileSe
 		{
 			const TileCoord coord(col, row);
 			auto& tile = tile_spawner();
-			get_ecs().set_scale(tile.get_id(), glm::vec3(cell_size - TILE_GAP, TILE_THICKNESS, cell_size - TILE_GAP));
+			ecs->transforms().set_scale(tile.get_id(), glm::vec3(cell_size - TILE_GAP, TILE_THICKNESS, cell_size - TILE_GAP));
 			// The unit cube is centred on its origin, so lower it by half its height to keep its top at Y = 0.
 			const auto position = tileset.get_tile_center(coord) - glm::vec3(0.0f, 0.5f * TILE_THICKNESS, 0.0f);
-			get_ecs().set_position(tile.get_id(), position);
+			ecs->transforms().set_position(tile.get_id(), position);
+			ecs->physics().add_rigid_body(tile.get_id(), RigidBodyDefinition{
+				.shape = BoxPhysicsShape{glm::vec3(0.5f)},
+				.participation = PhysicsParticipation::QueryOnly,
+			});
+			ecs->hoverables().add_hoverable_entity(tile.get_id());
 
-			const Maths::Plane plane(position, glm::vec3(0.0f, 1.0f, 0.0f));
-			const glm::vec2 size(cell_size - TILE_GAP, cell_size - TILE_GAP);
-			get_ecs().add_collider(tile.get_id(), std::make_unique<QuadCollider>(plane, size));
-			get_ecs().add_hoverable_entity(tile.get_id());
-
-			all_tiles.insert(tile.get_id());
 			tileset.coord_to_tile_object[coord] = tile.get_id();
 			tileset.tile_object_to_coord[tile.get_id()] = coord;
 		}
@@ -86,9 +85,6 @@ void TileSystem::remove_entity(const ObjectID& object_id)
 			tileset.tile_object_to_coord.erase(tile_it);
 		}
 	}
-	all_tiles.erase(object_id);
-	if (prev_hovered && *prev_hovered == object_id)
-		prev_hovered.reset();
 }
 
 Tile* TileSystem::get_tile(const TileCoord& coord, const TileSetID& tileset_id)
@@ -156,43 +152,16 @@ void TileSystem::move_to_tile(const TileCoord& coord, const ObjectID& object_id,
 	}
 
 	remove_entity(object_id);
-	tilesets[tileset_id].move_to_tile(coord, object_id, get_ecs());
+	tilesets[tileset_id].move_to_tile(coord, object_id, *ecs);
 }
 
-
-TileSystem::HoverResult TileSystem::process_hover(const Maths::Ray& ray)
-{
-	const auto hovered = get_ecs().check_any_entity_hovered(ray);
-
-	HoverResult result;
-	result.prev_hovered = prev_hovered;
-
-	if (!hovered.bCollided || !all_tiles.contains(hovered.id))
-	{
-		prev_hovered.reset();
-		return result;
-	}
-
-	if (prev_hovered && *prev_hovered == hovered.id)
-	{
-		return {};
-	}
-
-	result.new_hovered = hovered.id;
-	prev_hovered = hovered.id;
-
-	return result;
-}
 
 void TileSystem::serialize(Serializer& out) const
 {
-	auto system = out.map("tile_system");
-	if (prev_hovered) system.write("previous_hovered", prev_hovered->get_underlying());
-	else system.write_null("previous_hovered");
 	std::vector<TileSetID> ids;
 	for (const auto& [id, _] : tilesets) ids.push_back(id);
 	std::ranges::sort(ids);
-	auto sets_out = system.sequence("tilesets");
+	auto sets_out = out.sequence("tilesets");
 	for (const auto& id : ids) {
 		const auto& tileset = tilesets.at(id);
 		auto set_out = sets_out.append_map();
@@ -235,10 +204,13 @@ void TileSystem::serialize(Serializer& out) const
 
 void TileSystem::deserialize(const Deserializer& in)
 {
-	const auto system = in.child("tile_system");
+	const auto require_object = [this](const ObjectID id, const std::string& path)
+	{
+		if (!ecs->has_object(id))
+			throw SerializationError("Unknown object " + std::to_string(id.get_underlying()) + " at " + path);
+	};
 	TileSets restored_sets;
-	std::unordered_set<ObjectID> restored_all_tiles;
-	const auto sets = system.child("tilesets").elements();
+	const auto sets = in.child("tilesets").elements();
 	for (std::size_t set_index = 0; set_index < sets.size(); ++set_index) {
 		const auto& set_in = sets[set_index];
 		const auto id = set_in.read<std::string>("tileset_id");
@@ -255,12 +227,13 @@ void TileSystem::deserialize(const Deserializer& in)
 			for (const auto& object_in : tile_in.child("objects").elements()) {
 				const ObjectID object(object_in.as<std::uint64_t>());
 				if (!tile.objects.insert(object).second || tileset.object_to_coord.contains(object))
-					throw SerializationError("Duplicate tile occupant at $.tile_system.tilesets["
+					throw SerializationError("Duplicate tile occupant at " + in.path() + ".tilesets["
 						+ std::to_string(set_index) + "].tiles[" + std::to_string(tile_index) + "].objects");
+				require_object(object, object_in.path());
 				tileset.object_to_coord.emplace(object, coord);
 			}
 			if (!tileset.tiles.emplace(coord, std::move(tile)).second)
-				throw SerializationError("Duplicate tile coordinate at $.tile_system.tilesets["
+				throw SerializationError("Duplicate tile coordinate at " + in.path() + ".tilesets["
 					+ std::to_string(set_index) + "].tiles[" + std::to_string(tile_index) + "].coord");
 		}
 		const auto tile_objects = set_in.child("tile_objects").elements();
@@ -271,22 +244,13 @@ void TileSystem::deserialize(const Deserializer& in)
 			const ObjectID object(object_in.read<std::uint64_t>("entity_id"));
 			if (!tileset.coord_to_tile_object.emplace(coord, object).second
 				|| !tileset.tile_object_to_coord.emplace(object, coord).second)
-				throw SerializationError("Duplicate tile object at $.tile_system.tilesets["
+				throw SerializationError("Duplicate tile object at " + in.path() + ".tilesets["
 					+ std::to_string(set_index) + "].tile_objects[" + std::to_string(object_index) + "]");
-			restored_all_tiles.insert(object);
+			require_object(object, object_in.path());
 		}
 		if (!restored_sets.emplace(id, std::move(tileset)).second)
-			throw SerializationError("Duplicate tileset ID at $.tile_system.tilesets["
+			throw SerializationError("Duplicate tileset ID at " + in.path() + ".tilesets["
 				+ std::to_string(set_index) + "].tileset_id");
 	}
-	const auto previous = system.child("previous_hovered");
-	std::optional<ObjectID> restored_previous;
-	if (previous.kind() != SerializationKind::Null) {
-		restored_previous = ObjectID(previous.as<std::uint64_t>());
-		if (!restored_all_tiles.contains(*restored_previous))
-			throw SerializationError("Previous hovered tile is not a tile object at $.tile_system.previous_hovered");
-	}
 	tilesets = std::move(restored_sets);
-	all_tiles = std::move(restored_all_tiles);
-	prev_hovered = restored_previous;
 }

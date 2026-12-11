@@ -8,7 +8,6 @@
 #include "renderable/mesh_factory.hpp"
 #include "renderable/mesh_maths.hpp"
 #include "entity_component_system/mesh_system.hpp"
-#include "collision/collider.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/string_cast.hpp>
@@ -43,7 +42,7 @@ ObjectT& spawn_transient(GameEngine& engine, std::shared_ptr<ObjectT>&& object)
 
 TransformationComponent& transformation(GameEngine& engine, const Object& object)
 {
-	return engine.get_ecs().get_transformation(object.get_id());
+	return engine.get_ecs().transforms().get_transformation(object.get_id());
 }
 }
 
@@ -56,12 +55,12 @@ GizmoBase::GizmoBase(GameEngine& engine, Gizmo& gizmo_) :
 	engine(engine),
 	gizmo(gizmo_)
 {
-	engine.get_ecs().add_transformation(get_id(), TransformationPersistence::Transient);
+	engine.get_ecs().transforms().add_transformation(get_id(), TransformationPersistence::Transient);
 }
 
 GizmoBase::~GizmoBase()
 {
-	engine.get_ecs().remove_transformation(get_id());
+	engine.get_ecs().transforms().remove_transformation(get_id());
 }
 bool GizmoBase::is_essential_child(Object* child)
 {
@@ -79,16 +78,16 @@ void GizmoBase::set_visibility(bool visibility)
 
 Object* GizmoBase::get_closest_clicked_axis(const Maths::Ray& ray) const
 {
-	const auto hit = engine.get_ecs().raycast(ray, axis_entities);
+	const auto hit = engine.get_ecs().physics().raycast(ray, axis_entities);
 	return hit.bCollided ? &engine.get_ecs().get_object(hit.id) : nullptr;
 }
 
-void GizmoBase::register_colliders()
+void GizmoBase::register_query_bodies()
 {
 	for (std::size_t i = 0; i < axes.size(); ++i)
 	{
 		axis_entities[i] = axes[i]->get_id();
-		engine.get_ecs().add_mesh_collider(axis_entities[i], ColliderPersistence::Transient);
+		engine.get_ecs().add_mesh_query_body(axis_entities[i], PhysicsPersistence::Transient);
 	}
 }
 
@@ -104,7 +103,7 @@ void TranslationGizmo::init()
 	{
 		auto renderable = Arrow::make_renderable(engine.get_ecs());
 		renderable.material_owners[0] =
-			engine.get_ecs().get_material_system().add(MaterialFactory::fetch_preset(axis_materials[i]));
+			engine.get_ecs().materials().add(MaterialFactory::fetch_preset(axis_materials[i]));
 		renderable.casts_shadow = false;
 		renderable.render_on_top = true;
 		auto axis = std::make_shared<Arrow>();
@@ -173,7 +172,7 @@ void RotationGizmo::init()
 	for (size_t i = 0; i < destinations.size(); ++i)
 	{
 		auto renderable = ArcObject::make_renderable(engine.get_ecs());
-		renderable.material_owners[0] = engine.get_ecs().get_material_system().add(
+		renderable.material_owners[0] = engine.get_ecs().materials().add(
 			MaterialFactory::fetch_preset(rotation_axis_materials[i]));
 		renderable.casts_shadow = false;
 		renderable.render_on_top = true;
@@ -252,7 +251,7 @@ void ScaleGizmo::init()
 	{
 		auto renderable = ScaleGizmoObj::make_renderable(engine.get_ecs());
 		renderable.material_owners[0] =
-			engine.get_ecs().get_material_system().add(MaterialFactory::fetch_preset(axis_materials[i]));
+			engine.get_ecs().materials().add(MaterialFactory::fetch_preset(axis_materials[i]));
 		renderable.casts_shadow = false;
 		renderable.render_on_top = true;
 		auto axis = std::make_shared<ScaleGizmoObj>(directions[i]);
@@ -275,9 +274,9 @@ void ScaleGizmo::init()
 		auto indices = cube.get_indices();
 		constexpr float CUBE_SIZE = 0.3f;
 		transform_vertices(vertices, glm::scale(glm::mat4(1.0f), glm::vec3(CUBE_SIZE)));
-		auto mesh_owner = engine.get_ecs().get_mesh_system().add(std::make_unique<ColorMesh>(std::move(vertices), std::move(indices)));
+		auto mesh_owner = engine.get_ecs().meshes().add(std::make_unique<ColorMesh>(std::move(vertices), std::move(indices)));
 		auto renderable = Renderable::make_default(engine.get_ecs(), std::move(mesh_owner));
-		auto material_owner = engine.get_ecs().get_material_system().add(
+		auto material_owner = engine.get_ecs().materials().add(
 			MaterialFactory::fetch_preset(EMaterialPreset::GIZMO_UNIFORM_SCALE));
 		renderable.material_owners[0] = std::move(material_owner);
 		renderable.shading_mode = EShadingMode::UNLIT;
@@ -309,7 +308,7 @@ bool ScaleGizmo::check_collision(const Maths::Ray& ray)
 	uniform_scaling = false;
 
 	const std::array uniform_candidate = { uniform_cube_entity };
-	if (engine.get_ecs().raycast(ray, uniform_candidate).bCollided)
+	if (engine.get_ecs().physics().raycast(ray, uniform_candidate).bCollided)
 	{
 		active_axis = uniformCube;
 		uniform_scaling = true;
@@ -339,11 +338,11 @@ bool ScaleGizmo::check_collision(const Maths::Ray& ray)
 	return active_axis;
 }
 
-void ScaleGizmo::register_colliders()
+void ScaleGizmo::register_query_bodies()
 {
-	GizmoBase::register_colliders();
+	GizmoBase::register_query_bodies();
 	uniform_cube_entity = uniformCube->get_id();
-	engine.get_ecs().add_mesh_collider(uniform_cube_entity, ColliderPersistence::Transient);
+	engine.get_ecs().add_mesh_query_body(uniform_cube_entity, PhysicsPersistence::Transient);
 }
 
 void ScaleGizmo::process(const Maths::Ray& r1, const Maths::Ray& r2)
@@ -391,7 +390,7 @@ Gizmo::Gizmo(GameEngine& engine) :
 	scale(engine, *this),
 	engine(engine)
 {
-	engine.get_ecs().add_transformation(get_id(), TransformationPersistence::Transient);
+	engine.get_ecs().transforms().add_transformation(get_id(), TransformationPersistence::Transient);
 	transformation(engine, translation).attach_to(get_id());
 	transformation(engine, rotation).attach_to(get_id());
 	transformation(engine, scale).attach_to(get_id());
@@ -399,7 +398,7 @@ Gizmo::Gizmo(GameEngine& engine) :
 
 Gizmo::~Gizmo()
 {
-	engine.get_ecs().remove_transformation(get_id());
+	engine.get_ecs().transforms().remove_transformation(get_id());
 }
 
 void Gizmo::init()
@@ -410,7 +409,7 @@ void Gizmo::init()
 	rotation.init();
 	scale.init();
 	initialized = true;
-	register_colliders();
+	register_query_bodies();
 }
 
 void Gizmo::select_object(Object* obj)
@@ -481,13 +480,13 @@ bool Gizmo::check_collision(const Maths::Ray& ray)
 	return translation.check_collision(ray) || rotation.check_collision(ray) || scale.check_collision(ray);
 }
 
-void Gizmo::register_colliders()
+void Gizmo::register_query_bodies()
 {
 	if (!initialized)
 		return;
-	translation.register_colliders();
-	rotation.register_colliders();
-	scale.register_colliders();
+	translation.register_query_bodies();
+	rotation.register_query_bodies();
+	scale.register_query_bodies();
 }
 
 void Gizmo::delete_object()

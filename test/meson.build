@@ -39,10 +39,9 @@ sources = [
 	'camera_tests.cpp',
 	'game_objects_tests.cpp',
 	'math_tests.cpp',
-	'collider_tests.cpp',
 	'mock_graphics_engine.hpp',
 	'object_tests.cpp',
-	'ecs/tile_system_tests.cpp',
+	'tile_system_tests.cpp',
 	'ecs/equipment_tests.cpp',
 	'ecs/renderable_system_tests.cpp',
 	'scale_gizmo_tests.cpp']

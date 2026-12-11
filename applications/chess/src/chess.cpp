@@ -10,6 +10,7 @@
 #include <renderable/mesh_factory.hpp>
 #include <renderable/material_factory.hpp>
 #include <entity_component_system/light_source.hpp>
+#include <modules/tiles/tiles_module.hpp>
 #include <resource_paths.hpp>
 
 #include <fmt/core.h>
@@ -41,8 +42,7 @@ public:
 
 	virtual void on_click(GameEngine& engine, Object& object) override
 	{
-		auto& ecs = engine.get_ecs();
-		const auto clicked_coord = ecs.get_tile_coord(object.get_id());
+		const auto clicked_coord = tiles->get_tile_coord(object.get_id());
 		if (!clicked_coord)
 		{
 			clear_selection(engine);
@@ -51,12 +51,12 @@ public:
 
 		if (selected_piece && is_legal_move(*clicked_coord))
 		{
-			ecs.move_to_tile(*clicked_coord, *selected_piece);
+			tiles->move_to_tile(*clicked_coord, *selected_piece);
 			clear_selection(engine);
 			return;
 		}
 
-		Piece* piece = get_piece_on_tile(ecs, *clicked_coord);
+		Piece* piece = get_piece_on_tile(engine.get_ecs(), *clicked_coord);
 		if (!piece)
 		{
 			clear_selection(engine);
@@ -68,12 +68,13 @@ public:
 
 	virtual void on_begin(GameEngine& engine) override
 	{
-		engine.get_ecs().spawn_tileset(BOARD_SIZE, BOARD_SIZE, TILE_SIZE);
+		tiles = &engine.add_module<TilesModule>().tiles();
+		tiles->spawn_tileset(BOARD_SIZE, BOARD_SIZE, TILE_SIZE);
 		board.emplace([&engine](std::vector<Renderable> renderables, Piece::Type type, Piece::Side side) -> Piece& {
 			auto& piece = engine.spawn_object<Piece>(type, side);
 			engine.attach_renderables(piece.get_id(), std::move(renderables));
 			return piece;
-		}, engine.get_ecs());
+		}, engine.get_ecs(), *tiles);
 
 		engine.get_camera().look_at(glm::vec3(0.0f), glm::vec3(0.0f, 20.0f, -50.0f));
 	}
@@ -89,9 +90,9 @@ private:
 		return coord.x >= 0 && coord.x < BOARD_SIZE && coord.y >= 0 && coord.y < BOARD_SIZE;
 	}
 
-	static Piece* get_piece_on_tile(ECS& ecs, const TileCoord& coord)
+	Piece* get_piece_on_tile(ECS& ecs, const TileCoord& coord) const
 	{
-		auto* tile = ecs.get_tile(coord);
+		const auto* tile = tiles->get_tile(coord);
 		if (!tile)
 			return nullptr;
 
@@ -154,7 +155,7 @@ private:
 
 		for (const auto& move : legal_moves)
 		{
-			const auto tile_id = engine.get_ecs().get_tile_object(move);
+			const auto tile_id = tiles->get_tile_object(move);
 			if (!tile_id)
 				continue;
 
@@ -167,6 +168,7 @@ private:
 		}
 	}
 
+	TileSystem* tiles = nullptr;
 	std::optional<Board> board;
 	std::optional<ObjectID> selected_piece;
 	std::vector<TileCoord> legal_moves;
@@ -190,20 +192,23 @@ int main()
 	engine.attach_renderable(light_source.get_id(), Renderable{
 		.pipeline_render_type = ERenderType::COLOR,
 		.casts_shadow = false,
-		.mesh_owner = ecs.get_mesh_system().add(MeshFactory::sphere()),
-		.material_owners = { ecs.get_material_system().add(
+		.mesh_owner = ecs.meshes().add(MeshFactory::sphere()),
+		.material_owners = { ecs.materials().add(
 			MaterialFactory::fetch_preset(EMaterialPreset::LIGHT_SOURCE)) },
 	});
-	ecs.get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
-	ecs.get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));
+	ecs.transforms().get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
+	ecs.transforms().get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));
 
-	ecs.add_collider(light_source.get_id(), std::make_unique<SphereCollider>());
-	ecs.add_clickable_entity(light_source.get_id());
+	ecs.physics().add_rigid_body(light_source.get_id(), RigidBodyDefinition{
+		.shape = SpherePhysicsShape{},
+		.participation = PhysicsParticipation::QueryOnly,
+	});
+	ecs.clickables().add_clickable_entity(light_source.get_id());
 
 	LightComponent light;
 	light.intensity = 1.0f;
 	light.color = glm::vec3(1.0f, 0.95f, 0.9f);
-	ecs.add_light_source(light_source.get_id(), light);
+	ecs.lights().add_light_source(light_source.get_id(), light);
 
 	engine.run();
 }

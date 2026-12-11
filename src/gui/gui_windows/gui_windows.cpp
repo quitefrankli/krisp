@@ -273,23 +273,29 @@ GuiObjectSpawner::GuiObjectSpawner() :
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
-					engine.get_ecs().get_mesh_system().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<BoxCollider>());
-				engine.get_ecs().add_clickable_entity(obj.get_id());
+					engine.get_ecs().meshes().add(MeshFactory::cube(MeshFactory::EVertexType::COLOR))));
+				engine.get_ecs().physics().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
+				engine.get_ecs().clickables().add_clickable_entity(obj.get_id());
 			})
 		},
 		{"diffuse_cube", spawning_function_type([](GameEngine& engine)
 			{
 				Renderable renderable;
-				renderable.mesh_owner = engine.get_ecs().get_mesh_system().add(
+				renderable.mesh_owner = engine.get_ecs().meshes().add(
 					MeshFactory::cube(MeshFactory::EVertexType::COLOR));
-				auto material_owner = engine.get_ecs().get_material_system().add(
+				auto material_owner = engine.get_ecs().materials().add(
 					std::make_unique<PbrMaterial>(glm::vec4(1.0f), 0.0f, 1.0f));
 				renderable.material_owners = { std::move(material_owner) };
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), std::move(renderable));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<BoxCollider>());
-				engine.get_ecs().add_clickable_entity(obj.get_id());
+				engine.get_ecs().physics().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
+				engine.get_ecs().clickables().add_clickable_entity(obj.get_id());
 			})
 		},
 		{"textured cube", spawning_function_type([](GameEngine& engine)
@@ -307,43 +313,48 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				PbrMaterial::TextureSlots slots{
 					.base_color = PbrMaterial::TextureBinding{ texture_owner->get_id() },
 				};
-				auto pbr_owner = ecs.get_material_system().add(
+				auto pbr_owner = ecs.materials().add(
 					std::make_unique<PbrMaterial>(
 						glm::vec4(1.0f), 0.0f, 1.0f, std::move(slots)));
 				Renderable renderable{
 					.pipeline_render_type = ERenderType::STANDARD,
-					.mesh_owner = ecs.get_mesh_system().add(
+					.mesh_owner = ecs.meshes().add(
 						MeshFactory::cube(MeshFactory::EVertexType::TEXTURE)),
 					.material_owners = { std::move(pbr_owner), std::move(texture_owner) },
 				};
 				auto& object = engine.spawn_object<Object>();
 				engine.attach_renderable(object.get_id(), std::move(renderable));
-				ecs.add_collider(object.get_id(), std::make_unique<BoxCollider>());
-				ecs.add_clickable_entity(object.get_id());
+				ecs.physics().add_rigid_body(object.get_id(), RigidBodyDefinition{
+					.shape = BoxPhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
+				ecs.clickables().add_clickable_entity(object.get_id());
 			})
 		},
 		{"sphere", spawning_function_type([](GameEngine& engine)
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
-					engine.get_ecs().get_mesh_system().add(MeshFactory::sphere(
+					engine.get_ecs().meshes().add(MeshFactory::sphere(
 						MeshFactory::EVertexType::COLOR,
 						MeshFactory::GenerationMethod::ICO_SPHERE,
 						100))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<SphereCollider>());
-				engine.get_ecs().add_clickable_entity(obj.get_id());
+				engine.get_ecs().physics().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+					.shape = SpherePhysicsShape{},
+					.participation = PhysicsParticipation::QueryOnly,
+				});
+				engine.get_ecs().clickables().add_clickable_entity(obj.get_id());
 			})
 		},
 		{"physics sphere", spawning_function_type([](GameEngine& engine)
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
-					engine.get_ecs().get_mesh_system().add(MeshFactory::sphere(
+					engine.get_ecs().meshes().add(MeshFactory::sphere(
 						MeshFactory::EVertexType::COLOR,
 						MeshFactory::GenerationMethod::ICO_SPHERE))));
-				engine.get_ecs().add_collider(obj.get_id(), std::make_unique<SphereCollider>());
-				engine.get_ecs().add_clickable_entity(obj.get_id());
-				engine.get_ecs().add_rigid_body(obj.get_id(), RigidBodyDefinition{
+				engine.get_ecs().clickables().add_clickable_entity(obj.get_id());
+				engine.get_ecs().physics().add_rigid_body(obj.get_id(), RigidBodyDefinition{
 					.shape = SpherePhysicsShape{0.5f},
 					.motion = PhysicsMotionType::Dynamic,
 				});

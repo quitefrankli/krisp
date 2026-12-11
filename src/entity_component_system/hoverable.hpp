@@ -2,26 +2,53 @@
 
 #include "pickable_entities.hpp"
 
+#include <optional>
+
 
 class HoverableSystem
 {
 public:
-	virtual ECS& get_ecs() = 0;
-	virtual const ECS& get_ecs() const = 0;
+	HoverableSystem(const ObjectRegistry& objects, const PhysicsSystem& physics) :
+		entities(objects, physics, "Hoverable", "hoverable_system") {}
 
-	void add_hoverable_entity(EntityID id) { entities.add(get_ecs(), id); }
-	void remove_hoverable_entity(EntityID id) { entities.remove(id); }
+	void add_hoverable_entity(EntityID id) { entities.add(id); }
+	void remove_hoverable_entity(EntityID id)
+	{
+		entities.remove(id);
+		if (hovered == id)
+			hovered.reset();
+	}
 
 	DetectedEntityCollision check_any_entity_hovered(const Maths::Ray& ray) const
 	{
-		return entities.raycast(get_ecs(), ray);
+		return entities.raycast(ray);
 	}
-	void serialize(Serializer& out) const { entities.serialize(out); }
-	void deserialize(const Deserializer& in) { entities.deserialize(get_ecs(), in); }
 
-protected:
-	void remove_entity(EntityID id) { entities.remove(id); }
+	// Changes in the hovered entity since the previous call.
+	struct HoverChange
+	{
+		std::optional<EntityID> entered;
+		std::optional<EntityID> left;
+	};
+	HoverChange process_hover(const Maths::Ray& ray)
+	{
+		const auto hit = check_any_entity_hovered(ray);
+		const std::optional<EntityID> current = hit.bCollided ? std::optional(hit.id) : std::nullopt;
+		if (current == hovered)
+			return {};
+		HoverChange change{ current, hovered };
+		hovered = current;
+		return change;
+	}
+
+	void serialize(Serializer& out) const { entities.serialize(out); }
+	void deserialize(const Deserializer& in)
+	{
+		entities.deserialize(in);
+		hovered.reset();
+	}
 
 private:
-	PickableEntities entities{"Hoverable", "hoverable_system"};
+	PickableEntities entities;
+	std::optional<EntityID> hovered;
 };

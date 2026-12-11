@@ -45,9 +45,6 @@ public:
 	void serialize(Serializer& out) const;
 	void deserialize(const Deserializer& in);
 
-protected:
-	void remove_entity(const ObjectID id) { lights.erase(id); }
-
 private:
 	std::unordered_map<ObjectID, LightComponent> lights;
 };

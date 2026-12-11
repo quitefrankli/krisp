@@ -1,14 +1,14 @@
 #include "particle_system.hpp"
-#include "ecs.hpp"
+#include "transformation_system.hpp"
 #include "maths.hpp"
 
 #include <algorithm>
 #include <random>
 
 
-ParticleSystem::Emitter::Emitter(const ParticleEmitterConfig& config, ECS& ecs, const EntityID parent_id) :
+ParticleSystem::Emitter::Emitter(const ParticleEmitterConfig& config, const TransformationSystem& transforms, const EntityID parent_id) :
 	config(config),
-	ecs(ecs),
+	transforms(transforms),
 	parent_id(parent_id)
 {
 	particles.reserve(config.max_particles);
@@ -54,7 +54,7 @@ void ParticleSystem::Emitter::emit(uint32_t count)
 	for (uint32_t i = 0; i < count && particles.size() < config.max_particles; ++i)
 	{
 		particles.push_back(Particle{
-			.position = ecs.get_position(parent_id),
+			.position = transforms.get_position(parent_id),
 			.velocity = Maths::random_uniform(config.velocity_min, config.velocity_max),
 			.color = config.start_color,
 			.size = Maths::random_uniform(config.min_size, config.max_size),
@@ -81,7 +81,7 @@ void ParticleSystem::process(float delta_time)
 void ParticleSystem::spawn_particle_emitter(EntityID entity_id, const ParticleEmitterConfig& config)
 {
 	assert(emitters.find(entity_id) == emitters.end() && "Entity already has a particle emitter!");
-	emitters.emplace(entity_id, std::make_unique<Emitter>(config, get_ecs(), entity_id));
+	emitters.emplace(entity_id, std::make_unique<Emitter>(config, *transforms, entity_id));
 }
 
 void ParticleSystem::remove_entity(EntityID entity_id)
