@@ -69,6 +69,46 @@ void RenderableSystem::validate_attachment(
 	}
 }
 
+void RenderableSystem::index(const RenderableID id, const RenderableAttachment& attachment)
+{
+	if (attachment.object_id)
+		object_renderables[*attachment.object_id].push_back(id);
+	if (attachment.skeleton_id)
+		++skeleton_renderable_counts[*attachment.skeleton_id];
+}
+
+void RenderableSystem::unindex(const RenderableID id, const RenderableAttachment& attachment)
+{
+	if (attachment.object_id)
+	{
+		const auto group = object_renderables.find(*attachment.object_id);
+		std::erase(group->second, id);
+		if (group->second.empty())
+			object_renderables.erase(group);
+	}
+	if (attachment.skeleton_id)
+	{
+		const auto count = skeleton_renderable_counts.find(*attachment.skeleton_id);
+		if (--count->second == 0)
+			skeleton_renderable_counts.erase(count);
+	}
+}
+
+void RenderableSystem::insert(const RenderableID id, RenderableAttachment attachment)
+{
+	const auto [it, inserted] = renderables.emplace(id, std::move(attachment));
+	if (!inserted)
+		throw std::logic_error("RenderableSystem: duplicate renderable ID");
+	index(id, it->second);
+}
+
+RenderableSystem::AttachmentMap::node_type RenderableSystem::extract(const RenderableID id)
+{
+	auto node = renderables.extract(id);
+	unindex(id, node.mapped());
+	return node;
+}
+
 RenderableID RenderableSystem::add_renderable(
 	Renderable renderable,
 	const std::optional<ObjectID> object_id,
@@ -76,7 +116,7 @@ RenderableID RenderableSystem::add_renderable(
 {
 	validate_attachment(renderable, object_id, skeleton_id);
 	const auto id = RenderableID::generate_new_id();
-	renderables.emplace(id, RenderableAttachment{
+	insert(id, RenderableAttachment{
 		.renderable = std::move(renderable),
 		.object_id = object_id,
 		.skeleton_id = skeleton_id,
@@ -121,10 +161,10 @@ std::vector<RenderableID> RenderableSystem::get_renderable_ids() const
 
 std::vector<RenderableID> RenderableSystem::get_renderable_ids(const ObjectID object_id) const
 {
-	std::vector<RenderableID> ids;
-	for (const auto& [id, attachment] : renderables)
-		if (attachment.object_id == object_id)
-			ids.push_back(id);
+	const auto group = object_renderables.find(object_id);
+	if (group == object_renderables.end())
+		return {};
+	auto ids = group->second;
 	std::ranges::sort(ids);
 	return ids;
 }
@@ -147,7 +187,7 @@ bool RenderableSystem::remove_renderable(const RenderableID id)
 	if (!renderables.contains(id))
 		return false;
 	notify_removing(id);
-	renderables.erase(id);
+	extract(id);
 	return true;
 }
 
@@ -160,14 +200,14 @@ RenderableID RenderableSystem::replace_renderable(
 	const auto skeleton_id = attachment.skeleton_id;
 	const bool visible = attachment.visible;
 	const RenderableID replacement_id = RenderableID::generate_new_id();
-	renderables.emplace(replacement_id, RenderableAttachment{
+	insert(replacement_id, RenderableAttachment{
 		.renderable = std::move(renderable),
 		.object_id = object_id,
 		.skeleton_id = skeleton_id,
 		.visible = visible,
 	});
 	notify_replacing(id, replacement_id);
-	renderables.erase(id);
+	extract(id);
 	return replacement_id;
 }
 
@@ -180,14 +220,14 @@ RenderableID RenderableSystem::replace_renderable_with_clone(
 	validate_attachment(source.renderable, target.object_id, source.skeleton_id);
 
 	const RenderableID replacement_id = RenderableID::generate_new_id();
-	renderables.emplace(replacement_id, RenderableAttachment{
+	insert(replacement_id, RenderableAttachment{
 		.renderable = source.renderable,
 		.object_id = target.object_id,
 		.skeleton_id = source.skeleton_id,
 		.visible = target.visible,
 	});
 	notify_removing(target_id);
-	renderables.erase(target_id);
+	extract(target_id);
 	return replacement_id;
 }
 
@@ -206,24 +246,20 @@ void RenderableSystem::remove_object_renderables(const ObjectID id)
 RenderableSystem::AttachmentMap RenderableSystem::take_renderables_if(
 	const std::function<bool(ObjectID)>& predicate)
 {
+	std::vector<RenderableID> ids;
+	for (const auto& [object_id, group] : object_renderables)
+		if (predicate(object_id))
+			ids.insert(ids.end(), group.begin(), group.end());
 	AttachmentMap taken;
-	for (auto it = renderables.begin(); it != renderables.end();)
-	{
-		if (it->second.object_id && predicate(*it->second.object_id))
-		{
-			auto node = renderables.extract(it++);
-			taken.insert(std::move(node));
-		}
-		else
-			++it;
-	}
+	for (const auto id : ids)
+		taken.insert(extract(id));
 	return taken;
 }
 
 void RenderableSystem::restore_renderables(AttachmentMap values)
 {
-	for (auto& node : values)
-		renderables.insert(std::move(node));
+	for (auto& [id, attachment] : values)
+		insert(id, std::move(attachment));
 }
 
 void RenderableSystem::set_renderable_visibility(const RenderableID id, const bool visible)
@@ -247,9 +283,7 @@ bool RenderableSystem::get_renderable_visibility(const RenderableID id) const
 
 bool RenderableSystem::references_skeleton(const SkeletonID id) const
 {
-	return std::ranges::any_of(renderables, [id](const auto& entry) {
-		return entry.second.skeleton_id == id;
-	});
+	return skeleton_renderable_counts.contains(id);
 }
 
 void RenderableSystem::serialize(Serializer& out, SceneResourceWriter& resources) const
@@ -359,5 +393,9 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 		else
 			notify_removing(id);
 	}
-	renderables = std::move(restored);
+	renderables.clear();
+	object_renderables.clear();
+	skeleton_renderable_counts.clear();
+	for (auto& [id, attachment] : restored)
+		insert(id, std::move(attachment));
 }
