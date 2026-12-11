@@ -118,6 +118,7 @@ public:
 	std::vector<glm::mat4> get_model_space_bone_transforms() const;
 	std::vector<SDS::Bone> get_bones_data() const;
 	SkeletalRenderStateSnapshot snapshot_render_state() const;
+	std::vector<glm::mat4> snapshot_local_transforms() const;
 
 private:
 	std::vector<Bone> bones;

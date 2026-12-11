@@ -3,6 +3,7 @@
 #include "identifications.hpp"
 #include "renderable/renderable.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <functional>
 #include <unordered_map>
@@ -60,6 +61,9 @@ public:
 	bool get_renderable_visibility(RenderableID id) const;
 
 	bool references_skeleton(SkeletonID id) const;
+	// Changes whenever a renderable is added, removed or replaced. Revisions are unique
+	// across every ECS, so an unchanged revision means the same renderables.
+	std::uint64_t get_renderable_topology_revision() const { return topology_revision; }
 	void serialize(Serializer& out, SceneResourceWriter& resources) const;
 	void deserialize(const Deserializer& in, SceneResourceReader& resources);
 
@@ -79,8 +83,10 @@ private:
 	AttachmentMap::node_type extract(RenderableID id);
 	void index(RenderableID id, const RenderableAttachment& attachment);
 	void unindex(RenderableID id, const RenderableAttachment& attachment);
+	static std::uint64_t next_topology_revision();
 
 	AttachmentMap renderables;
 	std::unordered_map<ObjectID, std::vector<RenderableID>> object_renderables;
 	std::unordered_map<SkeletonID, std::size_t> skeleton_renderable_counts;
+	std::uint64_t topology_revision = next_topology_revision();
 };

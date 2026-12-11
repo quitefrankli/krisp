@@ -75,6 +75,16 @@ void RenderFrameMailbox::publish_completed(RenderFramePtr frame)
 	if (!frame)
 		throw std::invalid_argument("RenderFrameMailbox::publish_completed: frame is empty");
 
+	if (frame->topology_revision && frame->topology_revision == published_topology_revision)
+	{
+		if (frame->renderables.size() != active_renderable_definitions.size()
+			|| frame->skeletons.size() != active_skeleton_definitions.size())
+			throw std::logic_error(
+				"RenderFrameMailbox::publish_completed: topology changed without a new revision");
+		publish(std::move(frame));
+		return;
+	}
+
 	std::unordered_map<RenderableID, const RenderableDefinition*>
 		next_renderable_definitions;
 	next_renderable_definitions.reserve(frame->renderables.size());
@@ -127,20 +137,26 @@ void RenderFrameMailbox::publish_completed(RenderFramePtr frame)
 		}
 	}
 
-	const CompletedRenderFramesPtr previous_publication =
-		latest.load(std::memory_order_acquire);
-	auto publication = std::make_shared<const CompletedRenderFrames>(CompletedRenderFrames{
-		.current = std::move(frame),
-		.previous = previous_publication ? previous_publication->current : nullptr,
-	});
 	for (const auto& [id, _] : next_renderable_definitions)
 		seen_renderable_ids.insert(id);
 	for (const auto& [id, _] : next_skeleton_definitions)
 		seen_skeleton_ids.insert(id);
 	active_renderable_definitions = std::move(next_renderable_definitions);
 	active_skeleton_definitions = std::move(next_skeleton_definitions);
-	latest.store(std::move(publication), std::memory_order_release);
+	published_topology_revision = frame->topology_revision;
+	publish(std::move(frame));
 }
+
+void RenderFrameMailbox::publish(RenderFramePtr frame)
+{
+	const CompletedRenderFramesPtr previous_publication =
+		latest.load(std::memory_order_acquire);
+	latest.store(std::make_shared<const CompletedRenderFrames>(CompletedRenderFrames{
+		.current = std::move(frame),
+		.previous = previous_publication ? previous_publication->current : nullptr,
+	}), std::memory_order_release);
+}
+
 
 CompletedRenderFramesPtr RenderFrameMailbox::load_latest() const
 {

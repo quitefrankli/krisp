@@ -260,12 +260,18 @@ void GraphicsEngine::accept_latest_render_frame()
 		return;
 
 	const RenderFramePtr next_frame = publication->current;
-	for (const auto& state : next_frame->renderables)
-		if (!state.definition)
-			throw std::runtime_error("GraphicsEngine: renderable definition is empty");
-	for (const auto& pose : next_frame->skeletons)
-		if (!pose.definition)
-			throw std::runtime_error("GraphicsEngine: skeleton definition is empty");
+	// The mailbox has validated definitions; an unchanged revision keeps their order too.
+	const bool same_topology = accepted_render_frame && next_frame->topology_revision
+		&& next_frame->topology_revision == accepted_render_frame->topology_revision;
+	if (!same_topology)
+	{
+		for (const auto& state : next_frame->renderables)
+			if (!state.definition)
+				throw std::runtime_error("GraphicsEngine: renderable definition is empty");
+		for (const auto& pose : next_frame->skeletons)
+			if (!pose.definition)
+				throw std::runtime_error("GraphicsEngine: skeleton definition is empty");
+	}
 	const auto& observation = runtime_options.observation;
 	const auto record_upload = [&](uint64_t begin_ns)
 	{
@@ -282,6 +288,12 @@ void GraphicsEngine::accept_latest_render_frame()
 		if (!prepared)
 			return;
 	}
+	if (same_topology)
+	{
+		accepted_render_frame = next_frame;
+		return;
+	}
+
 	bool topology_changed = !accepted_render_frame
 		|| accepted_render_frame->renderables.size() != next_frame->renderables.size()
 		|| accepted_render_frame->skeletons.size() != next_frame->skeletons.size();

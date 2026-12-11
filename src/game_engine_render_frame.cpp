@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <ranges>
 #include <stdexcept>
-#include <unordered_set>
 
 
 namespace
@@ -126,11 +125,47 @@ RenderSkeletonDefinitionPtr GameEngine::get_render_skeleton_definition(
 	return definition;
 }
 
+void GameEngine::refresh_render_topology()
+{
+	const auto revision = ecs.get_renderable_topology_revision();
+	if (render_topology_revision == revision)
+		return;
+
+	render_topology_renderables.clear();
+	std::vector<SkeletonID> attached_skeletons;
+	for (const RenderableID id : ecs.get_renderable_ids())
+	{
+		const auto& attachment = ecs.get_renderable(id);
+		if (attachment.skeleton_id)
+			attached_skeletons.push_back(*attachment.skeleton_id);
+		render_topology_renderables.push_back(get_renderable_definition(id, attachment));
+	}
+
+	std::ranges::sort(attached_skeletons);
+	const auto unique_skeletons = std::ranges::unique(attached_skeletons);
+	attached_skeletons.erase(unique_skeletons.begin(), attached_skeletons.end());
+	render_topology_skeletons.clear();
+	for (const SkeletonID id : attached_skeletons)
+		render_topology_skeletons.push_back(get_render_skeleton_definition(
+			id, ecs.get_skeletal_component(id).snapshot_render_state()));
+
+	std::erase_if(renderable_definitions, [this](const auto& entry) {
+		return !ecs.has_renderable(entry.first);
+	});
+	std::erase_if(render_skeleton_definitions, [this](const auto& entry) {
+		return !ecs.has_skeleton(entry.first);
+	});
+	render_topology_revision = revision;
+}
+
 RenderFrame GameEngine::build_render_frame()
 {
+	refresh_render_topology();
+
 	RenderFrame frame;
 	frame.frame_number = next_render_frame_number;
 	frame.simulation_tick = simulation_tick;
+	frame.topology_revision = render_topology_revision;
 	frame.view = render_view_state;
 	frame.camera = {
 		.view = camera->get_view(),
@@ -138,33 +173,20 @@ RenderFrame GameEngine::build_render_frame()
 		.position = camera->get_position(),
 	};
 
-	const auto renderable_ids = ecs.get_renderable_ids();
-	frame.renderables.reserve(renderable_ids.size());
-	std::vector<SkeletonID> attached_skeletons;
-	for (const RenderableID id : renderable_ids)
-	{
-		const auto& attachment = ecs.get_renderable(id);
-		if (attachment.skeleton_id)
-			attached_skeletons.push_back(*attachment.skeleton_id);
+	frame.renderables.reserve(render_topology_renderables.size());
+	for (const auto& definition : render_topology_renderables)
 		frame.renderables.push_back({
-			.definition = get_renderable_definition(id, attachment),
-			.model_transform = ecs.get_renderable_transform(id),
-			.visible = ecs.get_renderable_visibility(id),
+			.definition = definition,
+			.model_transform = ecs.get_renderable_transform(definition->id),
+			.visible = ecs.get_renderable_visibility(definition->id),
 		});
-	}
 
-	std::ranges::sort(attached_skeletons);
-	const auto unique_skeletons = std::ranges::unique(attached_skeletons);
-	attached_skeletons.erase(unique_skeletons.begin(), attached_skeletons.end());
-	frame.skeletons.reserve(attached_skeletons.size());
-	for (const SkeletonID id : attached_skeletons)
-	{
-		auto snapshot = ecs.get_skeletal_component(id).snapshot_render_state();
+	frame.skeletons.reserve(render_topology_skeletons.size());
+	for (const auto& definition : render_topology_skeletons)
 		frame.skeletons.push_back({
-			.definition = get_render_skeleton_definition(id, snapshot),
-			.local_transforms = std::move(snapshot.local_transforms),
+			.definition = definition,
+			.local_transforms = ecs.get_skeletal_component(definition->id).snapshot_local_transforms(),
 		});
-	}
 
 	ecs.prepare_render_data(frame.particles);
 	const auto light_ids = ecs.get_light_source_ids();
@@ -185,16 +207,6 @@ RenderFrame GameEngine::build_render_frame()
 			.casts_shadow = component->casts_shadow,
 		});
 	}
-
-	std::erase_if(renderable_definitions, [this](const auto& entry) {
-		return !ecs.has_renderable(entry.first);
-	});
-	const auto live_skeleton_ids = ecs.get_skeleton_ids();
-	const std::unordered_set<SkeletonID> live_skeletons(
-		live_skeleton_ids.begin(), live_skeleton_ids.end());
-	std::erase_if(render_skeleton_definitions, [&live_skeletons](const auto& entry) {
-		return !live_skeletons.contains(entry.first);
-	});
 
 	++next_render_frame_number;
 	return frame;

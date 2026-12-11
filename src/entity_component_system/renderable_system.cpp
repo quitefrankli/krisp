@@ -8,6 +8,7 @@
 #include "renderable/material_group.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <ranges>
@@ -69,8 +70,15 @@ void RenderableSystem::validate_attachment(
 	}
 }
 
+std::uint64_t RenderableSystem::next_topology_revision()
+{
+	static std::atomic<std::uint64_t> next{ 1 };
+	return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 void RenderableSystem::index(const RenderableID id, const RenderableAttachment& attachment)
 {
+	topology_revision = next_topology_revision();
 	if (attachment.object_id)
 		object_renderables[*attachment.object_id].push_back(id);
 	if (attachment.skeleton_id)
@@ -79,6 +87,7 @@ void RenderableSystem::index(const RenderableID id, const RenderableAttachment& 
 
 void RenderableSystem::unindex(const RenderableID id, const RenderableAttachment& attachment)
 {
+	topology_revision = next_topology_revision();
 	if (attachment.object_id)
 	{
 		const auto group = object_renderables.find(*attachment.object_id);
