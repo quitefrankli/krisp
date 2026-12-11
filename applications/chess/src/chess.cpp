@@ -52,11 +52,6 @@ public:
 		if (selected_piece && is_legal_move(*clicked_coord))
 		{
 			ecs.move_to_tile(*clicked_coord, *selected_piece);
-			if (auto* moved_piece = engine.get_object(*selected_piece))
-			{
-				ecs.get_transformation(moved_piece->get_id()).set_position(
-					tile_to_world_pos(*clicked_coord));
-			}
 			clear_selection(engine);
 			return;
 		}
@@ -73,7 +68,7 @@ public:
 
 	virtual void on_begin(GameEngine& engine) override
 	{
-		engine.get_ecs().spawn_tileset(8, 8, 5.0f);
+		engine.get_ecs().spawn_tileset(BOARD_SIZE, BOARD_SIZE, TILE_SIZE);
 		board.emplace([&engine](std::vector<Renderable> renderables, Piece::Type type, Piece::Side side) -> Piece& {
 			auto& piece = engine.spawn_object<Piece>(type, side);
 			engine.attach_renderables(piece.get_id(), std::move(renderables));
@@ -92,11 +87,6 @@ private:
 	static bool in_bounds(const TileCoord& coord)
 	{
 		return coord.x >= 0 && coord.x < BOARD_SIZE && coord.y >= 0 && coord.y < BOARD_SIZE;
-	}
-
-	static glm::vec3 tile_to_world_pos(const TileCoord& coord)
-	{
-		return glm::vec3((coord.x - 3.5f) * TILE_SIZE, 0.0f, (coord.y - 3.5f) * TILE_SIZE);
 	}
 
 	static Piece* get_piece_on_tile(ECS& ecs, const TileCoord& coord)

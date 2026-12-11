@@ -4,7 +4,9 @@
 #include "maths.hpp"
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -19,17 +21,15 @@ using TileSetID = std::string;
 class Object;
 class ECS;
 
-namespace std
+struct TileCoordHash
 {
-	template<>
-	struct hash<TileCoord>
+	std::size_t operator()(const TileCoord& coord) const noexcept
 	{
-		std::size_t operator()(const TileCoord& coord) const noexcept
-		{
-			return std::hash<int>()(coord.x) ^ std::hash<int>()(coord.y);
-		}
-	};
-}
+		const auto packed = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(coord.x)) << 32)
+			| static_cast<std::uint32_t>(coord.y);
+		return std::hash<std::uint64_t>()(packed);
+	}
+};
 
 struct Tile
 {
@@ -56,18 +56,21 @@ struct Tile
 	std::unordered_set<ObjectID> objects;
 };
 
+// Tile (0, 0) is centred on `origin` in the XZ plane; tile (x, y) is offset by
+// x and y cells along +X and +Z. Tile tops lie at Y = 0.
 struct TileSet
 {
 	float cell_size = 1.0f;
-	std::unordered_map<TileCoord, Tile> tiles;
-	std::unordered_map<ObjectID, Tile*> object_to_tile;
+	glm::vec2 origin{ 0.0f };
+	std::unordered_map<TileCoord, Tile, TileCoordHash> tiles;
 	std::unordered_map<ObjectID, TileCoord> object_to_coord;
-	std::unordered_map<TileCoord, ObjectID> coord_to_tile_object;
+	std::unordered_map<TileCoord, ObjectID, TileCoordHash> coord_to_tile_object;
 	std::unordered_map<ObjectID, TileCoord> tile_object_to_coord;
 
 	void move_to_tile(const TileCoord& coord, ObjectID object_id, ECS& ecs);
 	void remove_object(const ObjectID& object_id);
 
+	// Centre of the tile's top surface.
 	glm::vec3 get_tile_center(const TileCoord& coord) const;
 };
 
@@ -91,6 +94,7 @@ public:
 	const Tile* get_tile(const TileCoord& coord, const TileSetID& tileset_id = {}) const;
 	std::optional<TileCoord> get_tile_coord(const ObjectID& object_id, const TileSetID& tileset_id = {}) const;
 	std::optional<ObjectID> get_tile_object(const TileCoord& coord, const TileSetID& tileset_id = {}) const;
+	glm::vec3 get_tile_center(const TileCoord& coord, const TileSetID& tileset_id = {}) const;
 
 	void remove_entity(const ObjectID& object_id);
 
