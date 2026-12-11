@@ -261,36 +261,52 @@ glm::quat TransformationSystem::get_rotation(const EntityID id) const
 	return synced_world_transform(id).get_orient();
 }
 
-void TransformationSystem::set_transform(const EntityID id, const glm::mat4& value)
+void TransformationSystem::set_world_transform(const EntityID id, const Maths::Transform& world)
 {
 	auto& transform = component(id);
-	transform.world_transform.set_mat4(value);
-	transform.local_transform.set_mat4(transform.parent
-		? glm::inverse(get_transform(*transform.parent)) * value
-		: value);
+	if (transform.parent)
+		transform.local_transform.set_mat4(
+			glm::inverse(synced_world_transform(*transform.parent).get_mat4()) * world.get_mat4());
+	else
+		transform.local_transform = world;
+	transform.world_transform = world;
 	transform.world_dirty = false;
 	invalidate_children(id);
+}
+
+void TransformationSystem::set_transform(const EntityID id, const glm::mat4& value)
+{
+	set_world_transform(id, Maths::Transform(value));
 }
 
 void TransformationSystem::set_position(const EntityID id, const glm::vec3& value)
 {
 	auto world = get_maths_transform(id);
 	world.set_pos(value);
-	set_transform(id, world.get_mat4());
+	set_world_transform(id, world);
 }
 
 void TransformationSystem::set_scale(const EntityID id, const glm::vec3& value)
 {
 	auto world = get_maths_transform(id);
 	world.set_scale(value);
-	set_transform(id, world.get_mat4());
+	set_world_transform(id, world);
 }
 
 void TransformationSystem::set_rotation(const EntityID id, const glm::quat& value)
 {
 	auto world = get_maths_transform(id);
 	world.set_orient(value);
-	set_transform(id, world.get_mat4());
+	set_world_transform(id, world);
+}
+
+void TransformationSystem::set_position_and_rotation(
+	const EntityID id, const glm::vec3& position, const glm::quat& rotation)
+{
+	auto world = get_maths_transform(id);
+	world.set_pos(position);
+	world.set_orient(rotation);
+	set_world_transform(id, world);
 }
 
 glm::mat4 TransformationSystem::get_relative_transform(const EntityID id) const

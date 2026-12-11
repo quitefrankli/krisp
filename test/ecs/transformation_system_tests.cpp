@@ -57,6 +57,28 @@ TEST(TransformationSystemTests, moving_a_child_of_a_non_uniformly_scaled_parent_
 	EXPECT_TRUE(glm_equal(transformations.get_transform(child), expected));
 }
 
+TEST(TransformationSystemTests, sets_world_position_and_rotation_of_a_child_together)
+{
+	TransformationSystem transformations;
+	const EntityID parent(1);
+	const EntityID child(2);
+	transformations.add_transformation(parent);
+	transformations.add_transformation(child);
+	transformations.set_position(parent, { 1.0f, 0.0f, 0.0f });
+	transformations.set_rotation(parent, glm::angleAxis(Maths::PI / 2.0f, Maths::up_vec));
+	ASSERT_TRUE(transformations.attach_to(child, parent));
+
+	const glm::vec3 position(3.0f, 4.0f, 5.0f);
+	const auto rotation = glm::angleAxis(Maths::PI / 3.0f, Maths::right_vec);
+	transformations.set_position_and_rotation(child, position, rotation);
+
+	EXPECT_TRUE(glm_equal(transformations.get_position(child), position));
+	EXPECT_TRUE(glm_equal(transformations.get_rotation(child), rotation));
+	EXPECT_TRUE(glm_equal(
+		transformations.get_transform(parent) * transformations.get_relative_transform(child),
+		transformations.get_transform(child)));
+}
+
 TEST(TransformationSystemTests, stored_component_routes_world_and_relative_operations)
 {
 	TransformationSystem transformations;

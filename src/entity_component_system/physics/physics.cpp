@@ -686,8 +686,7 @@ void ::PhysicsSystem::teleport_body(EntityID id, glm::vec3 p, glm::quat q, bool 
 	}
 	r.published_position = p;
 	r.published_rotation = q;
-	get_ecs().set_position(id, p);
-	get_ecs().set_rotation(id, q);
+	get_ecs().set_position_and_rotation(id, p, q);
 }
 void ::PhysicsSystem::set_linear_velocity(EntityID id, glm::vec3 v)
 {
@@ -791,8 +790,7 @@ void ::PhysicsSystem::process(float dt)
 		const auto rotation = api.GetRotation(r.body);
 		r.published_position = to_glm(Vec3(api.GetPosition(r.body)));
 		r.published_rotation = glm::quat(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
-		get_ecs().set_position(id, r.published_position);
-		get_ecs().set_rotation(id, r.published_rotation);
+		get_ecs().set_position_and_rotation(id, r.published_position, r.published_rotation);
 	}
 	std::scoped_lock lock(impl->event_mutex);
 	impl->events = std::move(impl->pending_events);
