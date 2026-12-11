@@ -1931,7 +1931,7 @@ TEST_F(GameEngineTests, scene_load_restores_camera_state)
 	EXPECT_GT(glm::distance(camera.get_ray({ 0.0f, 0.0f }).origin, camera.get_position()), 0.01f);
 }
 
-TEST_F(GameEngineTests, scene_load_ignores_transient_gizmo_parent)
+TEST_F(GameEngineTests, saving_a_gizmo_selection_keeps_it_and_omits_the_transient_parent)
 {
 	auto& object = engine.spawn_object<Object>();
 	engine.get_ecs().set_position(object.get_id(), { 2.0f, 3.0f, 4.0f });
@@ -1942,7 +1942,7 @@ TEST_F(GameEngineTests, scene_load_ignores_transient_gizmo_parent)
 	const auto path = save_path(save_name);
 
 	engine.save_scene(save_name);
-	EXPECT_FALSE(engine.get_gizmo().is_active());
+	EXPECT_TRUE(engine.get_gizmo().is_active());
 	EXPECT_NO_THROW(engine.load_scene(save_name));
 	std::filesystem::remove_all(path);
 

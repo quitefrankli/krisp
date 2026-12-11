@@ -988,7 +988,6 @@ void GameEngine::save_scene(const std::string_view save_name) const
 	};
 	try
 	{
-		gizmo->deselect();
 		Serializer document;
 		SceneResourceWriter resources(document, ecs, staging);
 		auto engine_state = document.map("engine");

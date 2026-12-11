@@ -411,17 +411,25 @@ void TransformationSystem::serialize(Serializer& out) const
 		const auto& transform = component(id);
 		auto entry = serialized.append_map();
 		entry.write("entity_id", id.get_underlying());
-		if (transform.parent)
-		{
-			if (component(*transform.parent).persistence != TransformationPersistence::Persistent)
-				throw SerializationError(
-					"Persistent transformation has a transient parent at "
-					+ transformation_path(index, "parent_id"));
-			entry.write("parent_id", transform.parent->get_underlying());
-		}
+		// Transient ancestors (such as editor tools holding a selection) are not
+		// saved, so the transform is stored relative to the nearest persistent one.
+		auto parent = transform.parent;
+		while (parent && component(*parent).persistence != TransformationPersistence::Persistent)
+			parent = component(*parent).parent;
+		if (parent)
+			entry.write("parent_id", parent->get_underlying());
 		else
 			entry.write_null("parent_id");
-		Serialization::write_transform(entry, "local_transform", transform.local_transform);
+		if (parent == transform.parent)
+			Serialization::write_transform(entry, "local_transform", transform.local_transform);
+		else
+		{
+			Maths::Transform local;
+			local.set_mat4(parent
+				? glm::inverse(get_transform(*parent)) * get_transform(id)
+				: get_transform(id));
+			Serialization::write_transform(entry, "local_transform", local);
+		}
 	}
 }
 

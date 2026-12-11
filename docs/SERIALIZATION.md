@@ -75,7 +75,9 @@ editable labels). `deserialize_scene` runs after engine/ECS restoration; then
 
 Saving writes to a staging directory (`scene.yaml.tmp` renamed to
 `scene.yaml`), then atomically exchanges it with the previous save, restoring
-the previous directory on failure where possible.
+the previous directory on failure where possible. Saving does not change the
+live scene: a persistent transform whose parent is transient (such as an object
+held by the editor gizmo) is stored relative to its nearest persistent ancestor.
 
 Loading validates object types and duplicate IDs before resetting the scene,
 registers imported sources from their saved descriptors, then:
