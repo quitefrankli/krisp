@@ -1,4 +1,5 @@
 #include "graphics_engine_frame.hpp"
+#include "graphics_engine/vulkan_result.hpp"
 
 #include "graphics_engine.hpp"
 #include "graphics_engine_swap_chain.hpp"
@@ -103,7 +104,8 @@ void GraphicsEngineFrame::flush_screenshot_capture()
 		return;
 	}
 
-	vkWaitForFences(get_logical_device(), 1, &fence_frame_inflight, VK_TRUE, std::numeric_limits<uint64_t>::max());
+	check_vk(vkWaitForFences(get_logical_device(), 1, &fence_frame_inflight, VK_TRUE,
+		std::numeric_limits<uint64_t>::max()), "vkWaitForFences");
 
 	const size_t pixel_bytes = static_cast<size_t>(screenshot_extent.width) * screenshot_extent.height * 4;
 	void* mapped = screenshot_staging_buffer->map();
