@@ -132,9 +132,9 @@ lives in `GraphicsEngineBase` next to the render-frame mailbox.
 Most submodules inherit `GraphicsEngineBaseModule` for access to the owning
 `GraphicsEngine` and shared Vulkan services. Entry points:
 [`graphics_engine.hpp`](../src/graphics_engine/graphics_engine.hpp) (lifecycle),
-[`graphics_engine_frame.ipp`](../src/graphics_engine/graphics_engine_frame.ipp)
+[`graphics_engine_frame.cpp`](../src/graphics_engine/graphics_engine_frame.cpp)
 (recording, synchronization, pass order),
-[`renderer_manager.ipp`](../src/graphics_engine/renderers/renderer_manager.ipp)
+[`renderer_manager.cpp`](../src/graphics_engine/renderers/renderer_manager.cpp)
 (renderer set), and
 [`graphics_resource_manager.hpp`](../src/graphics_engine/resource_manager/graphics_resource_manager.hpp)
 (allocation).

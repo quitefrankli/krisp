@@ -7,7 +7,6 @@
 #include "graphics_engine/dynamic_rendering.hpp"
 #include "camera.hpp"
 #include "objects/object.hpp"
-#include "particle_renderer.ipp"
 
 #include <algorithm>
 

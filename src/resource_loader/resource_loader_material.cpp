@@ -1,4 +1,5 @@
 #include "gltf_document.hpp"
+#include "gltf_import.hpp"
 #include "resource_loader.hpp"
 #include "renderable/material.hpp"
 #include "entity_component_system/material_system.hpp"

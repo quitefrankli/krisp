@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine_texture.hpp"
 #include "graphics_engine.hpp"
 #include "utility.hpp"

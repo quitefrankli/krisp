@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine_base_module.hpp"
 #include "graphics_engine/graphics_engine.hpp"
 

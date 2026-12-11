@@ -1,6 +1,5 @@
-#pragma once
-
 #include "graphics_engine_instance.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 #include "utility.hpp"
 
 #include <quill/LogMacros.h>

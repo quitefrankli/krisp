@@ -1,6 +1,5 @@
-#pragma once
-
 #include "graphics_engine_texture_manager.hpp"
+#include "graphics_engine/graphics_engine.hpp"
 #include "environment_map_asset.hpp"
 #include "environment_map_processor.hpp"
 #include "entity_component_system/material_system.hpp"

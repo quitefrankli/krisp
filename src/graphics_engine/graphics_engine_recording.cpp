@@ -1,5 +1,3 @@
-#pragma once
-
 #include "graphics_engine_frame.hpp"
 #include "graphics_engine.hpp"
 #include "graphics_engine_swap_chain.hpp"

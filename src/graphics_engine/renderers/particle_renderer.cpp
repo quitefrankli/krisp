@@ -1,41 +1,9 @@
-#pragma once
-
 #include "renderers.hpp"
 #include "graphics_engine/graphics_engine.hpp"
 
 #include <cstring>
 #include <optional>
 
-
-class ParticleRenderer : public Renderer
-{
-public:
-	ParticleRenderer(GraphicsEngine& engine);
-	~ParticleRenderer();
-
-	virtual void allocate_per_frame_resources(VkImage presentation_image, VkImageView presentation_image_view) override;
-	void release_per_frame_resources(bool image_count_changed) override;
-	virtual void submit_draw_commands(VkCommandBuffer command_buffer, VkImageView presentation_image_view, uint32_t frame_index) override;
-	virtual constexpr ERendererType get_renderer_type() const override { return ERendererType::PARTICLE; }
-	virtual VkImageView get_output_image_view(uint32_t frame_idx) override { return nullptr; }
-
-	// Called by RasterizationRenderer to render particles within its rendering scope
-	void render_particles(VkCommandBuffer command_buffer, uint32_t frame_index);
-
-private:
-	void create_unit_quad_buffer();
-	void create_instance_buffer();
-	void update_instance_buffer(uint32_t frame_index);
-
-	// Unit quad vertex buffer (shared across all particles)
-	std::optional<GraphicsBuffer> unit_quad_buffer;
-	
-	// Instance data buffers (per frame in flight)
-	std::vector<GraphicsBuffer> instance_buffers;
-	
-	static constexpr uint32_t MAX_PARTICLES = 10000;
-	static constexpr uint32_t QUAD_VERTICES = 6; // 2 triangles = 6 vertices
-};
 
 ParticleRenderer::ParticleRenderer(GraphicsEngine& engine) :
 	Renderer(engine)
