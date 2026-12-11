@@ -28,6 +28,8 @@ enum class ERendererType
 class GraphicsEnginePipeline;
 
 // A renderer is simply anything that submits draw commands and fills up a command buffer
+struct GraphicsDrawItem;
+
 class Renderer : public GraphicsEngineBaseModule
 {
 public:
@@ -50,14 +52,12 @@ public:
 	virtual VkExtent2D get_extent();
 	
 	
-	virtual void draw_renderable(VkCommandBuffer command_buffer,
-								 const RenderableDefinition& renderable,
-								 const VkDescriptorSet& object_dset,
-								 const VkDescriptorSet& renderable_dset,
-								 EPipelineModifier pipeline_modifier,
-								 ERenderType primary_pipeline_override = ERenderType::UNASSIGNED,
-								 std::optional<EShadingMode> shading_override = std::nullopt,
-								 uint32_t light_index = 0);
+	void draw_renderable(VkCommandBuffer command_buffer,
+						 const GraphicsDrawItem& item,
+						 uint32_t frame_index,
+						 EPipelineModifier pipeline_modifier,
+						 std::optional<EShadingMode> shading_override = std::nullopt,
+						 uint32_t light_index = 0);
 	void reset_draw_state();
 
 	// Retained renderers still receive one allocation callback for every newly
@@ -74,5 +74,6 @@ public:
 private:
 	uint32_t retained_allocation_callbacks = 0;
 	VkPipeline bound_pipeline = VK_NULL_HANDLE;
+	VkBuffer bound_index_buffer = VK_NULL_HANDLE;
 	std::optional<MeshID> bound_mesh;
 };

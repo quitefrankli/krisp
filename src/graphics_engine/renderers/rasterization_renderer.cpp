@@ -205,13 +205,7 @@ void RasterizationRenderer::submit_draw_commands(
 	};
 	const auto draw_item = [&](const GraphicsDrawItem& item, const DrawStyle style) {
 		draw_renderable(
-			command_buffer,
-			*item.renderable,
-			item.graphics_renderable->get_frame_dset(frame_index),
-			item.graphics_renderable->get_dset(),
-			style.modifier,
-			ERenderType::UNASSIGNED,
-			style.shading_override);
+			command_buffer, item, frame_index, style.modifier, style.shading_override);
 	};
 
 	for (const GraphicsDrawItem* item : draw_lists.opaque())
