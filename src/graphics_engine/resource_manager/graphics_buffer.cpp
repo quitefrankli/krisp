@@ -14,8 +14,6 @@ GraphicsBuffer::GraphicsBuffer(
 	uint32_t capacity,
 	uint32_t alignment,
 	std::string name) :
-	filled_slots(),
-	free_slots(),
 	buffer(buffer),
 	allocation(allocation),
 	allocator(allocator),
@@ -24,16 +22,13 @@ GraphicsBuffer::GraphicsBuffer(
 	alignment(alignment),
 	name(std::move(name))
 {
-	Slot slot;
-	slot.offset = 0;
-	slot.size = capacity;
-	slot.capacity = capacity;
-	free_slots[slot.offset] = slot;
+	insert_free_range(0, capacity);
 }
 
 GraphicsBuffer::GraphicsBuffer(GraphicsBuffer&& other) noexcept :
 	filled_slots(std::move(other.filled_slots)),
-	free_slots(std::move(other.free_slots)),
+	free_ranges(std::move(other.free_ranges)),
+	free_ranges_by_size(std::move(other.free_ranges_by_size)),
 	buffer(other.buffer),
 	allocation(other.allocation),
 	allocator(other.allocator),
@@ -68,7 +63,8 @@ GraphicsBuffer& GraphicsBuffer::operator=(GraphicsBuffer&& other) noexcept
 	alignment = other.alignment;
 	name = std::move(other.name);
 	filled_slots = std::move(other.filled_slots);
-	free_slots = std::move(other.free_slots);
+	free_ranges = std::move(other.free_ranges);
+	free_ranges_by_size = std::move(other.free_ranges_by_size);
 
 	other.buffer = VK_NULL_HANDLE;
 	other.allocation = VK_NULL_HANDLE;
@@ -109,51 +105,43 @@ void GraphicsBuffer::free_slot(const SlotID slot_id)
 		throw std::runtime_error("GraphicsBuffer::free_slot: Slot not found!");
 	}
 
-	Slot slot = it->second;
-	slot.size = slot.capacity;
+	const Slot slot = it->second;
 	filled_slots.erase(it);
 	filled_capacity -= slot.capacity;
-	add_free_slot(slot);
+	release_range(slot.offset, slot.capacity);
 }
 
-void GraphicsBuffer::add_free_slot(Slot slot)
+void GraphicsBuffer::insert_free_range(const uint32_t offset, const uint32_t size)
 {
-	// Regarding interusage of size and capacity, in free_slots size==capacity so we use size only
-	// in filled_slots size!=capacity and capacity is more important
+	free_ranges.emplace(offset, size);
+	free_ranges_by_size.emplace(size, offset);
+}
 
-	// check if there is a slot after, if so merge it
-	auto slot_after = free_slots.lower_bound(slot.offset);
-	if (slot_after != free_slots.end() && slot_after->second.offset == slot.offset + slot.size)
-	{
-		slot.size += slot_after->second.size;
-	} else
-	{
-		slot_after = free_slots.end();
-	}
+void GraphicsBuffer::erase_free_range(const FreeRanges::iterator range)
+{
+	free_ranges_by_size.erase({ range->second, range->first });
+	free_ranges.erase(range);
+}
 
-	// check if there is a slot before, if so merge it
-	auto slot_before = slot_after != free_slots.begin() ? std::prev(slot_after) : free_slots.end();
-	if (slot_before != free_slots.end() && 
-		slot_before->second.offset + slot_before->second.size == slot.offset)
+void GraphicsBuffer::release_range(uint32_t offset, uint32_t size)
+{
+	if (const auto after = free_ranges.lower_bound(offset);
+		after != free_ranges.end() && after->first == offset + size)
 	{
-		slot.offset = slot_before->second.offset;
-		slot.size += slot_before->second.size;
-	} else
-	{
-		slot_before = free_slots.end();
+		size += after->second;
+		erase_free_range(after);
 	}
-	
-	if (slot_after != free_slots.end())
+	if (const auto after = free_ranges.lower_bound(offset); after != free_ranges.begin())
 	{
-		free_slots.erase(slot_after);
+		const auto before = std::prev(after);
+		if (before->first + before->second == offset)
+		{
+			offset = before->first;
+			size += before->second;
+			erase_free_range(before);
+		}
 	}
-
-	if (slot_before != free_slots.end())
-	{
-		free_slots.erase(slot_before);
-	}
-
-	free_slots[slot.offset] = slot;
+	insert_free_range(offset, size);
 }
 
 void GraphicsBuffer::grow(GraphicsBuffer&& larger)
@@ -167,10 +155,10 @@ void GraphicsBuffer::grow(GraphicsBuffer&& larger)
 	allocation = std::exchange(larger.allocation, VK_NULL_HANDLE);
 	allocator = std::exchange(larger.allocator, VK_NULL_HANDLE);
 	capacity = std::exchange(larger.capacity, 0);
-	larger.free_slots.clear();
+	larger.free_ranges.clear();
+	larger.free_ranges_by_size.clear();
 
-	const auto added = static_cast<uint32_t>(capacity - old_capacity);
-	add_free_slot(Slot{ .offset = static_cast<uint32_t>(old_capacity), .size = added, .capacity = added });
+	release_range(static_cast<uint32_t>(old_capacity), static_cast<uint32_t>(capacity - old_capacity));
 }
 
 uint32_t GraphicsBuffer::aligned_size(const uint32_t size) const
@@ -183,8 +171,7 @@ uint32_t GraphicsBuffer::aligned_size(const uint32_t size) const
 
 bool GraphicsBuffer::fits(const uint32_t size) const
 {
-	const uint32_t slot_capacity = aligned_size(size);
-	return std::ranges::any_of(free_slots, [slot_capacity](const auto& slot) { return slot.second.size >= slot_capacity; });
+	return free_ranges_by_size.lower_bound({ aligned_size(size), 0 }) != free_ranges_by_size.end();
 }
 
 GraphicsBuffer::offset_t GraphicsBuffer::reserve_slot(const SlotID id, uint32_t size)
@@ -196,33 +183,22 @@ GraphicsBuffer::offset_t GraphicsBuffer::reserve_slot(const SlotID id, uint32_t 
 
 	const uint32_t slot_capacity = aligned_size(size);
 
-	// find the first slot that fits
-	auto it = std::find_if(free_slots.begin(), free_slots.end(), 
-		[slot_capacity](const auto& slot) { return slot.second.size >= slot_capacity; });
-
-	if (it == free_slots.end())
+	// Best fit: the smallest free range that holds the slot, lowest offset among equals.
+	const auto best = free_ranges_by_size.lower_bound({ slot_capacity, 0 });
+	if (best == free_ranges_by_size.end())
 	{
 		throw std::runtime_error("No free slot found!");
 	}
 
-	Slot slot = it->second;
-	free_slots.erase(it);
+	const auto [range_size, offset] = *best;
+	erase_free_range(free_ranges.find(offset));
+	if (range_size > slot_capacity)
+		insert_free_range(offset + slot_capacity, range_size - slot_capacity);
 
-	// if the slot is bigger than needed, split it
-	if (slot.size > slot_capacity)
-	{
-		Slot new_free_slot;
-		new_free_slot.offset = slot.offset + slot_capacity;
-		new_free_slot.size = slot.size - slot_capacity;
-		free_slots[new_free_slot.offset] = new_free_slot;
-	}
-
-	slot.size = size;
-	slot.capacity = slot_capacity;
-	filled_slots[id] = slot;
+	filled_slots[id] = Slot{ .offset = offset, .size = size, .capacity = slot_capacity };
 	filled_capacity += slot_capacity;
 
-	return slot.offset;
+	return offset;
 }
 
 GraphicsBuffer::offset_t GraphicsBuffer::get_offset(const SlotID id) const
