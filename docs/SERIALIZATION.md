@@ -17,7 +17,10 @@ unsupported.
 
 ## Resources
 
-Resources are classified by `ImportedResourceProvenance`:
+Resources are classified by `ImportedResourceProvenance`. Each ECS owns a
+`ResourceProvenance` registry (`ecs.provenance()`) recording the stable source
+identity of every external resource it adopted, so separate ECS instances never
+see each other's identities. Resetting the scene replaces the registry.
 
 - **Imported** resources store references, never payloads.
   `resources.asset_sources` lists each source once (`id`, `path`, optional

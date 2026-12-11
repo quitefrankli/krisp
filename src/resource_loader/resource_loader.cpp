@@ -771,16 +771,16 @@ ResourceLoader::LoadedModel ResourceLoader::load_model_document(
 		else
 		{
 			mesh.skeleton_id = ecs.add_skeleton(decoded.skins.at(mesh.source_skin));
-			ResourceProvenance::register_skeleton(*mesh.skeleton_id, {
+			ecs.provenance().register_skeleton(*mesh.skeleton_id, {
 				.kind = EExternalResourceKind::Model,
 				.source = std::string(provenance_source), .scene = scene_index,
 				.node = mesh.source_node, .skin = mesh.source_skin });
 		}
 	}
 	for (auto& [id, provenance] : decoded.mesh_provenance)
-		ResourceProvenance::register_mesh(id, std::move(provenance));
+		ecs.provenance().register_mesh(id, std::move(provenance));
 	for (auto& [id, provenance] : decoded.material_provenance)
-		ResourceProvenance::register_material(id, std::move(provenance));
+		ecs.provenance().register_material(id, std::move(provenance));
 	return std::move(decoded.model);
 }
 
@@ -832,7 +832,7 @@ ResourceLoader::LoadedAnimations ResourceLoader::load_animations_document(
 				std::move(animation.bone_animations),
 				signature,
 				std::string(provenance_source));
-			ResourceProvenance::register_animation(animation_id, {
+			ecs.provenance().register_animation(animation_id, {
 				.source = std::string(provenance_source), .skin = compatible_skins.front().first,
 				.animation = animation.source_index });
 			result.animations.push_back(animation_id);

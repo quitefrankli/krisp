@@ -270,7 +270,7 @@ void RenderableSystem::serialize(Serializer& out, SceneResourceWriter& resources
 			entry.write_null("object_id");
 		if (attachment.skeleton_id)
 		{
-			if (const auto* source = ResourceProvenance::skeleton(*attachment.skeleton_id))
+			if (const auto* source = get_ecs().provenance().skeleton(*attachment.skeleton_id))
 				resources.write_imported_source(entry.map("skeleton_source"), *source);
 			else
 				entry.write("skeleton_id", attachment.skeleton_id->get_underlying());
@@ -320,7 +320,7 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 		const auto fields = entry.keys();
 		if (std::ranges::find(fields, "skeleton_source") != fields.end())
 		{
-			skeleton_id = ResourceProvenance::find_skeleton(
+			skeleton_id = get_ecs().provenance().find_skeleton(
 				resources.read_imported_source(entry.child("skeleton_source")));
 			if (!skeleton_id)
 				throw SerializationError("Missing imported skeleton resource at " + entry.path());

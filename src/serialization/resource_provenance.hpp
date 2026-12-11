@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 // Identity of data loaded from an external model or texture. Runtime IDs are
 // not stable across a scene reload; this record is the stable identity used by
@@ -83,30 +84,37 @@ struct ImportedPbrMaterialOverride
 	std::optional<PbrTextureOverride> occlusion_texture;
 };
 
+// Stable identities of the external resources one ECS has loaded. Lookups
+// accept the owning stores so entries whose runtime resource has been released
+// are not matched.
 class ResourceProvenance
 {
 public:
-	static void register_mesh(MeshID id, ImportedResourceProvenance provenance);
-	static void register_material(MaterialID id, ImportedResourceProvenance provenance);
-	static void register_material_override(MaterialID id, ImportedPbrMaterialOverride material_override);
-	static void register_skeleton(SkeletonID id, ImportedResourceProvenance provenance);
-	static void register_animation(AnimationID id, ImportedResourceProvenance provenance);
+	void register_mesh(MeshID id, ImportedResourceProvenance provenance);
+	void register_material(MaterialID id, ImportedResourceProvenance provenance);
+	void register_material_override(MaterialID id, ImportedPbrMaterialOverride material_override);
+	void register_skeleton(SkeletonID id, ImportedResourceProvenance provenance);
+	void register_animation(AnimationID id, ImportedResourceProvenance provenance);
 
-	static const ImportedResourceProvenance* mesh(MeshID id);
-	static const ImportedResourceProvenance* material(MaterialID id);
-	static const ImportedPbrMaterialOverride* material_override(MaterialID id);
-	static const ImportedResourceProvenance* skeleton(SkeletonID id);
-	static const ImportedResourceProvenance* animation(AnimationID id);
-	static std::optional<MeshID> find_mesh(
-		const MeshSystem& meshes, const ImportedResourceProvenance& provenance);
-	static std::optional<MaterialID> find_material(
-		const MaterialSystem& materials, const ImportedResourceProvenance& provenance);
-	static std::optional<SkeletonID> find_skeleton(const ImportedResourceProvenance& provenance);
-	static std::optional<AnimationID> find_animation(const ImportedResourceProvenance& provenance);
+	const ImportedResourceProvenance* mesh(MeshID id) const;
+	const ImportedResourceProvenance* material(MaterialID id) const;
+	const ImportedPbrMaterialOverride* material_override(MaterialID id) const;
+	const ImportedResourceProvenance* skeleton(SkeletonID id) const;
+	const ImportedResourceProvenance* animation(AnimationID id) const;
+	std::optional<MeshID> find_mesh(
+		const MeshSystem& meshes, const ImportedResourceProvenance& provenance) const;
+	std::optional<MaterialID> find_material(
+		const MaterialSystem& materials, const ImportedResourceProvenance& provenance) const;
+	std::optional<SkeletonID> find_skeleton(const ImportedResourceProvenance& provenance) const;
+	std::optional<AnimationID> find_animation(const ImportedResourceProvenance& provenance) const;
 
-	static void erase_mesh(MeshID id);
-	static void erase_material(MaterialID id);
-	static void erase_skeleton(SkeletonID id);
-	static void erase_animation(AnimationID id);
-	static void clear();
+	void erase_skeleton(SkeletonID id);
+	void erase_animation(AnimationID id);
+
+private:
+	std::unordered_map<MeshID, ImportedResourceProvenance> meshes;
+	std::unordered_map<MaterialID, std::vector<ImportedResourceProvenance>> materials;
+	std::unordered_map<MaterialID, ImportedPbrMaterialOverride> material_overrides;
+	std::unordered_map<SkeletonID, ImportedResourceProvenance> skeletons;
+	std::unordered_map<AnimationID, ImportedResourceProvenance> animations;
 };

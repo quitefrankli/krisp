@@ -64,7 +64,7 @@ TEST(RenderableSystem, enforces_per_renderable_skeleton_binding_and_shared_lifet
 	EXPECT_THROW(ecs.add_skeleton({}), std::invalid_argument);
 	Bone bone;
 	const auto skeleton = ecs.add_skeleton({ bone });
-	ResourceProvenance::register_skeleton(skeleton, { .source = "shared.glb", .skin = 0 });
+	ecs.provenance().register_skeleton(skeleton, { .source = "shared.glb", .skin = 0 });
 	auto missing_skeleton = Renderable::make_default(ecs);
 	missing_skeleton.pipeline_render_type = ERenderType::SKINNED_COLOR;
 	EXPECT_THROW(ecs.add_renderable(std::move(missing_skeleton)), std::invalid_argument);
@@ -82,7 +82,7 @@ TEST(RenderableSystem, enforces_per_renderable_skeleton_binding_and_shared_lifet
 	EXPECT_THROW(ecs.remove_skeleton(skeleton), std::logic_error);
 	EXPECT_TRUE(ecs.remove_renderable(second_id));
 	EXPECT_TRUE(ecs.remove_skeleton(skeleton));
-	EXPECT_EQ(ResourceProvenance::skeleton(skeleton), nullptr);
+	EXPECT_EQ(ecs.provenance().skeleton(skeleton), nullptr);
 }
 
 TEST(RenderableSystem, replaces_structural_state_with_a_new_identity)
@@ -315,17 +315,17 @@ TEST(RenderableSystem, serialization_restores_persistent_id_group_and_imported_s
 	ecs.add_object(group);
 	Bone bone;
 	const auto skeleton = ecs.add_skeleton({ bone });
-	ResourceProvenance::register_skeleton(skeleton, {
+	ecs.provenance().register_skeleton(skeleton, {
 		.source = "character.glb", .scene = 0, .node = 2, .skin = 1 });
 	auto renderable = Renderable::make_default(ecs);
 	renderable.pipeline_render_type = ERenderType::SKINNED_COLOR;
 	renderable.shading_mode = EShadingMode::UNLIT;
 	const auto id = ecs.add_renderable(std::move(renderable), group.get_id(), skeleton);
 	const auto& payload = ecs.get_renderable(id).renderable;
-	ResourceProvenance::register_mesh(payload.get_mesh_id(), {
+	ecs.provenance().register_mesh(payload.get_mesh_id(), {
 		.source = "character.glb", .scene = 0, .node = 2, .primitive = 0 });
 	for (const auto material : payload.get_material_ids())
-		ResourceProvenance::register_material(material, {
+		ecs.provenance().register_material(material, {
 			.source = "character.glb", .scene = 0, .node = 2, .primitive = 0 });
 	Serializer serializer;
 	serialize_renderables(ecs, serializer);

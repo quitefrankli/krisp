@@ -214,29 +214,29 @@ TEST(AssetPackage, RegistersNamedMixedExportsAndLoadsOnlyPackageDependencies)
 	ASSERT_FALSE(loaded.meshes.empty());
 	ASSERT_FALSE(loaded.meshes.front().renderables.empty());
 	const auto mesh_id = loaded.meshes.front().renderables.front().get_mesh_id();
-	const auto* provenance = ResourceProvenance::mesh(mesh_id);
+	const auto* provenance = ecs.provenance().mesh(mesh_id);
 	ASSERT_NE(provenance, nullptr);
 	EXPECT_EQ(provenance->member, "models/character.gltf");
 	ASSERT_TRUE(provenance->registration);
 	EXPECT_FALSE(provenance->registration->empty());
 	const auto skeleton = registry.instantiate_skeleton(
 		ecs, export_name(AssetKind::Skeleton, {.skin = 0}));
-	const auto* skeleton_source = ResourceProvenance::skeleton(skeleton);
+	const auto* skeleton_source = ecs.provenance().skeleton(skeleton);
 	ASSERT_NE(skeleton_source, nullptr);
 	EXPECT_EQ(skeleton_source->member, "models/character.gltf");
 	const auto animation = registry.bind_animation(
 		ecs, export_name(AssetKind::Animation, {.skin = 0, .animation = 0}), skeleton);
-	const auto* animation_source = ResourceProvenance::animation(animation);
+	const auto* animation_source = ecs.provenance().animation(animation);
 	ASSERT_NE(animation_source, nullptr);
 	EXPECT_EQ(animation_source->member, "models/character.gltf");
 
-	const auto standalone = registry.acquire_texture(ecs.get_material_system(), "texture/standalone");
+	const auto standalone = registry.acquire_texture(ecs, "texture/standalone");
 	ASSERT_TRUE(standalone);
-	const auto* texture_source = ResourceProvenance::material(standalone->get_id());
+	const auto* texture_source = ecs.provenance().material(standalone->get_id());
 	ASSERT_NE(texture_source, nullptr);
 	EXPECT_EQ(texture_source->member, "textures/standalone.jpg");
 
-	EXPECT_THROW(registry.acquire_texture(ecs.get_material_system(), "texture/broken"), ResourceLoadError);
+	EXPECT_THROW(registry.acquire_texture(ecs, "texture/broken"), ResourceLoadError);
 
 	AssetRegistry restored_registry;
 	ECS restored_ecs;

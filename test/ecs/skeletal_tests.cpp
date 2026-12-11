@@ -94,7 +94,7 @@ TEST(SkeletalAnimationSystem, rejects_invalid_play_requests_without_changing_pla
 TEST(SkeletalAnimationSystem, removes_animation_and_stops_active_playback)
 {
 	SkeletalAnimationFixture fixture;
-	ResourceProvenance::register_animation(
+	fixture.ecs.provenance().register_animation(
 		fixture.animation_id, { .source = "move.glb", .skin = 0, .animation = 0 });
 	ASSERT_TRUE(fixture.ecs.play_animation(fixture.skeleton_id, fixture.animation_id));
 	fixture.ecs.process(0.5f);
@@ -104,7 +104,7 @@ TEST(SkeletalAnimationSystem, removes_animation_and_stops_active_playback)
 	EXPECT_FALSE(fixture.ecs.get_skeletal_animations().contains(fixture.animation_id));
 	EXPECT_FALSE(fixture.ecs.get_animation_playback(fixture.skeleton_id));
 	EXPECT_FLOAT_EQ(fixture.bone_x(), 0.0f);
-	EXPECT_EQ(ResourceProvenance::animation(fixture.animation_id), nullptr);
+	EXPECT_EQ(fixture.ecs.provenance().animation(fixture.animation_id), nullptr);
 	EXPECT_FALSE(fixture.ecs.remove_skeletal_animation(fixture.animation_id));
 }
 

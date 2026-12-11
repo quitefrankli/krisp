@@ -79,9 +79,9 @@ TEST(ResourceLoaderOwnership, texture_loading_registers_with_the_supplied_materi
 	ECS first;
 	ECS second;
 	const auto first_owner = TestAssets::fetch_texture(
-		first.get_material_system(), "texture.jpg");
+		first, "texture.jpg");
 	const auto second_owner = TestAssets::fetch_texture(
-		second.get_material_system(), "texture.jpg");
+		second, "texture.jpg");
 
 	EXPECT_NE(first_owner, second_owner);
 	EXPECT_TRUE(first.get_material_system().owns(first_owner));
@@ -378,9 +378,9 @@ TEST(ResourceLoaderErrors, public_load_apis_report_typed_errors)
 	const auto missing_texture = "does_not_exist.png";
 
 	EXPECT_THROW(TestAssets::load_model(general_loader_ecs, missing_model), ResourceLoadError);
-	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs.get_material_system(), missing_texture), ResourceLoadError);
+	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs, missing_texture), ResourceLoadError);
 	EXPECT_THROW(TestAssets::load_model(general_loader_ecs, "/tmp/model.glb"), ResourceLoadError);
-	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs.get_material_system(), "../texture.png"), ResourceLoadError);
+	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs, "../texture.png"), ResourceLoadError);
 }
 
 TEST(ResourceLoaderErrors, rejects_accessor_data_outside_its_buffer_view)
@@ -1060,8 +1060,8 @@ TEST(ResourceLoaderTextures, fetch_same_texture_path_twice_registers_independent
 {
 	const std::string texture_path = "texture.jpg";
 
-	const auto first = TestAssets::fetch_texture(general_loader_ecs.get_material_system(), texture_path);
-	const auto second = TestAssets::fetch_texture(general_loader_ecs.get_material_system(), texture_path);
+	const auto first = TestAssets::fetch_texture(general_loader_ecs, texture_path);
+	const auto second = TestAssets::fetch_texture(general_loader_ecs, texture_path);
 
 	ASSERT_NE(first, second);
 	EXPECT_EQ(first.use_count(), 1);
@@ -1077,9 +1077,9 @@ TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
 	constexpr uint32_t DXT5 = 0x35545844;
 	GeneratedDDS dds(4, 4, 1, DXT5);
 	const auto texture_path = dds.filename();
-	auto base_color = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
+	auto base_color = TestAssets::fetch_texture(general_loader_ecs,
 		texture_path, ETextureSemantic::COLOR);
-	const auto normal = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
+	const auto normal = TestAssets::fetch_texture(general_loader_ecs,
 		texture_path, ETextureSemantic::NORMAL);
 	EXPECT_NE(base_color->get_id(), normal->get_id());
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>(
@@ -1092,7 +1092,7 @@ TEST(ResourceLoaderTextures, loads_texture_variants_by_semantic)
 	const MaterialID released = base_color->get_id();
 	base_color.reset();
 	EXPECT_FALSE(general_loader_ecs.get_material_system().contains(released));
-	const auto reloaded = TestAssets::fetch_texture(general_loader_ecs.get_material_system(),
+	const auto reloaded = TestAssets::fetch_texture(general_loader_ecs,
 		texture_path, ETextureSemantic::COLOR);
 	EXPECT_NE(reloaded->get_id(), released);
 	EXPECT_EQ(reloaded.use_count(), 1);
@@ -1102,7 +1102,7 @@ TEST(ResourceLoaderTextures, generates_normal_mips_for_standalone_images)
 {
 	GeneratedPng image(npot_normal_png());
 	const auto material = TestAssets::fetch_texture(
-		general_loader_ecs.get_material_system(), image.filename(), ETextureSemantic::NORMAL);
+		general_loader_ecs, image.filename(), ETextureSemantic::NORMAL);
 	const auto& loaded = static_cast<const TextureMaterial&>(
 		general_loader_ecs.get_material_system().get(material->get_id()));
 
@@ -1122,7 +1122,7 @@ TEST(ResourceLoaderTextures, uses_positive_z_for_cancelling_normal_mips)
 {
 	GeneratedPng image(cancelling_normal_png());
 	const auto material = TestAssets::fetch_texture(
-		general_loader_ecs.get_material_system(), image.filename(), ETextureSemantic::NORMAL);
+		general_loader_ecs, image.filename(), ETextureSemantic::NORMAL);
 	const auto& loaded = static_cast<const TextureMaterial&>(
 		general_loader_ecs.get_material_system().get(material->get_id()));
 	ASSERT_EQ(loaded.mip_sizes, (std::vector<size_t>{ 16, 4 }));
@@ -1140,7 +1140,7 @@ TEST(ResourceLoaderTextures, loads_generated_bc3_dds_with_complete_mip_chain)
 {
 	constexpr uint32_t DXT5 = 0x35545844;
 	GeneratedDDS dds(8, 8, 4, DXT5);
-	const auto material = TestAssets::fetch_texture(general_loader_ecs.get_material_system(), dds.filename());
+	const auto material = TestAssets::fetch_texture(general_loader_ecs, dds.filename());
 	const auto& loaded = static_cast<const TextureMaterial&>(
 		general_loader_ecs.get_material_system().get(material->get_id()));
 
@@ -1161,8 +1161,8 @@ TEST(ResourceLoaderTextures, rejects_unsupported_or_truncated_dds_files)
 	GeneratedDDS unsupported(4, 4, 1, DXT1);
 	GeneratedDDS truncated(8, 8, 4, DXT5, 111);
 
-	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs.get_material_system(), unsupported.filename()), ResourceLoadError);
-	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs.get_material_system(), truncated.filename()), ResourceLoadError);
+	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs, unsupported.filename()), ResourceLoadError);
+	EXPECT_THROW(TestAssets::fetch_texture(general_loader_ecs, truncated.filename()), ResourceLoadError);
 }
 
 namespace

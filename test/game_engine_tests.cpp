@@ -303,7 +303,7 @@ TEST(GameEngineStartup, restores_imported_model_during_startup)
 		source_engine.get_ecs(), AssetRegistry::default_assembly(source_assets));
 	ASSERT_FALSE(source_model.meshes.empty());
 	ASSERT_FALSE(source_model.meshes.front().renderables.empty());
-	const auto* source_provenance = ResourceProvenance::mesh(
+	const auto* source_provenance = source_engine.get_ecs().provenance().mesh(
 		source_model.meshes.front().renderables.front().mesh_owner->get_id());
 	ASSERT_NE(source_provenance, nullptr);
 	const auto provenance = *source_provenance;
@@ -1326,7 +1326,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 			.source = "texture.jpg",
 		},
 	});
-	const auto* saved_override = ResourceProvenance::material_override(
+	const auto* saved_override = engine.get_ecs().provenance().material_override(
 		engine.get_ecs().get_renderable(edited).renderable.material_owners.front()->get_id());
 	ASSERT_NE(saved_override, nullptr);
 	EXPECT_FALSE(saved_override->base_color_factor.has_value());
@@ -1368,7 +1368,7 @@ TEST_F(GameEngineTests, scene_round_trips_flattened_imported_pbr_override)
 	ASSERT_NE(restored_emissive, restored_renderable.material_owners.end());
 	EXPECT_EQ(dynamic_cast<const TextureMaterial&>((*restored_emissive)->get()).semantic,
 		ETextureSemantic::COLOR);
-	ASSERT_NE(ResourceProvenance::material_override(
+	ASSERT_NE(engine.get_ecs().provenance().material_override(
 		restored_renderable.material_owners.front()->get_id()), nullptr);
 	std::filesystem::remove_all(path);
 }
@@ -1395,7 +1395,7 @@ TEST_F(GameEngineTests, reverting_an_imported_factor_removes_the_sparse_override
 		.roughness_factor = source_data.roughness_factor,
 		.normal_scale = source_data.normal_scale,
 	});
-	const auto* material_override = ResourceProvenance::material_override(
+	const auto* material_override = engine.get_ecs().provenance().material_override(
 		engine.get_ecs().get_renderable(reverted).renderable.material_owners.front()->get_id());
 	ASSERT_NE(material_override, nullptr);
 	EXPECT_FALSE(material_override->roughness_factor.has_value());
@@ -1487,11 +1487,11 @@ TEST_F(GameEngineTests, scene_round_trips_replaced_imported_texture_override)
 	EXPECT_EQ(texture->semantic, ETextureSemantic::COLOR);
 	EXPECT_EQ(texture->source, "texture.jpg");
 	EXPECT_NE(texture->data, nullptr);
-	const auto* source = ResourceProvenance::material(texture->get_id());
+	const auto* source = engine.get_ecs().provenance().material(texture->get_id());
 	ASSERT_NE(source, nullptr);
 	EXPECT_EQ(source->kind, EExternalResourceKind::Texture);
 	EXPECT_EQ(source->source, "texture.jpg");
-	const auto* material_override = ResourceProvenance::material_override(
+	const auto* material_override = engine.get_ecs().provenance().material_override(
 		pbr.get_id());
 	ASSERT_NE(material_override, nullptr);
 	ASSERT_TRUE(material_override->base_color_texture.has_value());
@@ -1660,7 +1660,7 @@ TEST_F(GameEngineTests, scene_round_trips_imported_pbr_base_color_overlays)
 	EXPECT_EQ(composition.layers[2].centre, glm::vec2(0.2f, 0.3f));
 	EXPECT_FLOAT_EQ(composition.layers[2].opacity, 0.7f);
 	ASSERT_TRUE(pbr.textures.normal.has_value());
-	const auto* override = ResourceProvenance::material_override(pbr.get_id());
+	const auto* override = engine.get_ecs().provenance().material_override(pbr.get_id());
 	ASSERT_NE(override, nullptr);
 	ASSERT_TRUE(override->base_color_texture.has_value());
 	EXPECT_EQ(override->base_color_texture->texture, composition.get_id());

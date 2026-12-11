@@ -303,7 +303,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 					engine.assets().load_asset("textures/checkerboard.png", options);
 				}
 				auto texture_owner = engine.assets().acquire_texture(
-					ecs.get_material_system(), texture_name, ETextureSemantic::COLOR);
+					ecs, texture_name, ETextureSemantic::COLOR);
 				PbrMaterial::TextureSlots slots{
 					.base_color = PbrMaterial::TextureBinding{ texture_owner->get_id() },
 				};
@@ -614,7 +614,7 @@ void GuiPhoto::process(GameEngine& engine)
 				engine.assets().load_asset("textures/" + texture_path, options);
 			}
 			preview_material = engine.assets().acquire_texture(
-				engine.get_ecs().get_material_system(), name);
+				engine.get_ecs(), name);
 			load_error.reset();
 			should_show = true;
 		}

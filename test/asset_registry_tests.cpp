@@ -63,8 +63,8 @@ TEST(AssetRegistry, LazyRegistrationDefersDecodeAndEagerFailurePublishesNothing)
 	auto assets = registry.load_asset(image.name, options);
 	ASSERT_EQ(assets.size(), 1u);
 	ASSERT_TRUE(std::holds_alternative<TextureAsset>(assets.front()));
-	MaterialSystem materials;
-	EXPECT_THROW(registry.acquire_texture(materials, "surface"), ResourceLoadError);
+	ECS ecs;
+	EXPECT_THROW(registry.acquire_texture(ecs, "surface"), ResourceLoadError);
 	registry.unload_asset(image.name);
 	options.eager = true;
 	EXPECT_THROW(registry.load_asset(image.name, options), ResourceLoadError);
@@ -124,7 +124,7 @@ TEST(AssetRegistry, LooseSourcesReturnUsableDescriptorsAndDefaultAssembly)
 	ASSERT_NE(texture, nullptr);
 	ASSERT_TRUE(texture->handle);
 	EXPECT_TRUE(texture->handle.name().empty());
-	const auto material = registry.acquire_texture(ecs.get_material_system(), texture->handle);
+	const auto material = registry.acquire_texture(ecs, texture->handle);
 	EXPECT_TRUE(material);
 }
 
@@ -280,28 +280,27 @@ TEST(AssetRegistry, DirectNamedMaterialAndSkeletonRestoreTheirSavedSelectors)
 	ASSERT_TRUE(material);
 	ASSERT_TRUE(skeleton);
 
-	auto material_owners = ecs.assets().acquire_material(ecs.get_material_system(), material);
+	auto material_owners = ecs.assets().acquire_material(ecs, material);
 	ASSERT_FALSE(material_owners.empty());
-	const auto *material_source = ResourceProvenance::material(material_owners.front()->get_id());
+	const auto *material_source = ecs.provenance().material(material_owners.front()->get_id());
 	ASSERT_NE(material_source, nullptr);
 	const auto saved_material_source = *material_source;
 	const auto old_skeleton = ecs.assets().instantiate_skeleton(ecs, skeleton);
-	const auto *skeleton_source = ResourceProvenance::skeleton(old_skeleton);
+	const auto *skeleton_source = ecs.provenance().skeleton(old_skeleton);
 	ASSERT_NE(skeleton_source, nullptr);
 	const auto saved_skeleton_source = *skeleton_source;
 
-	ResourceProvenance::erase_material(material_owners.front()->get_id());
-	ResourceProvenance::erase_skeleton(old_skeleton);
+	ecs.provenance().erase_skeleton(old_skeleton);
 	ecs.assets().unload_asset("simple_test_model.gltf");
 
 	const auto restored_material = ecs.assets().restore_model(ecs, saved_material_source);
 	ASSERT_EQ(restored_material.retained_materials.size(), material_owners.size());
 	EXPECT_TRUE(ecs.get_material_system().owns(restored_material.retained_materials.front()));
-	EXPECT_NE(ResourceProvenance::material(restored_material.retained_materials.front()->get_id()), nullptr);
+	EXPECT_NE(ecs.provenance().material(restored_material.retained_materials.front()->get_id()), nullptr);
 
 	const auto restored_skeleton = ecs.assets().restore_model(ecs, saved_skeleton_source);
 	EXPECT_TRUE(restored_skeleton.meshes.empty());
-	const auto restored_skeleton_id = ResourceProvenance::find_skeleton(saved_skeleton_source);
+	const auto restored_skeleton_id = ecs.provenance().find_skeleton(saved_skeleton_source);
 	ASSERT_TRUE(restored_skeleton_id);
 	EXPECT_NE(*restored_skeleton_id, old_skeleton);
 }
