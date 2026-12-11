@@ -332,14 +332,13 @@ void RenderableSystem::deserialize(const Deserializer& in, SceneResourceReader& 
 				skeleton_id = resources.read_skeleton_id(SkeletonID(skeleton.as<std::uint64_t>()));
 		}
 		validate_attachment(renderable, object_id, skeleton_id);
-		if (!restored.emplace(id, RenderableAttachment{
+		// Duplicate saved IDs are rejected by register_renderable_id; restored IDs are fresh.
+		restored.emplace(id, RenderableAttachment{
 			.renderable = std::move(renderable),
 			.object_id = object_id,
 			.skeleton_id = skeleton_id,
 			.visible = entry.read<bool>("visible"),
-		}).second)
-			throw SerializationError("Duplicate renderable ID at $.renderable_system["
-				+ std::to_string(index) + "].renderable_id");
+		});
 	}
 	for (const auto& [id, attachment] : renderables)
 		if (attachment.object_id
