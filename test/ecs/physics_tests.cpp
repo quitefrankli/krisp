@@ -58,6 +58,42 @@ TEST(JoltPhysics, SphereSweepFindsFloorAndTransformedTriangleMeshWall)
 	EXPECT_NEAR(wall_hit->position.x, 4.75f, 0.03f);
 }
 
+TEST(JoltPhysics, KinematicBodyFollowsItsEntityByVelocity)
+{
+	PhysicsECS ecs;
+	const auto id = ecs.object.get_id();
+	ecs.add_rigid_body(id, RigidBodyDefinition{.motion = PhysicsMotionType::Kinematic});
+	ecs.process(1.0f / 60.0f);
+
+	ecs.set_position(id, {0.5f, 0.0f, 0.0f});
+	ecs.process(1.0f / 60.0f);
+	EXPECT_NEAR(ecs.get_linear_velocity(id).x, 30.0f, 0.01f);
+	EXPECT_NEAR(ecs.get_position(id).x, 0.5f, 0.0001f);
+
+	ecs.process(1.0f / 60.0f);
+	EXPECT_NEAR(glm::length(ecs.get_linear_velocity(id)), 0.0f, 0.0001f);
+	EXPECT_NEAR(ecs.get_position(id).x, 0.5f, 0.0001f);
+}
+
+TEST(JoltPhysics, KinematicBodyMovedByItsEntityPushesDynamicBodies)
+{
+	PhysicsECS ecs;
+	const auto pusher = ecs.object.get_id();
+	const EntityID box(7192);
+	ecs.add_transformation(box);
+	ecs.set_position(box, {1.5f, 0.0f, 0.0f});
+	ecs.add_rigid_body(pusher, RigidBodyDefinition{.motion = PhysicsMotionType::Kinematic});
+	ecs.add_rigid_body(box, RigidBodyDefinition{.motion = PhysicsMotionType::Dynamic, .gravity_factor = 0.0f});
+
+	for (int frame = 1; frame <= 30; ++frame)
+	{
+		ecs.set_position(pusher, {0.05f * static_cast<float>(frame), 0.0f, 0.0f});
+		ecs.process(1.0f / 60.0f);
+	}
+	EXPECT_GT(ecs.get_linear_velocity(box).x, 0.5f);
+	EXPECT_GT(ecs.get_position(box).x, 1.5f);
+}
+
 TEST(JoltPhysics, SphereSweepSkipsSensorsAndQueryOnlyBodiesAndCanIgnoreEntities)
 {
 	PhysicsECS ecs;

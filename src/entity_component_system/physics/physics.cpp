@@ -187,6 +187,9 @@ public:
 		RigidBodyDefinition definition;
 		glm::vec3 published_position;
 		glm::quat published_rotation;
+		// A kinematic body moved to its entity's transform keeps that velocity
+		// until it is cleared once the entity stops moving.
+		bool following_transform = false;
 	};
 	struct ControllerRecord
 	{
@@ -593,27 +596,64 @@ glm::vec3 PhysicsSystem::get_gravity() const { return to_glm(impl->world.GetGrav
 
 void ::PhysicsSystem::process(float dt)
 {
+	constexpr float step = 1.0f / 60.0f;
+	impl->accumulator = std::min(impl->accumulator + std::max(0.0f, dt), 4.0f * step);
+	const int steps = static_cast<int>(impl->accumulator / step);
 	auto& api = impl->world.GetBodyInterface();
-	for (auto& [id, r] : impl->bodies) {
-		if (!api.IsAdded(r.body)) continue;
-		const auto p = get_ecs().get_position(id); const auto q = get_ecs().get_rotation(id);
-		if (glm::distance(p, r.published_position) > 0.0001f || std::abs(glm::dot(q, r.published_rotation)) < 0.99999f)
-			api.SetPositionAndRotation(r.body, to_jolt_r(p), to_jolt(q), EActivation::Activate);
+	for (auto& [id, r] : impl->bodies)
+	{
+		if (!api.IsAdded(r.body))
+			continue;
+		const auto p = get_ecs().get_position(id);
+		const auto q = get_ecs().get_rotation(id);
+		const bool moved = glm::distance(p, r.published_position) > 0.0001f
+			|| std::abs(glm::dot(q, r.published_rotation)) < 0.99999f;
+		if (r.definition.motion != PhysicsMotionType::Kinematic)
+		{
+			if (moved)
+				api.SetPositionAndRotation(r.body, to_jolt_r(p), to_jolt(q), EActivation::Activate);
+			continue;
+		}
+		// Kinematic bodies follow their entity by velocity, so contacts respond
+		// to the motion. A move waits for the next tick that steps the world.
+		if (steps == 0)
+			continue;
+		if (moved)
+		{
+			api.MoveKinematic(r.body, to_jolt_r(p), to_jolt(q), static_cast<float>(steps) * step);
+			r.following_transform = true;
+		}
+		else if (r.following_transform)
+		{
+			api.SetLinearAndAngularVelocity(r.body, Vec3::sZero(), Vec3::sZero());
+			r.following_transform = false;
+		}
 	}
-	impl->accumulator = std::min(impl->accumulator + std::max(0.0f, dt), 4.0f / 60.0f);
-	while (impl->accumulator >= 1.0f / 60.0f) {
-		for (auto& [id, controller] : impl->controllers) {
-			const auto position = impl->update_controller(id, controller, 1.0f / 60.0f, get_ecs().get_position(id));
+	for (int index = 0; index < steps; ++index)
+	{
+		for (auto& [id, controller] : impl->controllers)
+		{
+			const auto position = impl->update_controller(id, controller, step, get_ecs().get_position(id));
 			get_ecs().set_position(id, position);
 		}
-		impl->world.Update(1.0f / 60.0f, 1, &impl->allocator, impl->jobs.get());
-		impl->accumulator -= 1.0f / 60.0f;
+		impl->world.Update(step, 1, &impl->allocator, impl->jobs.get());
 	}
-	for (auto& [id, r] : impl->bodies) if (r.definition.motion == PhysicsMotionType::Dynamic && api.IsAdded(r.body)) {
-		r.published_position = to_glm(Vec3(api.GetPosition(r.body))); r.published_rotation = {api.GetRotation(r.body).GetW(), api.GetRotation(r.body).GetX(), api.GetRotation(r.body).GetY(), api.GetRotation(r.body).GetZ()};
-		get_ecs().set_position(id, r.published_position); get_ecs().set_rotation(id, r.published_rotation);
+	impl->accumulator -= static_cast<float>(steps) * step;
+	for (auto& [id, r] : impl->bodies)
+	{
+		const bool simulated = r.definition.motion == PhysicsMotionType::Dynamic
+			|| (r.definition.motion == PhysicsMotionType::Kinematic && steps > 0);
+		if (!simulated || !api.IsAdded(r.body))
+			continue;
+		const auto rotation = api.GetRotation(r.body);
+		r.published_position = to_glm(Vec3(api.GetPosition(r.body)));
+		r.published_rotation = glm::quat(rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ());
+		get_ecs().set_position(id, r.published_position);
+		get_ecs().set_rotation(id, r.published_rotation);
 	}
-	std::scoped_lock lock(impl->event_mutex); impl->events = std::move(impl->pending_events); impl->pending_events.clear();
+	std::scoped_lock lock(impl->event_mutex);
+	impl->events = std::move(impl->pending_events);
+	impl->pending_events.clear();
 }
 
 DetectedEntityCollision PhysicsSystem::raycast(const Maths::Ray& ray, std::optional<EntityID> ignored) const
