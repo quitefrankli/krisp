@@ -65,9 +65,9 @@ TEST(PointLighting, disabling_shadows_preserves_lighting_and_can_be_reenabled)
 {
 	const std::vector<RenderLightState> lights{
 		{ .object_id = ObjectID(1), .position = { 1.0f, 2.0f, 3.0f },
-			.color = { 0.25f, 0.5f, 0.75f }, .intensity = 2.0f },
+			.intensity = 2.0f, .color = { 0.25f, 0.5f, 0.75f } },
 		{ .object_id = ObjectID(2), .position = { -2.0f, 4.0f, 1.0f },
-			.color = { 0.8f, 0.4f, 0.2f }, .intensity = 3.0f,
+			.intensity = 3.0f, .color = { 0.8f, 0.4f, 0.2f },
 			.casts_shadow = false },
 	};
 

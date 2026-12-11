@@ -32,15 +32,6 @@ Object& spawn_debug_renderable_object(GameEngine& engine, Renderable renderable)
 	return object;
 }
 
-glm::quat quad_normal_to_rotation(const glm::vec3& normal)
-{
-	const glm::vec3 normalized_normal = glm::normalize(normal);
-	const glm::vec3 ref_axis = glm::abs(normalized_normal.y) > 0.99f ? Maths::right_vec : Maths::up_vec;
-	const glm::vec3 tangent = glm::normalize(glm::cross(ref_axis, normalized_normal));
-	const glm::vec3 bitangent = glm::normalize(glm::cross(normalized_normal, tangent));
-	return glm::quat_cast(glm::mat3(tangent, bitangent, normalized_normal));
-}
-
 bool ray_triangle_intersection(const Maths::Ray& ray,
 	const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2,
 	float& out_t)

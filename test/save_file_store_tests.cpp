@@ -40,7 +40,7 @@ TEST_F(SaveFileStoreTests, validates_names_and_resolves_save_paths)
 	EXPECT_EQ(store.path_for_overwrite(" My Save "), root / "My Save");
 
 	for (const auto* invalid : { "", "   ", ".", "..", "slot.yaml", "a/b", "a\\b" })
-		EXPECT_THROW(store.path_for_overwrite(invalid), std::invalid_argument);
+		EXPECT_THROW((void)store.path_for_overwrite(invalid), std::invalid_argument);
 
 	write("existing");
 	EXPECT_EQ(store.path_for_overwrite("existing"), root / "existing");

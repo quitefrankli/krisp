@@ -47,18 +47,18 @@ GraphicsBufferManager::GraphicsBufferManager(GraphicsEngine& engine) :
 	// 	MAPPING_BUFFER_MEMORY_FLAGS,
 	// 	1,
 	// 	"mapping_buffer"), sizeof(SDS::BufferMapEntry)),
-	bone_buffer(create_buffer(
-		BONE_BUFFER_CAPACITY, 
-		BONE_BUFFER_USAGE_FLAGS, 
-		BONE_BUFFER_MEMORY_FLAGS, 
-		engine.get_device_module().get_physical_device_properties().properties.limits.minStorageBufferOffsetAlignment,
-		"bone_buffer")),
 	staging_buffer(create_buffer(
 		INITIAL_STAGING_BUFFER_CAPACITY, 
 		STAGING_BUFFER_USAGE_FLAGS, 
 		STAGING_BUFFER_MEMORY_FLAGS, 
 		1, 
-		"staging_buffer"))
+		"staging_buffer")),
+	bone_buffer(create_buffer(
+		BONE_BUFFER_CAPACITY, 
+		BONE_BUFFER_USAGE_FLAGS, 
+		BONE_BUFFER_MEMORY_FLAGS, 
+		engine.get_device_module().get_physical_device_properties().properties.limits.minStorageBufferOffsetAlignment,
+		"bone_buffer"))
 {
 	// reserve the first slot in the global uniform buffer for gubo (we only ever use 1 slot)
 	for (uint32_t frame_idx = 0; frame_idx < CSTS::UPPERBOUND_SWAPCHAIN_IMAGES; ++frame_idx)

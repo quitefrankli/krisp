@@ -188,11 +188,11 @@ int main()
 	// Add light source
 	auto& light_source = engine.spawn_object<Object>();
 	engine.attach_renderable(light_source.get_id(), Renderable{
+		.pipeline_render_type = ERenderType::COLOR,
+		.casts_shadow = false,
 		.mesh_owner = ecs.get_mesh_system().add(MeshFactory::sphere()),
 		.material_owners = { ecs.get_material_system().add(
 			MaterialFactory::fetch_preset(EMaterialPreset::LIGHT_SOURCE)) },
-		.pipeline_render_type = ERenderType::COLOR,
-		.casts_shadow = false
 	});
 	ecs.get_transformation(light_source.get_id()).set_position(glm::vec3(0.0f, 10.0f, 0.0f));
 	ecs.get_transformation(light_source.get_id()).set_scale(glm::vec3(2.0f));

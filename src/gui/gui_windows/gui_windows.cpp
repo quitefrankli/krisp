@@ -269,7 +269,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 	EngineUiWindow({ "object_spawner", "Object Spawner", GuiPanelDock::LEFT })
 {
 	mapping = {
-		{"cube", spawning_function_type([this](GameEngine& engine)
+		{"cube", spawning_function_type([](GameEngine& engine)
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
@@ -278,7 +278,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 			})
 		},
-		{"diffuse_cube", spawning_function_type([this](GameEngine& engine)
+		{"diffuse_cube", spawning_function_type([](GameEngine& engine)
 			{
 				Renderable renderable;
 				renderable.mesh_owner = engine.get_ecs().get_mesh_system().add(
@@ -322,7 +322,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				ecs.add_clickable_entity(object.get_id());
 			})
 		},
-		{"sphere", spawning_function_type([this](GameEngine& engine)
+		{"sphere", spawning_function_type([](GameEngine& engine)
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),
@@ -334,7 +334,7 @@ GuiObjectSpawner::GuiObjectSpawner() :
 				engine.get_ecs().add_clickable_entity(obj.get_id());
 			})
 		},
-		{"physics sphere", spawning_function_type([this](GameEngine& engine)
+		{"physics sphere", spawning_function_type([](GameEngine& engine)
 			{
 				auto& obj = engine.template spawn_object<Object>();
 				engine.attach_renderable(obj.get_id(), Renderable::make_default(engine.get_ecs(),

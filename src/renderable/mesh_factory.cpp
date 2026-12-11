@@ -568,10 +568,6 @@ MeshPtr MeshFactory::generate_ico_sphere(int nVertices)
 	ColorVertices vertices = ico.get_vertices();
 	VertexIndices indices = ico.get_indices();
 
-	const int nVerticesPerFace = 3;
-	const int nFaces = indices.size() / nVerticesPerFace;
-
-
 	const auto color = glm::vec3(1.0f, 1.0f, 1.0f);
 
 	// for each triangle subdivide it into 4 triangles

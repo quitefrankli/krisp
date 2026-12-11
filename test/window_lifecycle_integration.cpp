@@ -29,7 +29,7 @@ class LifecycleApplication final : public DummyApplication
 {
 public:
 	LifecycleApplication(bool close_minimised, LifecycleMeasurements& measurements)
-		: close_minimised(close_minimised), measurements(measurements) {}
+		: measurements(measurements), close_minimised(close_minimised) {}
 	void on_begin(GameEngine&) override { start = std::chrono::steady_clock::now(); }
 	void on_tick(GameEngine& engine, float) override
 	{

@@ -306,5 +306,5 @@ protected:
 	virtual VkPipelineDepthStencilStateCreateInfo get_depth_stencil_create_info() const override;
 	virtual VkBlendFactor get_src_blend_factor() const { return VK_BLEND_FACTOR_SRC_ALPHA; }
 	virtual VkBlendFactor get_dst_blend_factor() const { return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; }
-	virtual void mod_color_blend_attachment(VkPipelineColorBlendAttachmentState& color_blend_attachment) const;
+	void mod_color_blend_attachment(VkPipelineColorBlendAttachmentState& color_blend_attachment) const override;
 };
